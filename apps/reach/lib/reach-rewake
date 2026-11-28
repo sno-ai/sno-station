@@ -29,7 +29,7 @@ if ! since="$(run "$lib/reach-main" __since)"; then
     log "$root" 'read start mark: __since failed'
     exit 74
 fi
-host="$(hostname)"
+host="$(hostname | tr '[:upper:]' '[:lower:]')"
 failed=0
 declare -A session=() latest=() check_window=() live=() uncertain=()
 declare -A observed_pid=() observed_start=()

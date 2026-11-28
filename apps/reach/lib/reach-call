@@ -106,7 +106,7 @@ store_call_mail() {
     [[ -n "$mail_address" && "$mail_stored" == false ]] || return 0
     local sender="${SNO_REACH_ADDR:-}" message status=0
     if [[ -z "$sender" ]]; then
-        sender="caller.local@$(hostname)"
+        sender="caller.local@$(hostname | tr '[:upper:]' '[:lower:]')"
         "$REACH" init --as "$sender" --name Caller >&2 || return $?
     fi
     message="$(mktemp "${SNO_REACH_ROOT:-$HOME/.local/state/sno-reach}/$sender/tmp/reach-call.XXXXXXXXXX")" || {

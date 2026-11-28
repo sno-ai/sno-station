@@ -101,6 +101,6 @@ if ! wait "$scan_pid"; then
     failed=74
 fi
 if [[ "$offered" == yes ]]; then
-    printf 'Once the developer answers your own question, dismiss that exact question card with sno reach dismiss --as developer.human@%s --card <card> --reason answered.\n' "$(hostname)"
+    printf 'Once the developer answers your own question, dismiss that exact question card with sno reach dismiss --as developer.human@%s --card <card> --reason answered.\n' "$(hostname | tr '[:upper:]' '[:lower:]')"
 fi
 exit "$failed"
