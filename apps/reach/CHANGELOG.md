@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.4
+
+Agents reach each other on a computer whose name has capital letters: every address Reach builds
+for this machine uses the lowercase name, and Reach treats that address as local.
+
 ## 2.5.3
 
 A message that waited while you typed in the agent's box is offered when the agent's turn ends,
