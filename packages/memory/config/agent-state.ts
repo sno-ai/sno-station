@@ -614,7 +614,7 @@ async function readReachStatus(root: string, view: AgentView, now: number, recen
 		const seats = (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name);
 		// A redraw skips idle event files, so a seat placeholder would count every idle seat as unknown.
 		if (!recent) await readSeats(root, seats, view.agents, view.errors);
-		const developer = `developer.human@${hostname()}`;
+		const developer = `developer.human@${hostname().toLowerCase()}`;
 		for await (const card of mailboxCards(join(root, developer), view)) {
 			if (card.type === "approval" && view.agents.some(row => row.harness === "claude" &&
 				row.sessionId === card.sessionId && row.subgroup === "permission denied")) {
