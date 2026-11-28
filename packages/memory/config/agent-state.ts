@@ -184,7 +184,7 @@ function dismissApproval(sessionId: string, root: string): ReturnType<typeof spa
 
 function approvalNotice(observation: AgentObservation, history: AgentObservation[]): void {
 	const { input, event, sessionId, reachAddress, cwd } = observation;
-	const dismiss = event === "approval-response" || event === "interrupt" ||
+	const dismiss = event === "approval-response" || event === "interrupt" || event === "session-end" ||
 		(event === "post-tool-use" && pendingApproval(history, input));
 	const tool = text(input.tool_name);
 	if (!dismiss && (event !== "permission-request" || !tool || askTool(input))) return;
@@ -237,13 +237,14 @@ export async function observeAgentEvent(harness: AgentHarness, event: string, ra
 			event: event === "user-prompt-submit" && isAgentText(text(input.prompt)) ? "agent-prompt-submit" : event,
 			input: observedInput(input), ...(reachAddress ? { reachAddress } : {}), ...(cwd ? { cwd } : {}),
 		};
-		if (agent && process.env.SNO_DUE_RUN !== "1") approvalNotice(observation, history);
 		Object.assign(observation, await identity);
 		await mkdir(dirname(target), { recursive: true, mode: 0o700 });
 		await appendFile(target, `${JSON.stringify(observation)}\n`, { mode: 0o600 });
 		// The marker keeps a wait on the redraw only while its session is open; a closed session's wait stays in the full view.
 		if (event === "session-end") await rm(target + WAITING_SUFFIX, { force: true });
 		else if (canChangeWait(observation)) await updateWaitingMarker(target, endsWaitOnly(observation));
+		// After the record, so a redraw that sees the card also sees the wait and does not withdraw it.
+		if (agent && process.env.SNO_DUE_RUN !== "1") approvalNotice(observation, history);
 	} catch (error) {
 		logHookFailure("append agent observation", target, error, `${event} observation missing`);
 	} finally { await pickup; }
@@ -616,17 +617,17 @@ async function readReachStatus(root: string, view: AgentView, now: number, recen
 		if (!recent) await readSeats(root, seats, view.agents, view.errors);
 		const developer = `developer.human@${hostname().toLowerCase()}`;
 		for await (const card of mailboxCards(join(root, developer), view)) {
-			if (card.type === "approval" && view.agents.some(row => row.harness === "claude" &&
-				row.sessionId === card.sessionId && row.subgroup === "permission denied")) {
-				// A redraw never waits for the dismissal; the next read sees the card gone.
-				const child = dismissApproval(card.sessionId, root);
-				child.on("error", error => void logReachHookFailure("dismiss Reach approval", card.sessionId, error, "approval card unchanged"));
-				child.unref();
+			// An approval is counted from its session's own wait; once that session no longer waits, nobody is left to approve.
+			if (card.type === "approval") {
+				if (view.agents.some(row => row.sessionId === card.sessionId && row.waitingForHuman === "no")) {
+					// A redraw never waits for the dismissal; the next read sees the card gone.
+					const child = dismissApproval(card.sessionId, root);
+					child.on("error", error => void logReachHookFailure("dismiss Reach approval", card.sessionId, error, "approval card unchanged"));
+					child.unref();
+				}
 				continue;
 			}
-			// A Claude or Codex approval is already counted from the agent's own wait.
-			if (card.type === "approval" && view.openQuestions.some(question => question.source === "native" && question.sessionId === card.sessionId)) continue;
-			if (["question", "decision", "approval"].includes(card.type)) {
+			if (["question", "decision"].includes(card.type)) {
 				view.openQuestions.push({ agent: card.sender, subject: card.subject, age: agoSeconds(now, card.date), source: "mail" });
 			}
 		}

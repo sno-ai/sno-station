@@ -121,6 +121,23 @@ describe("agent state view read-time semantics", () => {
 		expect(result.openQuestions).toMatchObject([{ sessionId: "asked" }]);
 		expect(questionAndStuckLines(result)).toContain("  Claude asks: Ship it? · 0s");
 	});
+	it("withdraws the approval card of a session that no longer waits and counts a live approval once", async () => {
+		await events("claude", "ended", [{ event: "permission-request", input: { tool_name: "Bash" } }, { event: "session-end" }]);
+		await events("codex", "live", [{ event: "permission-request", input: { tool_name: "Bash" } }]);
+		vi.stubEnv("XDG_STATE_HOME", home);
+		vi.stubEnv("SNO_REACH_ADDR", undefined);
+		for (const session of ["ended", "live"]) {
+			const sent = spawnSync(reach, ["notify", "--type", "approval", "--session", session, "--subject", `approval needed: Bash for ${session}`], { encoding: "utf8" });
+			expect(sent.status, sent.stderr).toBe(0);
+		}
+		const mailbox = join(home, "reach", `developer.human@${hostname().toLowerCase()}`);
+		const redraw = await readAgentView({ profileDir: home, reachRoot: join(home, "reach"), now, recent: true });
+		expect(redraw.openQuestions).toMatchObject([{ source: "native", sessionId: "live" }]);
+		expect(statusLines(redraw)[0]).toMatch(/^\[sno\] 1 agent is waiting for you/);
+		await expect.poll(() => readdir(join(mailbox, "cur")).catch(() => [])).toEqual([expect.stringMatching(/:2,[^,]*T/)]);
+		const [kept] = await readdir(join(mailbox, "new"));
+		expect(await readFile(join(mailbox, "new", kept ?? ""), "utf8")).toContain("X-Session: live");
+	});
 	it("says what a non-question wait needs instead of quoting it as a question", async () => {
 		await events("claude", "quota", [{ event: "stop-failure", input: { error: "rate_limit" } }]);
 		expect(compactAgentView(await view())).toBe("[sno] 1 agent is waiting for you · Claude is out of quota");
@@ -476,7 +493,8 @@ exit $?
 				content: "The user doesn't want to proceed with this tool use.", tool_use_id: "toolu_denied" }] }, toolUseResult: "User rejected tool use" })}\n`);
 			const denied = await readAgentView(redraw);
 			expect(denied.agents[0]).toMatchObject({ waitingForHuman: "no", doing: "idle at prompt", group: "Finished", subgroup: "permission denied" });
-			expect(denied.openQuestions).toMatchObject([{ source: "mail", subject: "[APPROVAL] Other approval" }]);
+			// An approval card is never counted on its own, and one whose session was not read is left alone.
+			expect(denied.openQuestions).toEqual([]);
 			// The redraw starts the dismissal and does not wait for it.
 			await expect.poll(() => readdir(join(mailbox, "cur"))).toEqual([expect.stringMatching(/:2,[^,]*T/)]);
 		} finally { vi.unstubAllEnvs(); }
