@@ -50,7 +50,7 @@ it.each(["claude", "codex"])("%s resolves and reuses the seat, picks up at stop,
 	run("post-tool-use", approval);
 	await expect.poll(() => readFile(receipt, "utf8").catch(() => "")).toBe("");
 
-	for (const event of ["interrupt", "approval-response"]) {
+	for (const event of ["interrupt", "approval-response", "session-end"]) {
 		run("permission-request", approval);
 		await expect.poll(() => readFile(receipt, "utf8").catch(() => "")).toContain("approval needed");
 		run(event);
