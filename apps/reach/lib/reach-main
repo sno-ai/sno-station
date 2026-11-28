@@ -393,7 +393,7 @@ prepare_target() {
     safe_root "$root_value" || remote_error 65 PATH-UNSAFE
     valid_address "$address_value" || remote_error 64 INVALID-ADDRESS
     if [ "${SNO_REACH_AUTHORIZED_HOSTS+x}" = x ]; then
-        receiver_host=$(hostname) || remote_error 74 IO
+        receiver_host=$(hostname | tr '[:upper:]' '[:lower:]') || remote_error 74 IO
         [ "${address_value##*@}" = "$receiver_host" ] || remote_error 65 OPERATION-NOT-AUTHORIZED
     fi
     target_path=$root_value/$address_value
@@ -967,7 +967,7 @@ execute_fixed_request() {
     local -a output_lines=() deadline=()
     [[ -z "${4:-}" ]] || deadline=(timeout --foreground --signal=TERM --kill-after=5 "$4")
 
-    local_host="$(hostname)" ||
+    local_host="$(hostname | tr '[:upper:]' '[:lower:]')" ||
         die 74 'could not determine the local host'
     literal="$(remote_program_literal)"
     set +e
@@ -1550,13 +1550,13 @@ preflight_strict_recipient_registry() {
     extract_recipients "$message" "$recipient_file"
     while IFS= read -r recipient; do
         if [[ "${recipient%@*}" == developer.human ]]; then
-            if [[ "${recipient##*@}" == "$(hostname)" ]]; then
+            if [[ "${recipient##*@}" == "$(hostname | tr '[:upper:]' '[:lower:]')" ]]; then
                 ensure_notice_seat "$root" "$recipient" Developer ||
                     die 74 "create developer mailbox $recipient: initialization failed"
             fi
             continue
         fi
-        if [[ "${recipient##*@}" == "$(hostname)" ]]; then
+        if [[ "${recipient##*@}" == "$(hostname | tr '[:upper:]' '[:lower:]')" ]]; then
             require_safe_caller_dir "$root" "$recipient" >/dev/null
         else
             # Configured peers can be offline; delivery checks identity after saving the outbox.
@@ -1578,7 +1578,7 @@ preflight_recipient_reachability() {
     maddr -a -h to: "$message" >"$recipient_file" || die 65 'cannot parse To recipients'
     while IFS= read -r recipient; do
         [[ "${recipient%@*}" != developer.human ]] || continue
-        if [[ "${recipient##*@}" != "$(hostname)" ]]; then
+        if [[ "${recipient##*@}" != "$(hostname | tr '[:upper:]' '[:lower:]')" ]]; then
             [[ ! -e "$root/network/peers/${recipient##*@}.json" ]] || continue
             wire="$TEMP_DIR/preflight-reachability"
             printf 'SNO-REACH-REMOTE/1\nPREFLIGHT\n' >"$wire"
@@ -3014,7 +3014,7 @@ claim_acceptance() {
     [[ "$to" == *$'\n'* ]] || return 0
     id="$(mhdr -h message-id "$source")"
     author="$(maddr -a -h from: "$source")"
-    if [[ "${author##*@}" == "$(hostname)" ]]; then
+    if [[ "${author##*@}" == "$(hostname | tr '[:upper:]' '[:lower:]')" ]]; then
         winner="$(take_winner "$root/$author" "$id" "$caller" 2>&1)" || {
             reach_failure "$root" 'confirm taker' "$id" "waiting for confirmation: $winner"
             return 75
@@ -4414,7 +4414,7 @@ run_call() {
     started="$EPOCHREALTIME"
     channel=''
     [[ ! -f "$root/$address/reachable.json" ]] || channel="$(jq -r .channel "$root/$address/reachable.json")"
-    if [[ "$raw" == no && ( "${address##*@}" != "$(hostname)" || "$channel" == terminal || "$channel" == orca || "$channel" == cursor ) ]]; then
+    if [[ "$raw" == no && ( "${address##*@}" != "$(hostname | tr '[:upper:]' '[:lower:]')" || "$channel" == terminal || "$channel" == orca || "$channel" == cursor ) ]]; then
         output="$("$REPO_ROOT/lib/reach-call-mail" "$address" "$text" "$limit" "$every" "$expect")" || rc=$?
     else
         output="$("$REPO_ROOT/lib/reach-call" "${args[@]}")" || rc=$?
@@ -4499,7 +4499,7 @@ ring_card() {
     sender="${SNO_REACH_ADDR:-$recipient}"
     validate_address "$sender"
     started="$EPOCHREALTIME"
-    if [[ "${recipient##*@}" != "$(hostname)" ]]; then
+    if [[ "${recipient##*@}" != "$(hostname | tr '[:upper:]' '[:lower:]')" ]]; then
         make_temp_dir
         output="$(ring_remote "$root" "$sender" "$recipient" 25)" || rc=$?
     else

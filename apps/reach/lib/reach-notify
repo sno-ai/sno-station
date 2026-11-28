@@ -202,7 +202,7 @@ run_notify() {
     local root recipient sender='' type='' subject='' session='' body='' body_file='' dismiss='' token card rc=0
     local notify_command=yes
     root="$(mailbox_root)"
-    recipient="developer.human@$(hostname)"
+    recipient="developer.human@$(hostname | tr '[:upper:]' '[:lower:]')"
     if [[ "${1:-}" == --dismiss-session ]]; then
         [[ $# == 2 && -n "$2" ]] || die 64 'usage: notify --dismiss-session <id>'
         dismiss="$2"
