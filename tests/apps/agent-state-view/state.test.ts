@@ -131,12 +131,15 @@ describe("agent state view read-time semantics", () => {
 			expect(sent.status, sent.stderr).toBe(0);
 		}
 		const mailbox = join(home, "reach", `developer.human@${hostname().toLowerCase()}`);
+		// An approval forwarded from the machine the agent runs on has no session here; its card is what waits.
+		await writeFile(join(mailbox, "new/forwarded"), "Subject: [APPROVAL] approval needed: Bash in /work\nFrom: Sno <station.notices@other-machine>\n" +
+			`X-Type: approval\nX-Session: elsewhere\nX-Reach-Notice: forwarded\nDate: ${new Date(now).toUTCString()}\n\nApprove it there.\n`);
 		const redraw = await readAgentView({ profileDir: home, reachRoot: join(home, "reach"), now, recent: true });
-		expect(redraw.openQuestions).toMatchObject([{ source: "native", sessionId: "live" }]);
-		expect(statusLines(redraw)[0]).toMatch(/^\[sno\] 1 agent is waiting for you/);
+		expect(redraw.openQuestions).toMatchObject([{ source: "native", sessionId: "live" }, { source: "mail", agent: "station.notices@other-machine" }]);
+		expect(statusLines(redraw)[0]).toMatch(/^\[sno\] 2 agents are waiting for you/);
 		await expect.poll(() => readdir(join(mailbox, "cur")).catch(() => [])).toEqual([expect.stringMatching(/:2,[^,]*T/)]);
-		const [kept] = await readdir(join(mailbox, "new"));
-		expect(await readFile(join(mailbox, "new", kept ?? ""), "utf8")).toContain("X-Session: live");
+		const kept = await Promise.all((await readdir(join(mailbox, "new"))).map(name => readFile(join(mailbox, "new", name), "utf8")));
+		expect(kept.map(card => /^X-Session: (.+)$/m.exec(card)?.[1]).sort()).toEqual(["elsewhere", "live"]);
 	});
 	it("says what a non-question wait needs instead of quoting it as a question", async () => {
 		await events("claude", "quota", [{ event: "stop-failure", input: { error: "rate_limit" } }]);

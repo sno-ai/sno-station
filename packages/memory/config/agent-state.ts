@@ -615,10 +615,11 @@ async function readReachStatus(root: string, view: AgentView, now: number, recen
 		const seats = (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name);
 		// A redraw skips idle event files, so a seat placeholder would count every idle seat as unknown.
 		if (!recent) await readSeats(root, seats, view.agents, view.errors);
-		const developer = `developer.human@${hostname().toLowerCase()}`;
-		for await (const card of mailboxCards(join(root, developer), view)) {
-			// An approval is counted from its session's own wait; once that session no longer waits, nobody is left to approve.
-			if (card.type === "approval") {
+		const host = hostname().toLowerCase();
+		for await (const card of mailboxCards(join(root, `developer.human@${host}`), view)) {
+			// A local approval is counted from its session's own wait; once that session no longer waits, nobody is left to approve.
+			// An approval forwarded from another machine has no session here and is counted from its card.
+			if (card.type === "approval" && card.sender.endsWith(`@${host}`)) {
 				if (view.agents.some(row => row.sessionId === card.sessionId && row.waitingForHuman === "no")) {
 					// A redraw never waits for the dismissal; the next read sees the card gone.
 					const child = dismissApproval(card.sessionId, root);
@@ -627,7 +628,7 @@ async function readReachStatus(root: string, view: AgentView, now: number, recen
 				}
 				continue;
 			}
-			if (["question", "decision"].includes(card.type)) {
+			if (["question", "decision", "approval"].includes(card.type)) {
 				view.openQuestions.push({ agent: card.sender, subject: card.subject, age: agoSeconds(now, card.date), source: "mail" });
 			}
 		}
