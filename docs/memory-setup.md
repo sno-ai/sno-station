@@ -7,7 +7,7 @@ plugin does: install `sno` (see the README), then run `sno setup --harness <agen
 
 Install Node.js 22.22.3+, 24.15.0+, or 25.9.0+, then run the commands below. With npm 12 or newer
 (check with `npm --version`), npm blocks install scripts by default and the memory service cannot start. Run
-`cd "$HOME/.sno" && npm install-scripts approve --all && npm rebuild` right after the `npm install` line,
+`cd "$HOME/.sno" && npm install-scripts approve --all && ONNXRUNTIME_NODE_INSTALL=skip npm rebuild` right after the `npm install` line,
 before the settings step.
 
 ```bash
