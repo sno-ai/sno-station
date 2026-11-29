@@ -11,7 +11,7 @@ Install Node.js 22.22.3+, 24.15.0+, or 25.9.0+, then run the commands below. Wit
 before the settings step.
 
 ```bash
-npm install --prefix "$HOME/.sno" @snoai/memory@2.3.6 @snoai/embedder@1.3.0
+ONNXRUNTIME_NODE_INSTALL=skip npm install --prefix "$HOME/.sno" @snoai/memory@2.3.6 @snoai/embedder@1.3.0
 node --input-type=module <<'NODE'
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -36,6 +36,8 @@ await ensureModelDownloaded({ cacheDir: settings.embedding.cacheDir, dtype: sett
 NODE
 ```
 
+`ONNXRUNTIME_NODE_INSTALL=skip` stops the model runtime from downloading graphics-card libraries. Sno runs its
+embedding and ranking models on your CPU and never uses a GPU, so they are not needed.
 The embedding model download is part of setup, so the first agent session does not have to wait for it.
 The local ranking model (about 206 MB) downloads in the background on the first recall; until it is
 ready, recall keeps its own order.
@@ -47,7 +49,7 @@ The memory service starts when a plugin needs it; there is no separate start com
 
 Upgrade the memory service and the agent plugin you use to the same version. From 1.0.1 the
 memory service rejects requests that do not carry its access token, and a 1.0.0 plugin does not
-send one. Run `npm install --prefix "$HOME/.sno" @snoai/memory@2.3.6 @snoai/embedder@1.3.0`, then
+send one. Run `ONNXRUNTIME_NODE_INSTALL=skip npm install --prefix "$HOME/.sno" @snoai/memory@2.3.6 @snoai/embedder@1.3.0`, then
 reinstall your plugin at its latest version (for example `sno setup --harness codex`) and restart
 any running agent session. Do not rerun the settings block; your store and key stay as they are.
 
