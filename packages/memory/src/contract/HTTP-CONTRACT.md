@@ -1706,7 +1706,7 @@ and `E22` for replacement confirmation (`local-first`: off; `agent-native` and
 `rem-enhanced`: host). Both use the existing host transport by default;
 their Sno GPU workload label remains `station-verdict` when explicitly routed there. `E21` returns `{"facts":[{"index":0,"rows":[{"id":"shown-row-id","relation":"same"}]}]}`;
 relations are `unrelated`, `same`, `replaces`, `overlaps`, `maybe-same`, `maybe-replaces`.
-`E22` receives both texts and speakers and returns `{"replaces":true}` or
+`E22` receives both texts, speakers and scopes and returns `{"replaces":true}` or
 `{"replaces":false}`. Only true confirms a replacement. A failed judgement is
 stored with `precision_check: "pending"`, per fact, without failing the committed capture.
 These two calls do not fall back between Sno GPU and the host. Their call identity stays
