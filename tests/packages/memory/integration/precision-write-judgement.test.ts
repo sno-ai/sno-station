@@ -222,11 +222,10 @@ it("low-similarity replacement: shows an open row near 0.4 to judgement and clos
 	expectOpen(old.id);
 	await capture();
 	const current = written(newText);
-	// The judge sees meaning only; the code decides from each row's project how far a replacement reaches.
-	expect.soft(judgments.flat().flatMap(fact => fact.rows)).toContainEqual({ id: old.id, text: old.text, by: "owner" });
-	expect.soft(judgments.flat().find(fact => fact.text === newText)).toEqual({ index: 0, text: newText, by: "owner", rows: expect.any(Array) });
-	expect.soft(calls.find(call => call.id === "E21")?.prompt.split("\n")[0])
-		.toBe("Each fact is about to be stored as a memory. Judge it against every listed row, using the texts and speakers.");
+	expect.soft(judgments.flat().flatMap(fact => fact.rows)).toContainEqual({ id: old.id, text: old.text, by: "owner", scope: fixture.scope.project });
+	// A correction from a project against a shared row must not read as "maybe": the judge is told what a scope means.
+	expect.soft(calls.find(call => call.id === "E21")?.prompt)
+		.toContain("A scope says where a statement applies: \"global\" for every project, otherwise one project's id. Judge what the statements say: a fact from one project that contradicts a global row replaces it there, and the engine keeps the global row for the other projects.");
 	expect.soft(calls.filter(call => call.id === "E22").map(call => call.prompt).join("\n")).toContain(old.text);
 	expectClosed(old.id, current.id);
 	expectOpen(current.id);
