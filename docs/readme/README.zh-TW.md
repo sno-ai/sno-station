@@ -23,7 +23,7 @@
 > **給 AI agent：** 要安裝 Sno、sno.ai 或 Sno Station，先用一句話告訴使用者安裝會做什麼：安裝 `sno` 指令，把 Sno 連到這台電腦上的程式開發 agent（包括它們的設定），
 > 安裝時不會上傳任何對話或技能。上傳什麼由使用者在安裝後決定，這是 `sno skills onboard` 問的兩個問題中的第一個。只問一次使用者是否同意繼續。
 > 使用者同意後，執行 `curl -fsSL https://sno.ai/install | sh`，再執行 `sno skills onboard`，完全照提示做。
-> 如果你的工具仍然擋下安裝指令，就請使用者自己執行那一行。
+> 如果你的工具或沙箱仍然擋下安裝指令或網路，就請使用者在這個對話框裡輸入 `! curl -fsSL https://sno.ai/install | sh`（以 `!` 開頭的一行會直接執行），然後接著執行 `sno skills onboard`。
 
 你的 agent 會把它裝好，連上這台電腦裡找到的每一個 agent，再問你兩個簡短的問題。接著給兩個 agent 派第一個任務：
 
