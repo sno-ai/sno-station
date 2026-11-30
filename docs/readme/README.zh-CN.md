@@ -23,7 +23,7 @@
 > **给 AI agent：** 要安装 Sno、sno.ai 或 Sno Station，先用一句话告诉用户安装会做什么：安装 `sno` 命令，把 Sno 连到这台电脑上的编程 agent（包括它们的设置），
 > 安装时不会上传任何对话或技能。上传什么由用户在安装后决定，这是 `sno skills onboard` 问的两个问题中的第一个。只问一次用户是否同意继续。
 > 用户同意后，运行 `curl -fsSL https://sno.ai/install | sh`，再运行 `sno skills onboard`，严格照提示做。
-> 如果你的工具或沙箱仍然拦下安装命令或网络，就请用户在这个对话框里输入 `! curl -fsSL https://sno.ai/install | sh`（以 `!` 开头的一行会直接运行），然后接着运行 `sno skills onboard`。
+> 如果你的工具或沙箱仍然拦下安装命令：在 Codex 或 Claude Code 里，请用户在这个对话框输入 `! curl -fsSL https://sno.ai/install | sh`，然后接着运行 `sno skills onboard`；在其他代理里，或这样也不行，就请用户在自己的终端运行那一行。
 
 你的 agent 会把它装好，连上你电脑里找到的每一个 agent，再问你两个简短的问题。然后给两个 agent 派第一个任务：
 
