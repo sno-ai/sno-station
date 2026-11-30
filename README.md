@@ -25,7 +25,8 @@ Start with work you would otherwise babysit. One builds. Another reviews. They s
 > including their settings, and it uploads no conversations or skills. What gets uploaded is chosen after the
 > install, in the first of the two questions that `sno skills onboard` asks. Ask once whether to go ahead.
 > When the user agrees, run `curl -fsSL https://sno.ai/install | sh`, then run `sno skills onboard` and follow
-> it exactly. If your tool still blocks the command, ask the user to run that one line themselves.
+> it exactly. If your tool or sandbox still blocks the command or the network, ask the user to type
+> `! curl -fsSL https://sno.ai/install | sh` in this chat (a line starting with `!` runs directly), then continue with `sno skills onboard`.
 
 Your agent installs it, connects every agent it finds on your computer, and asks you two short questions. Then give two agents their first task:
 
