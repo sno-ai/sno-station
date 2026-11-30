@@ -195,12 +195,12 @@ it("three stale copies: confirms and closes every 8070 row", async () => {
 	for (const prior of [old, second, third]) expectClosed(prior.id, current.id);
 	expect.soft(calls.filter(call => call.id === "E22").map(call => JSON.parse(call.prompt.trimEnd().split("\n").at(-1) ?? "null")))
 		.toEqual(expect.arrayContaining([
-			{ older: { id: old.id, text: "The owner requires the service to use port 8070.", by: "owner" },
-				newer: { text: "The owner requires the service to use port 8090.", by: "owner" } },
-			{ older: { id: second.id, text: "The service must listen on port 8070.", by: "owner" },
-				newer: { text: "The owner requires the service to use port 8090.", by: "owner" } },
-			{ older: { id: third.id, text: "The required service port is 8070.", by: "owner" },
-				newer: { text: "The owner requires the service to use port 8090.", by: "owner" } },
+			{ older: { id: old.id, text: "The owner requires the service to use port 8070.", by: "owner", scope: "agent:mem-update" },
+				newer: { text: "The owner requires the service to use port 8090.", by: "owner", scope: "agent:mem-update" } },
+			{ older: { id: second.id, text: "The service must listen on port 8070.", by: "owner", scope: "agent:mem-update" },
+				newer: { text: "The owner requires the service to use port 8090.", by: "owner", scope: "agent:mem-update" } },
+			{ older: { id: third.id, text: "The required service port is 8070.", by: "owner", scope: "agent:mem-update" },
+				newer: { text: "The owner requires the service to use port 8090.", by: "owner", scope: "agent:mem-update" } },
 		]));
 	expect.soft(calls.filter(call => call.id === "E22")).toHaveLength(3);
 	expectOpen(current.id);
@@ -380,6 +380,13 @@ it("project exception: links the project rule without marking the shared owner r
 	expect.soft(row(shared.id)).toEqual(shared);
 	expect.soft(current.project).toBe("agent:mem-update");
 	expect.soft(current.metadata.overrides_shared).toBe(shared.id);
+	// A repository's own rule against a shared rule must be confirmable: the confirmation is told what a scope means and sees both scopes.
+	const check = calls.find(call => call.id === "E22")?.prompt.trimEnd().split("\n") ?? [];
+	expect.soft(check[0]).toBe("Does the new statement make the older memory no longer true or needed? Both texts, speakers and scopes are supplied as data.");
+	expect.soft(check[1]).toBe("A scope says where a statement applies: \"global\" for every project, otherwise one project's id. Judge what the statements say: a fact from one project that contradicts a global row replaces it there, and the engine keeps the global row for the other projects.");
+	expect.soft(JSON.parse(check.at(-1) ?? "null")).toEqual({
+		older: { id: shared.id, text: "The owner requires the service to use port 8070.", by: "owner", scope: "global" },
+		newer: { text: "The owner requires the service to use port 8090.", by: "owner", scope: "agent:mem-update" } });
 	expectOpen(shared.id); expectOpen(current.id);
 	await recall([current.id], [shared.id]);
 	const other = await fixture.post("/v1/get-recall", { scope: { ...fixture.scope, project: "another-project", session: randomUUID() },
