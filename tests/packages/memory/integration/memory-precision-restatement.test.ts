@@ -182,8 +182,8 @@ describe("memory precision restatement", () => {
 		answer = "new";
 		const row = await plant();
 		await capture();
-		expect(judgments).toEqual([{ facts: [{ index: 0, text: fact.text, by: "owner", scope: fixture.scope.project,
-			rows: [{ id: row.id, text: row.text, by: "owner", scope: row.project }] }] }]);
+		expect(judgments).toEqual([{ facts: [{ index: 0, text: fact.text, by: "owner",
+			rows: [{ id: row.id, text: row.text, by: "owner" }] }] }]);
 		expect(rows()).toHaveLength(2);
 		expect(rows()).toContainEqual(expect.objectContaining({ text: fact.text, lane: "active" }));
 		expect(rows().find(item => item.id === row.id)).toEqual(row);
