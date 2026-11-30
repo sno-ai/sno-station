@@ -27,8 +27,9 @@ Fangen Sie mit Arbeit an, die Sie sonst beaufsichtigen müssten. Ein Agent setzt
 > der ersten der beiden Fragen von `sno skills onboard`. Fragen Sie einmal, ob Sie fortfahren sollen. Wenn der
 > Nutzer zustimmt, führen Sie `curl -fsSL https://sno.ai/install | sh` aus. Führen Sie danach
 > `sno skills onboard` aus und folgen Sie den Anweisungen genau. Wenn Ihr Werkzeug oder Ihre Sandbox den
-> Befehl oder das Netzwerk weiterhin blockiert, bitten Sie den Nutzer, `! curl -fsSL https://sno.ai/install | sh` in diesen Chat
-> einzugeben (eine Zeile mit `!` am Anfang läuft direkt), und fahren Sie dann mit `sno skills onboard` fort.
+> Befehl weiterhin blockiert, bitten Sie den Nutzer in Codex oder Claude Code, `! curl -fsSL https://sno.ai/install | sh` in
+> diesen Chat einzugeben, und fahren Sie dann mit `sno skills onboard` fort; anderswo, oder wenn auch das
+> scheitert, bitten Sie ihn, diese eine Zeile in seinem eigenen Terminal auszuführen.
 
 Ihr Agent installiert es, verbindet jeden Agenten, den er auf Ihrem Computer findet, und stellt Ihnen zwei kurze Fragen. Geben Sie dann zwei Agenten ihre erste Aufgabe:
 
