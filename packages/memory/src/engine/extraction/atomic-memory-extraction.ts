@@ -267,8 +267,8 @@ interface WriteJudgement {
 	finished: boolean;
 }
 
-function precisionFact(fact: WriteJudgement): PrecisionFact {
- return { index: fact.index, text: fact.card.text, by: fact.by };
+function precisionFact(input: RunAtomicMemoryExtractionInput, fact: WriteJudgement): PrecisionFact {
+ return { index: fact.index, text: fact.card.text, by: fact.by, scope: input.projectId };
 }
 
 async function acceptWriteRelations(input: RunAtomicMemoryExtractionInput, fact: WriteJudgement,
@@ -291,7 +291,7 @@ async function acceptWriteRelations(input: RunAtomicMemoryExtractionInput, fact:
 			continue;
 		}
 		fact.failure = { operation: "replacement-confirmation", error: new Error("confirmation did not finish") };
-		const confirmation = await confirmPrecisionReplacement(input.transports.generic.complete.bind(input.transports.generic), precisionFact(fact), row, fact.proposer);
+		const confirmation = await confirmPrecisionReplacement(input.transports.generic.complete.bind(input.transports.generic), precisionFact(input, fact), row, fact.proposer);
 		fact.checkedBySameVendor ||= confirmation.checkedBySameVendor;
 		if (confirmation.replaces) {
 			if (input.projectId !== "global" && row.projectId === "global") fact.overrides = row.id;
@@ -321,7 +321,7 @@ async function judgeWorkWrites(input: RunAtomicMemoryExtractionInput, cards: Ato
 		}
 		if (batch.length === 0) break;
 		let reply: Awaited<ReturnType<typeof judgePrecisionRelations>>;
-		try { reply = await judgePrecisionRelations(input.transports.generic.complete.bind(input.transports.generic), batch.map(({ fact, rows }) => ({ fact: precisionFact(fact), rows }))); }
+		try { reply = await judgePrecisionRelations(input.transports.generic.complete.bind(input.transports.generic), batch.map(({ fact, rows }) => ({ fact: precisionFact(input, fact), rows }))); }
 		catch (error) {
 			for (const { fact } of batch) fact.failure = { operation: "write-judgement-call", error };
 			break;
