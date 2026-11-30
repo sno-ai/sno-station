@@ -133,7 +133,7 @@ async function candidates(night: Night, row: MemoryEntry, handled: ReadonlySet<s
 	return rows;
 }
 function by(row: MemoryEntry): "owner" | "assistant" { return meta(row).asserted_by === undefined ? "owner" : "assistant"; }
-function fact(row: MemoryEntry): PrecisionFact { return { index: 0, text: row.text, by: by(row) }; }
+function fact(row: MemoryEntry): PrecisionFact { return { index: 0, text: row.text, by: by(row), scope: row.projectId }; }
 function order(left: MemoryEntry, right: MemoryEntry): number {
 	return compareMemorySourceOrder(readMemorySourceOrderOrOldest(left.metadata), readMemorySourceOrderOrOldest(right.metadata))
 		|| left.timestamp - right.timestamp || left.id.localeCompare(right.id);
