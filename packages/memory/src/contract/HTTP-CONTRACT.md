@@ -2006,6 +2006,7 @@ capture. `E23` (nightly change confirmation) has the destinations of `E22` and r
 the destinations of `E21` and returns `{"text":"one sentence"}`. Its workload is
 `station-extract`; `E21`, `E22`, and `E23` use `station-verdict`. Merge verification uses
 `E22` with `faithful`, `retired_absent`, and `all_facts_accounted`, all strictly true.
+During capture and nightly processing, a confirmed replacement can split an older row if part of it still applies. The proposer writes the parts and a verifier checks them, so only the contradicted part is closed or hidden.
 Metadata `precision_admission` carries the short hash of the admission instruction;
 `precision_night` carries `{at,text}` for the last fine judgment. Unreached rows remain due;
 the daily marker retains its previous change watermark when the call budget is exhausted.
