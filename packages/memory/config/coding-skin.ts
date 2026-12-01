@@ -70,9 +70,24 @@ export const CODING_SKIN_CURSOR_HOOKS = {
 
 export type CodingSkinCursorHookName = keyof typeof CODING_SKIN_CURSOR_HOOKS;
 
+/** Antigravity CLI (`agy`) events in `~/.gemini/config/hooks.json`; timeouts in seconds. */
+export const CODING_SKIN_AGY_HOOKS = {
+	SessionStart: { subcommand: "session-start", timeout: 15 },
+	PreInvocation: { subcommand: "user-prompt-submit", timeout: 8 },
+	Stop: { subcommand: "stop", timeout: 5 },
+} as const;
+
+/** Gemini CLI events in `~/.gemini/settings.json`; timeouts in milliseconds. */
+export const CODING_SKIN_GEMINI_CLI_HOOKS = {
+	SessionStart: { subcommand: "session-start", timeout: 15_000 },
+	BeforeAgent: { subcommand: "user-prompt-submit", timeout: 8_000 },
+	AfterAgent: { subcommand: "stop", timeout: 5_000 },
+	SessionEnd: { subcommand: "session-end", timeout: 8_000 },
+} as const;
+
 export const CODING_SKIN_MODEL_COMMANDS = ["recall", "get", "remember", "correct"] as const;
 
-export type CodingSkinHarness = "claude" | "codex" | "cursor";
+export type CodingSkinHarness = "claude" | "codex" | "cursor" | "gemini";
 
 export async function writeHostWorkerRecord(profile: string): Promise<void> {
 	const directory = join(profile, "station");

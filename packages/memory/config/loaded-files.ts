@@ -31,7 +31,7 @@ function frontmatter(text: string): string {
 
 /** The loaded prefixes, in the agent's documented startup order. */
 export function loadedFilesAtStart(
-	agent: "claude-code" | "codex" | "cursor", cwd: string, projectRoot: string,
+	agent: "claude-code" | "codex" | "cursor" | "gemini", cwd: string, projectRoot: string,
 ): NonNullable<RecallOptions["loadedFiles"]> {
 	const home = homedir();
 	const files = new Map<string, Buffer>();
@@ -64,6 +64,10 @@ export function loadedFilesAtStart(
 		}
 		add(join(projectRoot, "AGENTS.md"));
 		add(join(projectRoot, "CLAUDE.md"));
+	} else if (agent === "gemini") {
+		// Gemini CLI documents ~/.gemini/GEMINI.md, then GEMINI.md in the workspace and its parents.
+		add(join(home, ".gemini", "GEMINI.md"));
+		for (const directory of [...ancestors].reverse()) add(join(directory, "GEMINI.md"));
 	} else {
 		const claudeHome = process.env.CLAUDE_CONFIG_DIR || join(home, ".claude");
 		const load = (path: string, depth = 0): void => {

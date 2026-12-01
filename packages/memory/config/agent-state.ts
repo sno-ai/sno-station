@@ -11,12 +11,12 @@ import { isAgentText } from "./session-activity";
 
 const execute = promisify(execFile);
 const WAITING_SUFFIX = ".waiting";
-export type AgentHarness = "claude" | "codex" | "cursor" | "hermes" | "openclaw" | "unknown";
+export type AgentHarness = "claude" | "codex" | "cursor" | "gemini" | "hermes" | "openclaw" | "unknown";
 export interface AgentObservation {
 	harness: AgentHarness; sessionId: string; at: string; event: string; input: Record<string, unknown>;
 	pid?: number; processStart?: string; reachAddress?: string; cwd?: string;
 }
-const harnessSchema: z.ZodType<AgentHarness> = z.enum(["claude", "codex", "cursor", "hermes", "openclaw", "unknown"]);
+const harnessSchema: z.ZodType<AgentHarness> = z.enum(["claude", "codex", "cursor", "gemini", "hermes", "openclaw", "unknown"]);
 const observationSchema: z.ZodType<AgentObservation> = z.object({
 	harness: harnessSchema, sessionId: z.string().min(1), at: z.iso.datetime({ offset: true }), event: z.string(),
 	input: z.record(z.string(), z.unknown()), pid: z.number().int().positive().optional(),
@@ -76,10 +76,12 @@ export async function agentProcessIdentity(pid: number): Promise<{ pid: number; 
 async function observedProcess(harness: AgentHarness, input: Record<string, unknown>): Promise<{ pid: number; processStart: string } | undefined> {
 	// Match installed executable paths, never a shell parent or a process-name substring.
 	const paths = (process.env.PATH ?? "").split(":");
-	const command = harness === "cursor" ? "cursor-agent" : harness;
+	const commands = harness === "cursor" ? ["cursor-agent"] : harness === "gemini" ? ["agy"] : [harness];
 	const binaries: string[] = [];
 	for (const path of paths) {
-		try { binaries.push(await realpath(join(path, command))); } catch (error) { if (!absent(error)) throw error; }
+		for (const command of commands) {
+			try { binaries.push(await realpath(join(path, command))); } catch (error) { if (!absent(error)) throw error; }
+		}
 	}
 	const supplied = Number(input.agent_pid ?? process.env.CLAUDE_CODE_PID ?? process.env.CODEX_PID);
 	let pid = process.ppid;
@@ -90,7 +92,9 @@ async function observedProcess(harness: AgentHarness, input: Record<string, unkn
 		const cmdline = (await readFile(`/proc/${pid}/cmdline`, "utf8")).split("\0");
 		// Codex app-server is shared across windows, so its ancestry cannot identify the session's process.
 		if (harness === "codex" && cmdline.includes("app-server")) return undefined;
-		if (pid === supplied || binaries.includes(exe) || cmdline.some(argument => binaries.includes(argument))) return agentProcessIdentity(pid);
+		// Gemini CLI runs under node as `…/bin/gemini` or from `@google/gemini-cli`; its process name is MainThread.
+		const geminiCli = harness === "gemini" && cmdline.some(argument => argument.endsWith("/bin/gemini") || argument.includes("@google/gemini-cli"));
+		if (pid === supplied || geminiCli || binaries.includes(exe) || cmdline.some(argument => binaries.includes(argument))) return agentProcessIdentity(pid);
 		pid = Number(fields[1]);
 	}
 	return undefined;
@@ -208,7 +212,8 @@ function pendingApproval(history: AgentObservation[], completed: Record<string, 
 export async function observeAgentEvent(harness: AgentHarness, event: string, raw: unknown): Promise<void> {
 	const input = record(raw);
 	const thread = text(input.thread_id) || text(input["thread-id"]);
-	const sessionId = harness === "cursor" ? text(input.conversation_id) : text(input.session_id) || thread;
+	const sessionId = harness === "cursor" ? text(input.conversation_id)
+		: harness === "gemini" ? text(input.conversationId) || text(input.session_id) : text(input.session_id) || thread;
 	let target = `${harness}/${sessionId || "missing session identity"}`;
 	let pickup: Promise<void> | undefined;
 	try {
@@ -525,7 +530,7 @@ async function readSeats(root: string, entries: string[], rows: AgentRow[], erro
 				try { runtime = text(record(JSON.parse(await readFile(join(root, address, "reachable.json"), "utf8"))).harness); }
 				catch (error) { if (!absent(error)) errors.push(failure("read Reach harness", address, error, "harness unknown")); }
 			}
-			const parsed = harnessSchema.safeParse(runtime === "cursor-agent" ? "cursor" : runtime === "claude-code" ? "claude" : runtime);
+			const parsed = harnessSchema.safeParse(runtime === "cursor-agent" ? "cursor" : runtime === "agy" ? "gemini" : runtime === "claude-code" ? "claude" : runtime);
 			const row = emptyAgent(parsed.success ? parsed.data : "unknown", text(seat.session_id) || "unknown");
 			row.reachAddress = address; row.missingReasons.push(row.harness === "openclaw" ? "OpenClaw state capture unsupported" : "Reach seat has no captured events");
 			rows.push(row);
@@ -923,7 +928,7 @@ export function renderAgentScreen(view: AgentView, selected: number, size: { col
 		cell("↑/↓ select · Enter result · Space refresh · r quota · q exit", width)].map(line => line.trimEnd()).join("\n");
 }
 
-const HARNESS_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", cursor: "Cursor", hermes: "Hermes", openclaw: "OpenClaw" };
+const HARNESS_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", cursor: "Cursor", gemini: "Gemini", hermes: "Hermes", openclaw: "OpenClaw" };
 
 /** The sentence a reply ends on, whitespace folded; a period inside a file name or version is not a sentence end. */
 function finalSentence(value: string): string {
