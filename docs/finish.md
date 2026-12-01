@@ -96,7 +96,7 @@ happened, with the mistakes left in.
 
 ## Where it stops
 
-- Timed tasks start Claude Code and Codex. Cursor, Hermes Agent and OpenClaw are not
+- Timed tasks start Claude Code and Codex. Cursor, Gemini, Hermes Agent and OpenClaw are not
   started this way yet.
 - The computer has to be on and awake. A sleeping laptop starts nothing until it wakes.
 - On Linux the service runs while you are logged in. To keep it running after you log
