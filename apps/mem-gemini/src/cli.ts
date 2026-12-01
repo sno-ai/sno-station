@@ -3,7 +3,7 @@ import { accessSync, constants } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 import { observeAgentEvent } from "@snoai/memory/coding-skin";
-import { parseEvent, type Runtime } from "./conversation.js";
+import { parseEvent, readRecord, type Runtime } from "./conversation.js";
 import { doctor } from "./doctor.js";
 import { correctCommand, getCommand, recallCommand, rememberCommand, undoCommand } from "./explicit.js";
 import { ignoredCall, sessionEnd, sessionStart, stop, userPromptSubmit } from "./hooks.js";
@@ -65,8 +65,11 @@ async function main(): Promise<number> {
 		const text = await readStdinText();
 		const input: unknown = text.trim() ? JSON.parse(text) : {};
 		if (ignoredCall(input, process.env)) { writeOutput("{}"); return 0; }
-		await observeAgentEvent("gemini", command, observed(input));
-		writeOutput(await hook(input));
+		const answer = await hook(input);
+		// After the hook, so the squad view gets the seat the conversation record resolved for this event.
+		const seat = (await readRecord(parseEvent(input).conversationId).catch(() => undefined))?.reach_addr;
+		await observeAgentEvent("gemini", command, { ...observed(input), ...(seat ? { reach_addr: seat } : {}) });
+		writeOutput(answer);
 		return 0;
 	}
 	if (command === "worker") {

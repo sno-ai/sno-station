@@ -233,7 +233,8 @@ export async function observeAgentEvent(harness: AgentHarness, event: string, ra
 		const needsSeat = agent && (event === "session-start" || event === "stop" || event === "permission-request");
 		const history = agent && (event === "post-tool-use" || (needsSeat && !process.env.SNO_REACH_ADDR)) ? await hookHistory(target) : [];
 		const reachAddress = needsSeat ? await hookSeat(history, target, harness, sessionId) :
-			input.agent_id === undefined ? process.env.SNO_REACH_ADDR : undefined;
+			// Gemini's hook passes the seat its conversation record resolved.
+			input.agent_id === undefined ? process.env.SNO_REACH_ADDR || text(input.reach_addr) || undefined : undefined;
 		if (event === "stop" && agent && reachAddress) pickup = pickupSeat(reachAddress);
 		let cwd = text(input.cwd);
 		if (!cwd && harness === "cursor" && Array.isArray(input.workspace_roots)) cwd = text(input.workspace_roots[0]);
