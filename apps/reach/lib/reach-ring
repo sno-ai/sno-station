@@ -695,6 +695,8 @@ tmux_executor_runtime_live() { # pane-id runtime
         args="$(ps -o args= -p "$pid" 2>/dev/null || true)"
         # Cursor's CLI runs as node, with its installed script in argv.
         if [[ "$runtime" == cursor-agent && "$args" == */cursor-agent/versions/*/index.js* ]]; then return 0; fi
+        # So does the Gemini CLI, named MainThread.
+        if [[ "$runtime" == gemini && ( " $args " == */bin/gemini\ * || "$args" == *@google/gemini-cli* ) ]]; then return 0; fi
         if [[ "$runtime" == unbound || -z "$runtime" ]]; then
             # Seats registered directly have no launch runtime recorded.
             [[ "$comm" != codex && "$comm" != claude ]] || return 0

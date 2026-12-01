@@ -28,5 +28,13 @@ case "$kind" in
     cursor)
         [[ -z "$model" ]] || model_args=(--model "$model")
         exec cursor-agent --force --trust "${model_args[@]}" "$context" ;;
+    # Gemini's two runtimes; a trusted workspace keeps the folder-trust question from holding the seat.
+    agy)
+        [[ -z "$model" ]] || model_args=(--model "$model")
+        exec agy --dangerously-skip-permissions --settings "$(jq -nc --arg dir "$PWD" '{trustedWorkspaces: [$dir]}')" \
+            "${model_args[@]}" -i "$context" ;;
+    gemini)
+        [[ -z "$model" ]] || model_args=(--model "$model")
+        exec gemini --skip-trust --approval-mode yolo "${model_args[@]}" -i "$context" ;;
     *) exec "$kind" "$context" ;;
 esac
