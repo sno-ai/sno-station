@@ -23,6 +23,19 @@ describe("print-mode output to host-model answer", () => {
 		expect(agyChildResult(3, stdout, "")).toMatchObject({ kind: "error", category: "auth" });
 	});
 
+	it("agy: a used-up quota is exhausted, in JSON or text mode, so the worker defers instead of retrying", () => {
+		// agy 1.5.21 print mode with the individual quota used up: exit 3.
+		const message = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 166h24m54s.";
+		const stdout = JSON.stringify({ conversation_id: "0c6f0a43-54a1-4f0e-9d1c-2f6c2bba1d12", status: "ERROR", response: "", error: message,
+			duration_seconds: 0.61, num_turns: 1, usage: { input_tokens: 0, output_tokens: 0 }, finished_reason: "error" });
+		const stderr = `error: ${message}\nAGY_ERROR: ${JSON.stringify({ short_error: `RESOURCE_EXHAUSTED (code 429): ${message}`, status: "RESOURCE_EXHAUSTED",
+			error_code: 429, code_kind: "http", retryable: true })}\n`;
+		expect(agyChildResult(3, stdout, stderr)).toMatchObject({ kind: "error", category: "exhausted" });
+		expect(agyChildResult(3, "", stderr)).toMatchObject({ kind: "error", category: "exhausted" });
+		// A successful answer that talks about quota is still an answer.
+		expect(agyChildResult(0, JSON.stringify({ status: "SUCCESS", response: `User: ${message}` }), "")).toEqual({ kind: "ok", text: `User: ${message}` });
+	});
+
 	it("agy: other failures are transport errors", () => {
 		expect(agyChildResult(3, JSON.stringify({ status: "ERROR", response: "", error: "deadline exceeded" }), "")).toEqual({ kind: "error", category: "transport", message: "agy-error" });
 		expect(agyChildResult(1, "", "panic")).toEqual({ kind: "error", category: "transport", message: "agy-exit-1" });

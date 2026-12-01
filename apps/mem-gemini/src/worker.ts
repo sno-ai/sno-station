@@ -79,14 +79,18 @@ export function startWorkerDetached(runtime: Runtime): void {
 	}
 }
 
-/** Maps one `agy -p --output-format json` run to a result; the 403 text is the one measured on 2026-12-01. */
+/** Maps one `agy -p --output-format json` run to a result; the failure texts are the ones measured on agy. */
 export function agyChildResult(status: number | null, stdout: string, stderr: string): ChildResult {
 	let parsed: unknown;
 	try { parsed = JSON.parse(stdout); } catch { /* Report invalid JSON after checking CLI failure texts. */ }
 	const result = z.object({ status: z.string(), response: z.string().optional(), error: z.string().optional() }).safeParse(parsed);
 	const text = result.success && result.data.status === "SUCCESS" ? result.data.response?.trim() : undefined;
 	if (status === 0 && text) return { kind: "ok", text };
-	if (/PERMISSION_DENIED|not eligible|not currently available in your location/i.test(`${stdout}\n${stderr}`)) return { kind: "error", category: "auth", message: "Antigravity account has no model access here" };
+	const output = `${stdout}\n${stderr}`;
+	if (/PERMISSION_DENIED|not eligible|not currently available in your location/i.test(output)) return { kind: "error", category: "auth", message: "Antigravity account has no model access here" };
+	// Measured on agy 1.5.21: exit 3, "Individual quota reached … Resets in …", AGY_ERROR status RESOURCE_EXHAUSTED (429),
+	// marked retryable by agy; retrying before the reset only burns attempts, so it is exhausted.
+	if (/RESOURCE_EXHAUSTED|Individual quota reached/.test(output)) return { kind: "error", category: "exhausted", message: "Antigravity quota reached" };
 	if (parsed === undefined) return { kind: "error", category: "transport", message: status === 0 ? "invalid-json" : `agy-exit-${status ?? "signal"}` };
 	if (!result.success) return { kind: "error", category: "transport", message: "invalid-result" };
 	return { kind: "error", category: "transport", message: result.data.status === "SUCCESS" ? "empty-output" : `agy-${result.data.status.toLowerCase()}` };
