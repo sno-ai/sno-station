@@ -49,6 +49,7 @@ let checkingMerge: boolean;
 // The judging agent's split of an older row (E24) and the other vendor's check of that split (E22).
 let partSplit: { older: string; replaced: string; kept: string } | undefined;
 let splitCheck: boolean;
+let splitBroken: boolean;
 let deleteIds: string[];
 let throwCall: string | undefined;
 let sourceReply: { action: "keep" | "correct" | "remove"; text: string };
@@ -67,7 +68,7 @@ beforeEach(() => {
 	judge = () => "unrelated"; pairCheck = true; changeCheck = true;
 	mergeText = mergedSentence; mergeFaithful = true; mergeAccounted = true; checkingMerge = false;
 	deleteIds = []; throwCall = undefined; sourceReply = { action: "keep", text: "" };
-	partSplit = undefined; splitCheck = true;
+	partSplit = undefined; splitCheck = true; splitBroken = false;
 	modelCalls = [];
 	placeMode = "work";
 	agentPort = { async complete(request: AgentLlmRequest) {
@@ -122,6 +123,7 @@ beforeEach(() => {
 			}
 			case "E24": {
 				if (!request.prompt.startsWith("The newer statement replaces at least part of the older memory.")) { reply = { text: mergeText }; break; }
+				if (splitBroken) { reply = { text: "not a split" }; break; }
 				// By default the whole older row is what the newer statement replaces.
 				const data = payload(request.prompt) as { older: { text: string } };
 				// Only the scripted two-part row splits; its parts and every other row are replaced whole.
@@ -623,6 +625,21 @@ describe("precision night through the public daily entry", () => {
 		expect.soft(metadata(port?.id ?? "")).toMatchObject({ superseded_by: "pending-port", supersede_reason: "night" });
 		expect.soft(metadata(reports?.id ?? "")).not.toHaveProperty("superseded_by");
 		expect.soft(metadata("pending-port")).not.toHaveProperty("superseded_by");
+	});
+
+	it("partial replacement: an unreadable split leaves the confirmed pair for the next night, which splits it", async () => {
+		const twoPart = "The owner requires the service to use port 8070 and requires service reports in Chinese.";
+		await plant("two-part", twoPart);
+		await plant("pending-port", newPort, 1_794_643_200_000, { precision_check: "pending" });
+		partSplit = { older: twoPart, replaced: oldPort, kept: "The owner requires service reports in Chinese." }; splitBroken = true;
+		judge = (fact, row) => fact.text === newPort && row.id === "two-part" ? "replaces" : "unrelated";
+		await night("split-broken");
+		expect.soft(ids()).toEqual(["pending-port", "two-part"]);
+		for (const id of ["pending-port", "two-part"]) expect.soft(metadata(id)).not.toHaveProperty("superseded_by");
+		expect.soft(metadata("pending-port").precision_recheck_with).toEqual(["two-part"]);
+		splitBroken = false; nextNight();
+		await night("split-retried");
+		expect.soft(metadata("two-part")).toMatchObject({ supersede_reason: "split" });
 	});
 
 	it("partial replacement: a refused split check writes no part and leaves both rows open", async () => {

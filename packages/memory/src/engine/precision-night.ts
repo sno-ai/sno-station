@@ -260,8 +260,8 @@ async function replace(night: Night, newer: MemoryEntry, older: MemoryEntry, pro
 		}
 	} catch (error) {
 		if (error instanceof NightBudgetExhausted) throw error;
-		journal(night, "replacement", "undecided", [newer, older], error);
-		return true;
+		journal(night, "replacement", "failed", [newer, older], error);
+		return false;
 	}
 	const apply = (beforeWrite?: () => void) => night.store.writeMutex.runExclusive(() => night.store.sqlite.transaction(() => {
 		beforeWrite?.();
