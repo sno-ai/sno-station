@@ -2,7 +2,7 @@
 
 # Sno Station: 여러분의 AI 에이전트가 한 팀으로 일합니다.
 
-**Sno Station을 쓰면 AI 코딩 에이전트들이 한 팀으로 일합니다.** 또 하나의 에이전트도, 또 하나의 모델도 아닙니다. 이미 쓰고 있는 Claude Code, Codex, Cursor를 그대로 돌립니다.
+**Sno Station을 쓰면 AI 코딩 에이전트들이 한 팀으로 일합니다.** 또 하나의 에이전트도, 또 하나의 모델도 아닙니다. 이미 쓰고 있는 Claude Code, Codex, Cursor, Gemini를 그대로 돌립니다.
 
 맡기지 않으면 옆에 붙어 지켜봐야 할 작업부터 시작하세요. 하나가 만들고 다른 하나가 검토합니다. 결과가 여러분에게 오기 전에 둘이 지적 사항을 정리합니다. 하나가 사용량 한도에 걸리면 다른 하나가 작업을 이어받습니다. 오늘 여러분이 바로잡은 건 내일 에이전트들의 규칙이 됩니다.
 
@@ -32,7 +32,7 @@
 sno reach pair "Fix the login redirect"
 ```
 
-하나는 만들고, 하나는 따져 묻고, 여러분은 둘 다 지켜볼 수 있습니다. 여러분의 컴퓨터에서 Claude Code, Codex, Cursor, Hermes Agent, OpenClaw와 함께 돌아갑니다. API 키는 필요 없습니다. 오픈소스입니다. [터미널 명령 하나가 더 편한가요?](#install)
+하나는 만들고, 하나는 따져 묻고, 여러분은 둘 다 지켜볼 수 있습니다. 여러분의 컴퓨터에서 Claude Code, Codex, Cursor, Gemini, Hermes Agent, OpenClaw와 함께 돌아갑니다. API 키는 필요 없습니다. 오픈소스입니다. [터미널 명령 하나가 더 편한가요?](#install)
 
 
 <p align="center">
@@ -44,7 +44,7 @@ sno reach pair "Fix the login redirect"
   <a href="#reach"><b>Reach</b></a> ·
   <a href="#finish"><b>Finish</b></a> ·
   <a href="#learn"><b>Learn</b></a><br>
-  <a href="#station"><b>Station</b></a>이 이 기능들을 잇습니다. Claude Code, Codex, Cursor와 여러분의 에이전트가 서로 검토하고, 하나가 멈추면 다른 하나가 이어받습니다.
+  <a href="#station"><b>Station</b></a>이 이 기능들을 잇습니다. Claude Code, Codex, Cursor, Gemini와 여러분의 에이전트가 서로 검토하고, 하나가 멈추면 다른 하나가 이어받습니다.
 </p>
 
 <a id="station"></a>
@@ -94,7 +94,7 @@ peer-review this
 
 | | |
 | --- | --- |
-| **모든 에이전트가 메모리 하나를 공유** | 오늘 Claude Code에게 말해 두면 내일 Codex와 Cursor는 이미 알고 있습니다. 프로젝트를 두 번 설명할 일이 없습니다. |
+| **모든 에이전트가 메모리 하나를 공유** | 오늘 Claude Code에게 말해 두면 내일 Codex, Cursor, Gemini는 이미 알고 있습니다. 프로젝트를 두 번 설명할 일이 없습니다. |
 | **일에 필요한 것만 기억** | 여러분의 규칙, 결정과 그 이유, 오래 남을 프로젝트 정보, 아직 지키지 않은 약속을 기억합니다. “테스트를 돌렸다”는 기록이나 작업 하나에만 해당하는 제약은 기억하지 않습니다. |
 | **어느 프로젝트에서든 따르는 규칙** | “어디서든 중국어로 답해”라고 말하면 모든 프로젝트에 적용됩니다. 한 프로젝트에만 해당하는 규칙은 그 프로젝트에만 남습니다. Sno가 적용 범위를 확신하지 못하는 규칙도 마찬가지입니다. |
 | **매일 밤 정리** | 중복된 기억은 합칩니다. 새 정보가 이전 정보를 대체하면 이전 정보는 더 이상 쓰지 않습니다. 처음 삭제하기 전에 전체를 백업합니다. |
@@ -146,7 +146,7 @@ sno memory doctor --harness claude
 
 **아직 안 되는 것:** Hermes Agent와 OpenClaw에서는 위의 정리와 확인을 플러그인 테스트로만 검증했습니다.
 
-에이전트별 안내: [Claude Code](../mem-claude/usage-guide.md) · [Codex](../mem-codex/usage-guide.md) · [Cursor](../mem-cursor/usage-guide.md) · [Hermes](../mem-hermes/usage-guide.md) · [OpenClaw](../mem-claw/usage-guide.md)
+에이전트별 안내: [Claude Code](../mem-claude/usage-guide.md) · [Codex](../mem-codex/usage-guide.md) · [Cursor](../mem-cursor/usage-guide.md) · [Gemini](../mem-gemini/usage-guide.md) · [Hermes](../mem-hermes/usage-guide.md) · [OpenClaw](../mem-claw/usage-guide.md)
 
 ---
 
@@ -227,13 +227,13 @@ sno squad
 
 현재 에이전트별로 쓸 수 있는 기능입니다.
 
-| | Claude Code | Codex | Cursor | Hermes | OpenClaw |
-| --- | --- | --- | --- | --- | --- |
-| 차례가 끝나면 메시지 읽기 | 가능 | 가능 | 가능 | 아직 안 됨 | 아직 안 됨 |
-| 보낸편지함, 한 에이전트만 작업 수락, 다시 깨우기, 알림 | 가능 | 가능 | 가능 | 가능 | 가능 |
-| 승인 요청 알림 | 가능 | 가능 | 아직 안 됨 | 아직 안 됨 | 아직 안 됨 |
+| | Claude Code | Codex | Cursor | Gemini | Hermes | OpenClaw |
+| --- | --- | --- | --- | --- | --- | --- |
+| 차례가 끝나면 메시지 읽기 | 가능 | 가능 | 가능 | 아직 안 됨 | 아직 안 됨 | 아직 안 됨 |
+| 보낸편지함, 한 에이전트만 작업 수락, 다시 깨우기, 알림 | 가능 | 가능 | 가능 | 가능 | 가능 | 가능 |
+| 승인 요청 알림 | 가능 | 가능 | 아직 안 됨 | 아직 안 됨 | 아직 안 됨 | 아직 안 됨 |
 
-**아직 안 되는 것:** 상태 표시줄은 Claude Code와 Cursor에서만 됩니다. 데스크톱 환경이 없는 컴퓨터에서는 `sno squad`에만 알림이 표시됩니다. 컴퓨터 두 대를 연결하려면 양쪽에 Reach가 있어야 하고 연락처를 서로 교환해야 합니다. `sno reach --help`에서 `network`와 `peer`를 찾아보세요.
+**아직 안 되는 것:** 상태 표시줄은 Claude Code, Cursor, 그리고 Antigravity CLI의 Gemini에서만 됩니다. 데스크톱 환경이 없는 컴퓨터에서는 `sno squad`에만 알림이 표시됩니다. 컴퓨터 두 대를 연결하려면 양쪽에 Reach가 있어야 하고 연락처를 서로 교환해야 합니다. `sno reach --help`에서 `network`와 `peer`를 찾아보세요.
 
 [Reach로 에이전트가 할 수 있는 일 보기 →](../../apps/reach/README.md) · [중국어 안내](../reach.zh-CN.md)
 
@@ -422,7 +422,7 @@ curl -fsSL https://sno.ai/install | sh
 | **무엇이 필요한가요?** | 계정도 API 키도 필요 없습니다. |
 | **나중에 에이전트가 추가되면요?** | `sno setup`을 다시 실행하면 그 에이전트도 연결합니다. |
 
-**그다음은 두 단어면 됩니다.** 에이전트를 통해 설치했다면 온보딩이 저절로 시작됩니다. 터미널에서 설치했다면 Codex, Claude Code, Hermes, Cursor, OpenClaw 중 아무 대화에서나 이렇게 말하세요.
+**그다음은 두 단어면 됩니다.** 에이전트를 통해 설치했다면 온보딩이 저절로 시작됩니다. 터미널에서 설치했다면 Codex, Claude Code, Hermes, Cursor, Gemini, OpenClaw 중 아무 대화에서나 이렇게 말하세요.
 
 ```text
 Sno onboard
@@ -430,7 +430,7 @@ Sno onboard
 
 나머지는 에이전트가 안내합니다.
 
-에이전트별 단계 안내: [Codex](../mem-codex/onboarding.md) · [Claude Code](../mem-claude/onboarding.md) · [Hermes](../mem-hermes/onboarding.md) · [Cursor](../mem-cursor/onboarding.md) · [OpenClaw](../mem-claw/onboarding.md)
+에이전트별 단계 안내: [Codex](../mem-codex/onboarding.md) · [Claude Code](../mem-claude/onboarding.md) · [Hermes](../mem-hermes/onboarding.md) · [Cursor](../mem-cursor/onboarding.md) · [Gemini](../mem-gemini/onboarding.md) · [OpenClaw](../mem-claw/onboarding.md)
 
 모든 명령은 `sno`로 시작합니다. 전체 목록은 [docs/sno-commands.md](../sno-commands.md)에 있습니다.
 
@@ -539,6 +539,7 @@ sno account claim
 |---|---|---|
 | **Mem** | Codex, Claude Code, Hermes Agent, Cursor, OpenClaw가 메모리 하나를 공유 | 릴리스됐습니다. 깨끗한 컴퓨터에서 레지스트리로 설치해 처음부터 끝까지 검증했습니다. |
 | **Mem** | Cursor에서 같은 메모리, 스킬, 검토, 이어받기, Self Learning 사용 | 1.3에서 릴리스됐습니다. `cursor-agent` 명령줄은 깨끗한 Linux 컴퓨터에서 처음부터 끝까지 검증했습니다. macOS의 Cursor 앱은 아직 검증 중입니다. |
+| **Mem** | Gemini에서 같은 메모리, 스킬, 검토, 이어받기, Self Learning 사용: Antigravity CLI(`agy`)와 Gemini CLI(`gemini`) | 새로 추가됐습니다. 깨끗한 컴퓨터에서 처음부터 끝까지 검증하는 일은 아직 남아 있습니다. |
 | **Reach** | Sno Reach의 Instant Messenger와 Agent Email | 에이전트가 대화와 컴퓨터를 넘나들며 질문하고 작업을 주고받습니다. 예시와 설정 방법, 지원 범위는 [Reach로 할 수 있는 일](../../apps/reach/README.md)을 보세요. |
 | **Reach** | 명령 하나로 에이전트 둘 시작 | 2.0의 새 기능입니다. 실제 Claude Code와 Codex로 종류별로 하나씩 붙이는 경우와 한 벤더의 에이전트 둘을 붙이는 경우 모두 실행했습니다. |
 | **Reach** | 누가 여러분을 기다리는지 보기: 상태 표시줄, tmux 표시줄, `sno squad` | 2.0의 새 기능입니다. 실제 Claude Code와 Codex가 권한을 요청할 때 실행했고, 상태 표시줄은 실제 Claude Code와 Cursor에서 실행했습니다. |
@@ -552,7 +553,7 @@ sno account claim
 
 각 항목은 깨끗한 컴퓨터에서 실행한 뒤에만 “검증했다”고 적습니다.
 
-아직 안 되는 것: 작업 이어받기와 교훈을 다음 답변부터 적용하는 기능은 Claude Code와 Codex에서만 됩니다. 상태 표시줄은 Claude Code와 Cursor에서만 됩니다. Hermes Agent와 OpenClaw는 실제 설치 환경에서 아직 이 과정을 거치지 않았고, `sno squad`에서 OpenClaw의 상태는 알 수 없음으로 표시됩니다.
+아직 안 되는 것: 작업 이어받기와 교훈을 다음 답변부터 적용하는 기능은 Claude Code와 Codex에서만 됩니다. 상태 표시줄은 Claude Code, Cursor, 그리고 Antigravity CLI의 Gemini에서만 됩니다. Hermes Agent와 OpenClaw는 실제 설치 환경에서 아직 이 과정을 거치지 않았고, `sno squad`에서 OpenClaw의 상태는 알 수 없음으로 표시됩니다.
 
 ## 에이전트 둘을 나란히 돌리고 있나요? 이야기 나눠요
 
