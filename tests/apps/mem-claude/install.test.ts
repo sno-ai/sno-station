@@ -166,6 +166,18 @@ describe("Claude settings installation and diagnosis", () => {
 		expect(installed.permissions.allow).toEqual(["Bash(/other/place/sno memory *)", ...briefRules()]);
 	});
 
+	it("replaces hooks left by a sno under another name instead of keeping them beside the new ones", async () => {
+		await installClaude({ configDir, programPath: "/tmp/sno-fix", writeOutput: () => {} });
+		await install();
+		const installed = await settings();
+		for (const [event, subcommand, timeout] of events) {
+			expect(installed.hooks[event]).toHaveLength(1);
+			expect(installed.hooks[event][0].hooks).toEqual([
+				{ type: "command", command: hookCommand("/opt/sno/bin/sno", subcommand), timeout },
+			]);
+		}
+	});
+
 	it("runs each installed command through sh even when the absolute program path contains spaces", async () => {
 		const spacedProgram = join(configDir, "Application Support", "sno");
 		await mkdir(dirname(spacedProgram), { recursive: true });
