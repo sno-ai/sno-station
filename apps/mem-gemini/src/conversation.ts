@@ -112,6 +112,25 @@ export async function findAgentPid(start: number = process.ppid): Promise<number
 	return null;
 }
 
+/**
+ * The Reach seat of the agent this hook runs under, from `sno reach whoami`: the nearest agent process decides, and a
+ * Gemini window's own environment names its window. Null when there is none (exit 1) or Reach is unavailable (logged).
+ */
+export async function reachSeat(): Promise<string | null> {
+	try {
+		const address = (await execFileAsync("sno", ["reach", "whoami"], { timeout: 1_000 })).stdout.trim();
+		// A sno without this Reach verb prints its help with exit 0; only a one-line address is a seat.
+		return /^[^\s@]+@[^\s@]+$/.test(address) ? address : null;
+	} catch (error) {
+		const code = error instanceof Error && "code" in error ? error.code : undefined;
+		const stderr = error instanceof Error && "stderr" in error ? error.stderr : undefined;
+		if (code !== 1 || stderr) {
+			console.error(JSON.stringify({ operation: "resolve-reach-seat", reason: String(error), impact: "reach_addr unknown; asked again at the next event" }));
+		}
+		return null;
+	}
+}
+
 /** The record after one event: the payload's model replaces any model; a later event never clears one. */
 export function nextRecord(
 	previous: ConversationRecord | undefined,
@@ -119,8 +138,8 @@ export function nextRecord(
 	kind: EventKind,
 	project: string | null,
 	agentPid: number | null,
+	reachAddr: string | null,
 	now: string,
-	env: NodeJS.ProcessEnv,
 ): ConversationRecord {
 	const base: ConversationRecord = previous ?? {
 		conversation_id: event.conversationId,
@@ -142,7 +161,7 @@ export function nextRecord(
 		model: event.model ?? base.model,
 		transcript_path: event.transcriptPath ?? base.transcript_path,
 		agent_pid: agentPid ?? base.agent_pid,
-		reach_addr: env["SNO_REACH_ADDR"] || base.reach_addr,
+		reach_addr: reachAddr ?? base.reach_addr,
 		last_event: now,
 		// A resumed conversation is live again.
 		ended_at: kind === "end" ? now : kind === "primary" ? null : base.ended_at,
@@ -173,7 +192,10 @@ export async function touchConversation(event: GeminiEvent, kind: EventKind): Pr
 	// temporary directory is a throwaway run (the memory child runs there) and never gets a project.
 	const project = previous?.project ?? (isTemporaryDirectory(event.cwd) ? null : await gitRoot(event.cwd));
 	const agentPid = kind === "primary" ? await findAgentPid() : null;
-	const record = nextRecord(previous, event, kind, project, agentPid, new Date().toISOString(), process.env);
+	// A seat set before the agent started is in its environment; one registered later (join-talk) is found by Reach.
+	// A record without a seat asks again at every event, so a seat registered mid-conversation is picked up.
+	const reachAddr = process.env["SNO_REACH_ADDR"] || (previous?.reach_addr ?? await reachSeat());
+	const record = nextRecord(previous, event, kind, project, agentPid, reachAddr, new Date().toISOString());
 	await writeRecord(record);
 	return record;
 }

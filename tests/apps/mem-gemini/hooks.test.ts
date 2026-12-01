@@ -105,6 +105,23 @@ describe("agy hooks", () => {
 		expect(session(id).receipt.stop.skips).toEqual({ "[sno-oneshot]": 1 });
 	});
 
+	it("a window registered with Reach after the conversation started gives the record its seat at the next event", () => {
+		// A stand-in `sno` answers `reach whoami` from a file, as Reach answers for the window the agent runs in.
+		const seatFile = join(root, "seat");
+		mkdirSync(join(root, "sno-bin"));
+		writeFileSync(join(root, "sno-bin", "sno"), `#!/bin/bash\n[ "$1 $2" = "reach whoami" ] && [ -s ${JSON.stringify(seatFile)} ] && cat ${JSON.stringify(seatFile)} && exit 0\nexit 1\n`, { mode: 0o755 });
+		const path = { PATH: `${join(root, "sno-bin")}:${process.env.PATH ?? ""}` };
+		const input = { conversationId: id, cwd: repo, hookEventName: "SessionStart", lastUserInput: "hello" };
+		hook("agy", "session-start", input, path);
+		expect(record(id).reach_addr).toBeNull();
+		writeFileSync(seatFile, "gemini.window@local\n");
+		hook("agy", "user-prompt-submit", { ...input, hookEventName: "PreInvocation", invocationNum: 0 }, path);
+		expect(record(id).reach_addr).toBe("gemini.window@local");
+		// A seat in the agent's environment wins.
+		hook("agy", "session-start", { ...input, conversationId: "0b1abdae-4146-4b3d-8ded-c8e3155a2f7a" }, { ...path, SNO_REACH_ADDR: "named.seat@local" });
+		expect(record("0b1abdae-4146-4b3d-8ded-c8e3155a2f7a").reach_addr).toBe("named.seat@local");
+	});
+
 	it("does nothing inside the memory child", () => {
 		expect(hook("agy", "session-start", { conversationId: id, cwd: repo, hookEventName: "SessionStart" }, { SNO_MEMORY_CHILD: "1" }).stdout).toBe("{}");
 		expect(existsSync(join(profile, "gemini", "conversations", `${id}.json`))).toBe(false);
