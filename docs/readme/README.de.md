@@ -2,7 +2,7 @@
 
 # Sno Station: Ihre KI-Agenten arbeiten als ein Team.
 
-**Mit Sno Station arbeiten Ihre KI-Coding-Agenten als ein Team.** Es ist kein weiterer Agent und kein weiteres Modell. Es lässt die Agenten laufen, die Sie schon nutzen: Claude Code, Codex und Cursor.
+**Mit Sno Station arbeiten Ihre KI-Coding-Agenten als ein Team.** Es ist kein weiterer Agent und kein weiteres Modell. Es lässt die Agenten laufen, die Sie schon nutzen: Claude Code, Codex, Cursor und Gemini.
 
 Fangen Sie mit Arbeit an, die Sie sonst beaufsichtigen müssten. Ein Agent setzt sie um. Ein anderer prüft sie. Die beiden klären die Befunde, bevor das Ergebnis bei Ihnen ankommt. Stößt einer an sein Nutzungslimit, übernimmt ein anderer die Aufgabe. Was Sie heute korrigieren, gilt für sie morgen als Regel.
 
@@ -37,7 +37,7 @@ Ihr Agent installiert es, verbindet jeden Agenten, den er auf Ihrem Computer fin
 sno reach pair "Fix the login redirect"
 ```
 
-Einer baut, der andere hält dagegen, und Sie können beiden zusehen. Es läuft auf Ihrem eigenen Computer mit Claude Code, Codex, Cursor, Hermes Agent und OpenClaw. Kein API-Schlüssel. Open Source. [Lieber ein einziger Terminal-Befehl?](#install)
+Einer baut, der andere hält dagegen, und Sie können beiden zusehen. Es läuft auf Ihrem eigenen Computer mit Claude Code, Codex, Cursor, Gemini, Hermes Agent und OpenClaw. Kein API-Schlüssel. Open Source. [Lieber ein einziger Terminal-Befehl?](#install)
 
 
 <p align="center">
@@ -49,7 +49,7 @@ Einer baut, der andere hält dagegen, und Sie können beiden zusehen. Es läuft 
   <a href="#reach"><b>Reach</b></a> ·
   <a href="#finish"><b>Finish</b></a> ·
   <a href="#learn"><b>Learn</b></a><br>
-  Die <a href="#station"><b>Station</b></a> verbindet sie: Claude Code, Codex, Cursor und Ihre eigenen Agenten prüfen einander und machen da weiter, wo einer aufhört.
+  Die <a href="#station"><b>Station</b></a> verbindet sie: Claude Code, Codex, Cursor, Gemini und Ihre eigenen Agenten prüfen einander und machen da weiter, wo einer aufhört.
 </p>
 
 <a id="station"></a>
@@ -99,7 +99,7 @@ Der Reviewer arbeitet in einer frischen Sitzung, die das Gespräch nie gesehen h
 
 | | |
 | --- | --- |
-| **Ein Gedächtnis für alle Agenten** | Sagen Sie heute Claude Code etwas. Morgen wissen es Codex und Cursor schon. Niemand erklärt das Projekt zweimal. |
+| **Ein Gedächtnis für alle Agenten** | Sagen Sie heute Claude Code etwas. Morgen wissen es Codex, Cursor und Gemini schon. Niemand erklärt das Projekt zweimal. |
 | **Nur was für die Arbeit zählt** | Ihre Regeln, Entscheidungen mit Begründung, dauerhafte Fakten zum Projekt und noch offene Zusagen. Meldungen wie „Tests ausgeführt“ und Vorgaben für einzelne Aufgaben bleiben draußen. |
 | **Regeln, die Sie mitnehmen** | Sagen Sie „überall auf Chinesisch antworten“, dann gilt das in jedem Projekt. Eine Regel für ein einzelnes Projekt bleibt dort. Das gilt auch, wenn Sno sich unsicher ist. |
 | **Jede Nacht besser aufgeräumt** | Doppelte Einträge werden zusammengeführt. Ersetzt eine neuere Tatsache eine alte, wird die alte ausgemustert. Vor dem ersten Löschen wird eine vollständige Sicherung angelegt. |
@@ -151,7 +151,7 @@ Was bereits in Ihrer `CLAUDE.md` oder `AGENTS.md` steht, wird Ihnen nicht noch e
 
 **Noch nicht:** Bei Hermes Agent und OpenClaw liefen Aufräumen und Prüfen bisher nur in Plugin-Tests.
 
-Anleitungen für die einzelnen Agenten: [Claude Code](../mem-claude/usage-guide.md) · [Codex](../mem-codex/usage-guide.md) · [Cursor](../mem-cursor/usage-guide.md) · [Hermes](../mem-hermes/usage-guide.md) · [OpenClaw](../mem-claw/usage-guide.md)
+Anleitungen für die einzelnen Agenten: [Claude Code](../mem-claude/usage-guide.md) · [Codex](../mem-codex/usage-guide.md) · [Cursor](../mem-cursor/usage-guide.md) · [Gemini](../mem-gemini/usage-guide.md) · [Hermes](../mem-hermes/usage-guide.md) · [OpenClaw](../mem-claw/usage-guide.md)
 
 ---
 
@@ -232,13 +232,13 @@ sno squad
 
 Was heute mit welchem Agenten läuft:
 
-| | Claude Code | Codex | Cursor | Hermes | OpenClaw |
-| --- | --- | --- | --- | --- | --- |
-| Nachrichten am Ende des Durchgangs abholen | ja | ja | ja | noch nicht | noch nicht |
-| Postausgang, Übernahme durch einen Agenten, erneutes Wecken, Benachrichtigungen | ja | ja | ja | ja | ja |
-| Benachrichtigung bei Bitte um Freigabe | ja | ja | noch nicht | noch nicht | noch nicht |
+| | Claude Code | Codex | Cursor | Gemini | Hermes | OpenClaw |
+| --- | --- | --- | --- | --- | --- | --- |
+| Nachrichten am Ende des Durchgangs abholen | ja | ja | ja | noch nicht | noch nicht | noch nicht |
+| Postausgang, Übernahme durch einen Agenten, erneutes Wecken, Benachrichtigungen | ja | ja | ja | ja | ja | ja |
+| Benachrichtigung bei Bitte um Freigabe | ja | ja | noch nicht | noch nicht | noch nicht | noch nicht |
 
-**Noch nicht:** Die Statuszeile gibt es nur in Claude Code und Cursor. Ein Rechner ohne Desktop zeigt Benachrichtigungen nur in `sno squad` an. Wenn Sie zwei Rechner verbinden wollen, brauchen beide Reach und müssen ihre Kontakte austauschen. Suchen Sie in `sno reach --help` nach `network` und `peer`.
+**Noch nicht:** Die Statuszeile gibt es nur in Claude Code, Cursor und Gemini in der Antigravity CLI. Ein Rechner ohne Desktop zeigt Benachrichtigungen nur in `sno squad` an. Wenn Sie zwei Rechner verbinden wollen, brauchen beide Reach und müssen ihre Kontakte austauschen. Suchen Sie in `sno reach --help` nach `network` und `peer`.
 
 [Was Ihre Agenten mit Reach tun können →](../../apps/reach/README.md) · [Anleitung auf Chinesisch](../reach.zh-CN.md)
 
@@ -427,7 +427,7 @@ curl -fsSL https://sno.ai/install | sh
 | **Was Sie brauchen** | Kein Konto, kein API-Schlüssel. |
 | **Später noch einen Agenten verbinden** | Führen Sie `sno setup` erneut aus, um auch ihn zu verbinden. |
 
-**Dann zwei Wörter.** Bei der Installation über Ihren Agenten startet das Onboarding von selbst. Haben Sie im Terminal installiert, sagen Sie in einem beliebigen Gespräch mit Codex, Claude Code, Hermes, Cursor oder OpenClaw Folgendes:
+**Dann zwei Wörter.** Bei der Installation über Ihren Agenten startet das Onboarding von selbst. Haben Sie im Terminal installiert, sagen Sie in einem beliebigen Gespräch mit Codex, Claude Code, Hermes, Cursor, Gemini oder OpenClaw Folgendes:
 
 ```text
 Sno onboard
@@ -435,7 +435,7 @@ Sno onboard
 
 Ihr Agent führt Sie durch den Rest.
 
-Schritt für Schritt für jeden Agenten: [Codex](../mem-codex/onboarding.md) · [Claude Code](../mem-claude/onboarding.md) · [Hermes](../mem-hermes/onboarding.md) · [Cursor](../mem-cursor/onboarding.md) · [OpenClaw](../mem-claw/onboarding.md)
+Schritt für Schritt für jeden Agenten: [Codex](../mem-codex/onboarding.md) · [Claude Code](../mem-claude/onboarding.md) · [Hermes](../mem-hermes/onboarding.md) · [Cursor](../mem-cursor/onboarding.md) · [Gemini](../mem-gemini/onboarding.md) · [OpenClaw](../mem-claw/onboarding.md)
 
 Jeder Befehl beginnt mit `sno`. Die vollständige Liste steht in [docs/sno-commands.md](../sno-commands.md).
 
@@ -543,6 +543,7 @@ Einen Update-Schritt gibt es nicht: `sno` aktualisiert sich selbst, wenn es ein 
 |---|---|---|
 | **Mem** | Ein Gedächtnis über Codex, Claude Code, Hermes Agent, Cursor und OpenClaw hinweg | Veröffentlicht, auf einer sauberen Maschine aus der Registry installiert und durchgängig nachgewiesen |
 | **Mem** | Cursor: dasselbe Gedächtnis, Skills, Review, Übernahme und Self Learning | Veröffentlicht in 1.3. Die Kommandozeile `cursor-agent` wurde auf einer sauberen Linux-Maschine durchgängig getestet. Die Cursor-App auf macOS wird noch geprüft. |
+| **Mem** | Gemini: dasselbe Gedächtnis, Skills, Review, Übernahme und Self Learning, in der Antigravity CLI (`agy`) und der Gemini CLI (`gemini`) | Neu. Noch nicht auf einer sauberen Maschine durchgängig getestet. |
 | **Reach** | Sno Reach: Instant Messenger und Agent Email | Lassen Sie Agenten über Gespräche und Computer hinweg Fragen stellen und Arbeit austauschen. Unter [Was Sie mit Reach tun können](../../apps/reach/README.md) stehen Beispiele, die Einrichtung und Angaben zur Verfügbarkeit. |
 | **Reach** | Ein Befehl startet zwei Agenten | Neu in 2.0. Mit echten Agenten von Claude Code und Codex gelaufen: mit je einem von beiden und mit zwei vom selben Anbieter. |
 | **Reach** | Sehen, wer Sie braucht: Statuszeile, tmux-Leiste, `sno squad` | Neu in 2.0. Mit echten Agenten von Claude Code und Codex gelaufen, die um Erlaubnis baten. Die Statuszeile lief in echtem Claude Code und Cursor. |
@@ -556,7 +557,7 @@ Einen Update-Schritt gibt es nicht: `sno` aktualisiert sich selbst, wenn es ein 
 
 Eine Zeile sagt „nachgewiesen“ erst, wenn sie auf einer sauberen Maschine gelaufen ist.
 
-Noch nicht: Die Übernahme von Aufgaben und die Lektionen ab der nächsten Antwort laufen auf Claude Code und Codex. Die Statuszeile gibt es in Claude Code und Cursor. Hermes Agent und OpenClaw haben diese Abläufe auf echten Installationen noch nicht durchlaufen, und OpenClaw erscheint in `sno squad` mit unbekanntem Status.
+Noch nicht: Die Übernahme von Aufgaben und die Lektionen ab der nächsten Antwort laufen auf Claude Code und Codex. Die Statuszeile gibt es in Claude Code, Cursor und Gemini in der Antigravity CLI. Hermes Agent und OpenClaw haben diese Abläufe auf echten Installationen noch nicht durchlaufen, und OpenClaw erscheint in `sno squad` mit unbekanntem Status.
 
 ## Zwei Agenten nebeneinander im Einsatz? Sprechen Sie mit uns
 
