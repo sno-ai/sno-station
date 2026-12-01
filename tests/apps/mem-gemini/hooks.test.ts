@@ -117,6 +117,9 @@ describe("agy hooks", () => {
 		writeFileSync(seatFile, "gemini.window@local\n");
 		hook("agy", "user-prompt-submit", { ...input, hookEventName: "PreInvocation", invocationNum: 0 }, path);
 		expect(record(id).reach_addr).toBe("gemini.window@local");
+		// The squad view's record of the same event names the seat the conversation record resolved.
+		const observations = readFileSync(join(profile, "station", "agents", `gemini--${id}.jsonl`), "utf8").trim().split("\n").map(line => JSON.parse(line));
+		expect(observations.map(observation => observation.reachAddress)).toEqual([undefined, "gemini.window@local"]);
 		// A seat in the agent's environment wins.
 		hook("agy", "session-start", { ...input, conversationId: "0b1abdae-4146-4b3d-8ded-c8e3155a2f7a" }, { ...path, SNO_REACH_ADDR: "named.seat@local" });
 		expect(record("0b1abdae-4146-4b3d-8ded-c8e3155a2f7a").reach_addr).toBe("named.seat@local");
