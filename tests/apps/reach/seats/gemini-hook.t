@@ -13,7 +13,7 @@ set -Eeuo pipefail
 # shellcheck source=../test-lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../test-lib.sh"
 python3 - "$REACH" "$WORK" <<'PY'
-import json, os, pathlib, subprocess, sys, time
+import json, os, pathlib, shutil, subprocess, sys, time
 reach, work = sys.argv[1], pathlib.Path(sys.argv[2])
 host = subprocess.check_output(['hostname'], text=True).strip()
 base = {k: v for k, v in os.environ.items() if not k.startswith(('SNO_REACH_', 'ANTIGRAVITY_', 'GEMINI_', 'CLAUDE', 'CURSOR_'))}
@@ -80,8 +80,10 @@ print('PASS: a seat address without a mailbox gets {}', flush=True)
 # a Gemini started from a Claude Code conversation inherits it.
 fakes = work / 'fakes'; (fakes / 'bin').mkdir(parents=True)
 (fakes / 'agy').write_text('#!/bin/bash\n"$@"\n')
-# `; exit` keeps bash -c from replacing itself with the command, so the CLI stays its parent.
-(fakes / 'bin/gemini').write_text('#!/bin/bash\nexec -a node bash -c \'"$@"; exit $?\' "$0" "$@"\n')
+# `; exit` keeps bash -c from replacing itself with the command, so the CLI stays its parent. The real
+# CLI is node renamed MainThread, so the fake runs bash through a link of that name.
+(fakes / 'MainThread').symlink_to(shutil.which('bash'))
+(fakes / 'bin/gemini').write_text(f'#!/bin/bash\nexec -a node {fakes / "MainThread"} -c \'"$@"; exit $?\' "$0" "$@"\n')
 for path in (fakes / 'agy', fakes / 'bin/gemini'): path.chmod(0o755)
 for runtime, launcher in (('agy', fakes / 'agy'), ('gemini', fakes / 'bin/gemini')):
     address = f'executor.who-{runtime}@{host}'
