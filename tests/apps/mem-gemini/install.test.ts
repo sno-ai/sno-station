@@ -100,8 +100,9 @@ describe("Gemini CLI", () => {
 		for (const [event, subcommand, timeout] of [["SessionStart", "session-start", 15000], ["AfterAgent", "stop", 5000], ["SessionEnd", "session-end", 8000]] as const) {
 			expect(settings.hooks[event], event).toEqual([{ hooks: [{ type: "command", command: ours(subcommand), timeout, name: `sno-memory-${subcommand}` }] }]);
 		}
-		// Reach's cards, which a seat reads with shell commands, are readable too (default Reach folder here).
-		expect(settings.context.includeDirectories).toEqual(["/work/shared", join(home, "skills"), join(home, ".local", "state", "sno-reach")]);
+		// Reach's cards and its guide, which a seat reads with shell commands, are readable too (default Reach folder here).
+		expect(settings.context.includeDirectories).toEqual(["/work/shared", join(home, "skills"), join(home, ".local", "state", "sno-reach"),
+			join(home, ".local", "lib", "sno-reach")]);
 		const policy = await text("policies/sno.toml");
 		expect(policy).toContain('toolName = "run_shell_command"');
 		expect(policy).toContain(`commandPrefix = ["sno", "${SNO}"]`);
@@ -117,9 +118,10 @@ describe("Gemini CLI", () => {
 		const shared = { ...GEMINI_SETTINGS, hooks: { ...GEMINI_SETTINGS.hooks,
 			AfterAgent: [{ hooks: [ORCA_HANDLER, { type: "command", command: ours("stop", "/old/sno"), timeout: 5000 }, REACH_HANDLER] }] } };
 		await writeFile(join(home, "settings.json"), JSON.stringify(shared));
+		vi.stubEnv("HOME", home);
 		vi.stubEnv("SNO_REACH_ROOT", "/srv/reach");
 		await install(["gemini"]);
-		expect((await read("settings.json")).context.includeDirectories).toEqual(["/work/shared", join(home, "skills"), "/srv/reach"]);
+		expect((await read("settings.json")).context.includeDirectories).toEqual(["/work/shared", join(home, "skills"), "/srv/reach", join(home, ".local", "lib", "sno-reach")]);
 		expect((await read("settings.json")).hooks.AfterAgent).toEqual([{ hooks: [ORCA_HANDLER,
 			{ type: "command", command: ours("stop"), timeout: 5000, name: "sno-memory-stop" }, REACH_HANDLER] }]);
 		await uninstall();

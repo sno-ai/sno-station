@@ -51,6 +51,8 @@ export const paths = (geminiHome: string) => ({
 	skills: join(geminiHome, "skills"),
 	// Reach keeps a seat's cards here; the seat reads them with shell commands.
 	reachRoot: process.env["SNO_REACH_ROOT"] || join(homedir(), ".local", "state", "sno-reach"),
+	// sno installs Reach's program and its guide for agents here (no setting moves it).
+	reachProgram: join(homedir(), ".local", "lib", "sno-reach"),
 	skill: join(geminiHome, "skills", APP_NAME, "SKILL.md"),
 });
 
@@ -143,7 +145,7 @@ export function updateGeminiSettings(settings: GeminiSettings, programPath: stri
 	}
 	// Gemini CLI refuses to read a skill outside its workspace unless the folder is listed here, and turns an allowed
 	// shell command into a question (or a refusal in print mode) when an argument names a path outside it, such as a
-	// Reach card a seat is asked to read.
+	// Reach card a seat is asked to read or the Reach guide it looks up.
 	const includeDirectories = (settings.context?.includeDirectories ?? []).filter(directory => !directories.includes(directory));
 	if (programPath !== undefined) includeDirectories.push(...directories);
 	// Keys keep their place in the file; a list or object left empty by an uninstall is removed.
@@ -198,7 +200,7 @@ async function apply(geminiHome: string, runtime: Runtime, programPath: string |
 		return hooks && settings;
 	}
 	const settings = await rewrite(files.geminiSettings, await readGeminiSettings(geminiHome),
-		value => updateGeminiSettings(value, programPath, [files.skills, files.reachRoot]), {}, installing, output);
+		value => updateGeminiSettings(value, programPath, [files.skills, files.reachRoot, files.reachProgram]), {}, installing, output);
 	if (output.dryRun) output.writeOutput(`would ${installing ? "write" : "remove"} ${files.geminiPolicy}`);
 	else if (programPath === undefined) await rm(files.geminiPolicy, { force: true });
 	else {
