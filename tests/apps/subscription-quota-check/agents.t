@@ -115,7 +115,7 @@ for pair in 'openai/gpt-5.6-terra openai' 'openai-codex/gpt-5.6-terra openai' 'c
 done
 rm "$HERMES_HOME/logs/agent.log"
 run --pick handoff --from hermes --seat test-hermes --json
-check 'Default agent order' '.order' '["claude-code","codex","cursor","hermes","openclaw"]'
+check 'Default agent order' '.order' '["claude-code","codex","cursor","gemini","hermes","openclaw"]'
 check 'In-place candidates come before other agents' '.candidates[:3] | map([.agent,.model,.provider,.vendor,.in_place,.verdict])' '[["hermes","qwen3.8-27b-reason","local-reason","local:local-reason",true,"unread"],["hermes","claude-sonnet-5","anthropic","anthropic",true,"short_only"],["claude-code",null,"anthropic","anthropic",false,"go"]]'
 check 'Unread quota can win' '[.chosen.model,.chosen.verdict]' '["qwen3.8-27b-reason","unread"]'
 check 'Unread local model is not skipped' '[.skipped[] | select(.provider=="local-reason")]' '[]'

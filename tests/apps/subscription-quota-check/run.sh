@@ -31,4 +31,8 @@ if ! bash "$HERE/cursor.t"; then
   printf 'FAIL cursor.t\n' >&2
   exit 1
 fi
-printf '1..6\nsubscription-quota-check selftest: ALL PASS (6 stage(s))\n'
+if ! bash "$HERE/gemini.t"; then
+  printf 'FAIL gemini.t\n' >&2
+  exit 1
+fi
+printf '1..7\nsubscription-quota-check selftest: ALL PASS (7 stage(s))\n'

@@ -140,7 +140,7 @@ check '--seat without --vendor cursor is refused' "$RC" 2
 RC=0; "$PROBE" --vendor >/dev/null 2>"$WORK/vendor.err" || RC=$?
 check '--vendor without a value lists all four vendors and exits 2' \
 	"$RC $(<"$WORK/vendor.err")" \
-	'2 subscription-quota-check: --vendor needs a value: codex, claude, both, or cursor'
+	'2 subscription-quota-check: --vendor needs a value: codex, claude, both, cursor, or google'
 
 # Shared picker: only the external quota endpoint and agent CLIs are substitutes.
 prepare picker; linux_login "$H"
