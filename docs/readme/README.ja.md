@@ -2,7 +2,7 @@
 
 # Sno Station：あなたの AI エージェントが、ひとつのチームで働く。
 
-**Sno Station では、AI コーディングエージェントがひとつのチームとして働きます。** 新しいエージェントでも、新しいモデルでもありません。いま使っている Claude Code、Codex、Cursor をそのまま動かします。
+**Sno Station では、AI コーディングエージェントがひとつのチームとして働きます。** 新しいエージェントでも、新しいモデルでもありません。いま使っている Claude Code、Codex、Cursor、Gemini をそのまま動かします。
 
 まずは、普段なら付きっきりで見ている仕事から始めてください。片方が作り、もう片方がレビューします。指摘は結果があなたに届く前にふたりで片づけます。片方が利用上限に当たれば、もう片方がタスクを引き継ぎます。今日あなたが直したことは、明日にはエージェントのルールになります。
 
@@ -32,7 +32,7 @@
 sno reach pair "Fix the login redirect"
 ```
 
-片方が作り、もう片方が物申す。どちらの様子も見られます。あなた自身のコンピューター上で、Claude Code、Codex、Cursor、Hermes Agent、OpenClaw と一緒に動きます。API キーは要りません。オープンソースです。[ターミナルのコマンド 1 つで入れたい場合はこちら](#install)
+片方が作り、もう片方が物申す。どちらの様子も見られます。あなた自身のコンピューター上で、Claude Code、Codex、Cursor、Gemini、Hermes Agent、OpenClaw と一緒に動きます。API キーは要りません。オープンソースです。[ターミナルのコマンド 1 つで入れたい場合はこちら](#install)
 
 
 <p align="center">
@@ -44,7 +44,7 @@ sno reach pair "Fix the login redirect"
   <a href="#reach"><b>Reach</b></a> ·
   <a href="#finish"><b>Finish</b></a> ·
   <a href="#learn"><b>Learn</b></a><br>
-  4 つをつなぐのが <a href="#station"><b>Station</b></a>。Claude Code、Codex、Cursor やあなたのエージェントが互いに確認し、片方が止まったところからもう片方が引き継ぎます。
+  4 つをつなぐのが <a href="#station"><b>Station</b></a>。Claude Code、Codex、Cursor、Gemini やあなたのエージェントが互いに確認し、片方が止まったところからもう片方が引き継ぎます。
 </p>
 
 <a id="station"></a>
@@ -94,7 +94,7 @@ peer-review this
 
 | | |
 | --- | --- |
-| **すべてのエージェントにひとつのメモリ** | 今日 Claude Code に伝えたことを、明日には Codex と Cursor も知っています。プロジェクトの説明は一度で済みます。 |
+| **すべてのエージェントにひとつのメモリ** | 今日 Claude Code に伝えたことを、明日には Codex、Cursor、Gemini も知っています。プロジェクトの説明は一度で済みます。 |
 | **仕事に必要なことだけ** | あなたのルール、決めたこととその理由、時間がたっても変わらないプロジェクトの情報、まだ守られていない約束です。「テストを実行した」といった報告や、ひとつのタスクに限った制約は残しません。 |
 | **どのプロジェクトにも持っていけるルール** | 「どこでも中国語で答えて」と言えば、どのプロジェクトにもそのルールがついてきます。ひとつのプロジェクトに限ったルールや、Sno が適用範囲を判断できないルールは、そのプロジェクトに残ります。 |
 | **毎晩整理する** | 重複はまとめます。新しい事実に置き換わった古い事実は退けます。最初の削除の前に、すべてをバックアップします。 |
@@ -146,7 +146,7 @@ sno memory doctor --harness claude
 
 **まだできないこと：** Hermes Agent と OpenClaw で、上で説明した整理と確認を試したのは、プラグインのテストだけです。
 
-エージェントごとのガイド：[Claude Code](../mem-claude/usage-guide.md) · [Codex](../mem-codex/usage-guide.md) · [Cursor](../mem-cursor/usage-guide.md) · [Hermes](../mem-hermes/usage-guide.md) · [OpenClaw](../mem-claw/usage-guide.md)
+エージェントごとのガイド：[Claude Code](../mem-claude/usage-guide.md) · [Codex](../mem-codex/usage-guide.md) · [Cursor](../mem-cursor/usage-guide.md) · [Gemini](../mem-gemini/usage-guide.md) · [Hermes](../mem-hermes/usage-guide.md) · [OpenClaw](../mem-claw/usage-guide.md)
 
 ---
 
@@ -227,13 +227,13 @@ sno squad
 
 いま、どのエージェントで何が動くか。
 
-| | Claude Code | Codex | Cursor | Hermes | OpenClaw |
-| --- | --- | --- | --- | --- | --- |
-| ターン終了時にメールを受け取る | 対応 | 対応 | 対応 | 未対応 | 未対応 |
-| 送信箱、ひとつのエージェントだけが引き受ける仕組み、エージェントの呼び起こし、通知 | 対応 | 対応 | 対応 | 対応 | 対応 |
-| 承認依頼の通知 | 対応 | 対応 | 未対応 | 未対応 | 未対応 |
+| | Claude Code | Codex | Cursor | Gemini | Hermes | OpenClaw |
+| --- | --- | --- | --- | --- | --- | --- |
+| ターン終了時にメールを受け取る | 対応 | 対応 | 対応 | 未対応 | 未対応 | 未対応 |
+| 送信箱、ひとつのエージェントだけが引き受ける仕組み、エージェントの呼び起こし、通知 | 対応 | 対応 | 対応 | 対応 | 対応 | 対応 |
+| 承認依頼の通知 | 対応 | 対応 | 未対応 | 未対応 | 未対応 | 未対応 |
 
-**まだできないこと：** ステータスラインは Claude Code と Cursor で使えます。デスクトップ環境がないマシンでは、通知は `sno squad` にだけ表示されます。2 台のコンピューターで使うには、両方に Reach を入れ、連絡先を交換する必要があります。`sno reach --help` で `network` と `peer` を確認してください。
+**まだできないこと：** ステータスラインは Claude Code、Cursor、Antigravity CLI 上の Gemini で使えます。デスクトップ環境がないマシンでは、通知は `sno squad` にだけ表示されます。2 台のコンピューターで使うには、両方に Reach を入れ、連絡先を交換する必要があります。`sno reach --help` で `network` と `peer` を確認してください。
 
 [Reach でエージェントに何ができるか見る →](../../apps/reach/README.md) · [中国語の説明](../reach.zh-CN.md)
 
@@ -422,7 +422,7 @@ curl -fsSL https://sno.ai/install | sh
 | **必要なもの** | アカウントも API キーも要りません。 |
 | **あとで別のエージェントを入れたら** | `sno setup` をもう一度実行すれば、そのエージェントも接続されます。 |
 
-**続けて、ふた言。** エージェント経由でインストールした場合、オンボーディングは自動で始まります。ターミナルからインストールした場合は、Codex、Claude Code、Hermes、Cursor、OpenClaw のどの会話の中でもよいので、こう話しかけます。
+**続けて、ふた言。** エージェント経由でインストールした場合、オンボーディングは自動で始まります。ターミナルからインストールした場合は、Codex、Claude Code、Hermes、Cursor、Gemini、OpenClaw のどの会話の中でもよいので、こう話しかけます。
 
 ```text
 Sno onboard
@@ -430,7 +430,7 @@ Sno onboard
 
 残りはエージェントが案内します。
 
-エージェントごとの手順：[Codex](../mem-codex/onboarding.md) · [Claude Code](../mem-claude/onboarding.md) · [Hermes](../mem-hermes/onboarding.md) · [Cursor](../mem-cursor/onboarding.md) · [OpenClaw](../mem-claw/onboarding.md)
+エージェントごとの手順：[Codex](../mem-codex/onboarding.md) · [Claude Code](../mem-claude/onboarding.md) · [Hermes](../mem-hermes/onboarding.md) · [Cursor](../mem-cursor/onboarding.md) · [Gemini](../mem-gemini/onboarding.md) · [OpenClaw](../mem-claw/onboarding.md)
 
 コマンドはすべて `sno` で始まります。一覧は [docs/sno-commands.md](../sno-commands.md) にあります。
 
@@ -539,6 +539,7 @@ sno account claim
 |---|---|---|
 | **Mem** | Codex、Claude Code、Hermes Agent、Cursor、OpenClaw をまたぐひとつのメモリ | リリース済み。クリーンなマシンでレジストリからインストールし、エンドツーエンドで実証済み |
 | **Mem** | Cursor：同じメモリ、スキル、レビュー、引き継ぎ、Self Learning | 1.3 でリリース。`cursor-agent` コマンドラインはクリーンな Linux マシンでエンドツーエンドに実証済み。macOS の Cursor アプリは検証中 |
+| **Mem** | Gemini：同じメモリ、スキル、レビュー、引き継ぎ、Self Learning。Antigravity CLI（`agy`）と Gemini CLI（`gemini`）で使えます | 新機能。クリーンなマシンでのエンドツーエンドの実証はまだ |
 | **Reach** | Sno Reach：Instant Messenger と Agent Email | エージェント同士が会話やコンピューターをまたいで質問し、作業をやりとりできます。例、設定方法、対応状況は [Reach でできること](../../apps/reach/README.md) を参照してください。 |
 | **Reach** | コマンド 1 つで 2 つのエージェントを起動 | 2.0 の新機能。実際の Claude Code と Codex のエージェントで動作済み。それぞれ 1 つずつの場合と、同じベンダーから 2 つの場合の両方 |
 | **Reach** | 誰があなたを待っているかを見る：ステータスライン、tmux のバー、`sno squad` | 2.0 の新機能。実際の Claude Code と Codex のエージェントが許可を求める場面で動作済み。ステータスラインは実際の Claude Code と Cursor で動作済み |
@@ -552,7 +553,7 @@ sno account claim
 
 ある行に「実証済み」と書くのは、クリーンなマシンで動いたあとだけです。
 
-まだできないこと：タスクの引き継ぎと、次の返答から効く教訓は、Claude Code と Codex で動きます。ステータスラインは Claude Code と Cursor です。Hermes Agent と OpenClaw は、実際のインストール環境でまだこの流れを通していません。OpenClaw は `sno squad` に表示されますが、状態は不明です。
+まだできないこと：タスクの引き継ぎと、次の返答から効く教訓は、Claude Code と Codex で動きます。ステータスラインは Claude Code、Cursor、Antigravity CLI 上の Gemini です。Hermes Agent と OpenClaw は、実際のインストール環境でまだこの流れを通していません。OpenClaw は `sno squad` に表示されますが、状態は不明です。
 
 ## エージェントを 2 つ並べて動かしていますか？声をかけてください
 

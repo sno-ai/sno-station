@@ -2,7 +2,7 @@
 
 # Sno Station：让你的 AI agent 像一支团队那样干活。
 
-**Sno Station 让你的 AI 编程 agent 像一支团队那样干活。** 它不是又一个 agent，也不是又一个模型。它跑的就是你已经在用的那些：Claude Code、Codex、Cursor。
+**Sno Station 让你的 AI 编程 agent 像一支团队那样干活。** 它不是又一个 agent，也不是又一个模型。它跑的就是你已经在用的那些：Claude Code、Codex、Cursor、Gemini。
 
 先从那些你本来得守着的活儿开始。一个 agent 动手做，另一个审查。它们先把发现的问题处理好，再把结果交给你。一个撞上用量上限，另一个把任务接过去。你今天纠正的事，明天就是它们的规则。
 
@@ -31,7 +31,7 @@
 sno reach pair "Fix the login redirect"
 ```
 
-一个动手，一个挑刺，两边你都能看着。它跑在你自己的电脑上，支持 Claude Code、Codex、Cursor、Hermes Agent 和 OpenClaw。不用 API key。开源。[想用一条终端命令安装？](#install)
+一个动手，一个挑刺，两边你都能看着。它跑在你自己的电脑上，支持 Claude Code、Codex、Cursor、Gemini、Hermes Agent 和 OpenClaw。不用 API key。开源。[想用一条终端命令安装？](#install)
 
 
 <p align="center">
@@ -43,7 +43,7 @@ sno reach pair "Fix the login redirect"
   <a href="#reach"><b>Reach</b></a> ·
   <a href="#finish"><b>Finish</b></a> ·
   <a href="#learn"><b>Learn</b></a><br>
-  由 <a href="#station"><b>Station</b></a> 连在一起。Claude Code、Codex、Cursor 和你自己的 agent 互相审查，一个停下，另一个接着做。
+  由 <a href="#station"><b>Station</b></a> 连在一起。Claude Code、Codex、Cursor、Gemini 和你自己的 agent 互相审查，一个停下，另一个接着做。
 </p>
 
 <a id="station"></a>
@@ -93,7 +93,7 @@ peer-review this
 
 | | |
 | --- | --- |
-| **所有 agent 共用一份记忆** | 今天跟 Claude Code 说一件事，明天 Codex 和 Cursor 就已经知道。没人需要把项目讲第二遍。 |
+| **所有 agent 共用一份记忆** | 今天跟 Claude Code 说一件事，明天 Codex、Cursor 和 Gemini 就已经知道。没人需要把项目讲第二遍。 |
 | **只记对工作有用的事** | 你的规则、决定和理由、长期有效的项目事实，以及还没兑现的承诺。像“跑过测试了”或只限于一项任务的要求，都不记。 |
 | **规则跟着你走** | 说一句“在哪儿都用中文回答”，这条规则就会跟着你进每个项目。只针对某个项目的规则留在该项目里，Sno 拿不准的规则也一样。 |
 | **每晚整理得更准** | 重复的记忆会合并。被新事实取代的旧事实会退场。第一次删除前会做完整备份。 |
@@ -145,7 +145,7 @@ sno memory doctor --harness claude
 
 **目前还不行：** 在 Hermes Agent 和 OpenClaw 上，上面说的整理和核对只做过插件测试。
 
-各个 agent 的使用说明：[Claude Code](../mem-claude/usage-guide.md) · [Codex](../mem-codex/usage-guide.md) · [Cursor](../mem-cursor/usage-guide.md) · [Hermes](../mem-hermes/usage-guide.md) · [OpenClaw](../mem-claw/usage-guide.md)
+各个 agent 的使用说明：[Claude Code](../mem-claude/usage-guide.md) · [Codex](../mem-codex/usage-guide.md) · [Cursor](../mem-cursor/usage-guide.md) · [Gemini](../mem-gemini/usage-guide.md) · [Hermes](../mem-hermes/usage-guide.md) · [OpenClaw](../mem-claw/usage-guide.md)
 
 ---
 
@@ -226,13 +226,13 @@ sno squad
 
 目前各个 agent 支持的功能：
 
-| | Claude Code | Codex | Cursor | Hermes | OpenClaw |
-| --- | --- | --- | --- | --- | --- |
-| 每轮结束时收邮件 | 支持 | 支持 | 支持 | 暂不支持 | 暂不支持 |
-| 发件箱、只让一个 agent 接任务、再次唤醒、通知 | 支持 | 支持 | 支持 | 支持 | 支持 |
-| 审批请求通知 | 支持 | 支持 | 暂不支持 | 暂不支持 | 暂不支持 |
+| | Claude Code | Codex | Cursor | Gemini | Hermes | OpenClaw |
+| --- | --- | --- | --- | --- | --- | --- |
+| 每轮结束时收邮件 | 支持 | 支持 | 支持 | 暂不支持 | 暂不支持 | 暂不支持 |
+| 发件箱、只让一个 agent 接任务、再次唤醒、通知 | 支持 | 支持 | 支持 | 支持 | 支持 | 支持 |
+| 审批请求通知 | 支持 | 支持 | 暂不支持 | 暂不支持 | 暂不支持 | 暂不支持 |
 
-**目前还不行：** 状态栏只支持 Claude Code 和 Cursor。没有桌面环境的机器只在 `sno squad` 里列出通知。两台电脑要互通，都得装 Reach 并交换联系人。可以在 `sno reach --help` 里找 `network` 和 `peer`。
+**目前还不行：** 状态栏只支持 Claude Code、Cursor 和 Antigravity CLI 里的 Gemini。没有桌面环境的机器只在 `sno squad` 里列出通知。两台电脑要互通，都得装 Reach 并交换联系人。可以在 `sno reach --help` 里找 `network` 和 `peer`。
 
 [看看你的 agent 能用 Reach 做什么 →](../../apps/reach/README.md) · [中文说明](../reach.zh-CN.md)
 
@@ -421,7 +421,7 @@ curl -fsSL https://sno.ai/install | sh
 | **需要什么** | 不用账号，不用 API key。 |
 | **以后装了别的 agent** | 再运行一次 `sno setup`，就会把它也连上。 |
 
-**接着说两个词。** 通过 agent 安装的，引导会自己开始。从终端安装的，在任意 Codex、Claude Code、Hermes、Cursor 或 OpenClaw 的对话里说这句：
+**接着说两个词。** 通过 agent 安装的，引导会自己开始。从终端安装的，在任意 Codex、Claude Code、Hermes、Cursor、Gemini 或 OpenClaw 的对话里说这句：
 
 ```text
 Sno onboard
@@ -429,7 +429,7 @@ Sno onboard
 
 剩下的由你的 agent 带你完成。
 
-每个 agent 的分步说明：[Codex](../mem-codex/onboarding.md) · [Claude Code](../mem-claude/onboarding.md) · [Hermes](../mem-hermes/onboarding.md) · [Cursor](../mem-cursor/onboarding.md) · [OpenClaw](../mem-claw/onboarding.md)
+每个 agent 的分步说明：[Codex](../mem-codex/onboarding.md) · [Claude Code](../mem-claude/onboarding.md) · [Hermes](../mem-hermes/onboarding.md) · [Cursor](../mem-cursor/onboarding.md) · [Gemini](../mem-gemini/onboarding.md) · [OpenClaw](../mem-claw/onboarding.md)
 
 所有命令都以 `sno` 开头。完整清单见 [docs/sno-commands.md](../sno-commands.md)。
 
@@ -537,6 +537,7 @@ sno account claim
 |---|---|---|
 | **Mem** | Codex、Claude Code、Hermes Agent、Cursor 和 OpenClaw 共用一份记忆 | 已发布，在干净的机器上从软件包仓库安装，并端到端验证 |
 | **Mem** | Cursor：同一份记忆、技能、审查、接手和 Self Learning | 1.3 中发布。`cursor-agent` 命令行已在干净的 Linux 机器上端到端验证。macOS 上的 Cursor 应用仍在验证中 |
+| **Mem** | Gemini：同一份记忆、技能、审查、接手和 Self Learning，支持 Antigravity CLI（`agy`）和 Gemini CLI（`gemini`） | 新增。还没有在干净的机器上端到端验证 |
 | **Reach** | Sno Reach：Instant Messenger 和 Agent Email | agent 可以跨会话、跨电脑提问和交接工作。用法示例、设置方法和支持范围见[用 Reach 能做什么](../../apps/reach/README.md)。 |
 | **Reach** | 一条命令启动两个 agent | 2.0 新增。已用真实的 Claude Code 和 Codex agent 运行过，既有各一个的组合，也有同一厂商两个的组合 |
 | **Reach** | 看到谁需要你：状态栏、tmux 状态栏、`sno squad` | 2.0 新增。已在真实的 Claude Code 和 Codex agent 请求权限时运行过，状态栏也在真实的 Claude Code 和 Cursor 里运行过 |
@@ -550,7 +551,7 @@ sno account claim
 
 表里写“验证”的，都在干净的机器上跑过。
 
-目前还不行：任务接续和下一条回复就生效的经验，只支持 Claude Code 和 Codex。状态栏只支持 Claude Code 和 Cursor。Hermes Agent 和 OpenClaw 还没有在真实安装上走过这些流程。OpenClaw 会显示在 `sno squad` 里，但状态未知。
+目前还不行：任务接续和下一条回复就生效的经验，只支持 Claude Code 和 Codex。状态栏只支持 Claude Code、Cursor 和 Antigravity CLI 里的 Gemini。Hermes Agent 和 OpenClaw 还没有在真实安装上走过这些流程。OpenClaw 会显示在 `sno squad` 里，但状态未知。
 
 ## 同时跑着两个 agent？来找我们聊聊
 
