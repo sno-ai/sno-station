@@ -131,8 +131,9 @@ die() {
 # precisely because an override that loses to an ambient variable is not an override.
 owner_id() {
   local id
-  # A Cursor conversation comes before the Claude ids it inherits when started from a Claude shell.
-  for id in "${HEARTBEAT_OWNER:-}" "${CURSOR_CONVERSATION_ID:-}" "${CLAUDE_CODE_SESSION_ID:-}" \
+  # A Gemini or Cursor conversation comes before the Claude ids it inherits when started from a
+  # Claude shell.
+  for id in "${HEARTBEAT_OWNER:-}" "$(gemini_conversation)" "${CURSOR_CONVERSATION_ID:-}" "${CLAUDE_CODE_SESSION_ID:-}" \
             "${CODEX_COMPANION_SESSION_ID:-}" "${CODEX_SESSION_ID:-}"; do
     if [[ -n $id ]]; then
       printf '%s' "$id"
@@ -142,6 +143,23 @@ owner_id() {
   # No agent session: a person at a terminal. All of their heartbeats share one owner, which is
   # the truth — it is one person.
   printf 'local-%s' "$(id -un)"
+}
+
+# The Gemini conversation this process runs in, or nothing. The Antigravity CLI gives the commands
+# it runs ANTIGRAVITY_CONVERSATION_ID. The Gemini CLI gives them no id, so the nearest Gemini CLI
+# process above this one names its conversation through the record its SessionStart hook keeps.
+gemini_conversation() {
+  local pid=$$
+  if [[ -n ${ANTIGRAVITY_CONVERSATION_ID:-} ]]; then printf '%s' "$ANTIGRAVITY_CONVERSATION_ID"; return 0; fi
+  while [[ $pid =~ ^[0-9]+$ ]] && ((pid > 1)); do
+    # The Gemini CLI runs as node named MainThread; only its command line shows it.
+    case " $(ps -o args= -p "$pid" 2>/dev/null) " in
+      */bin/gemini\ * | *@google/gemini-cli*)
+        jq -r '.conversation_id // empty' "${SNO_PROFILE_DIR:-$HOME/.sno}/gemini/pids/$pid.json" 2>/dev/null || true
+        return 0 ;;
+    esac
+    pid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')"
+  done
 }
 
 # Registry keys include the full identity through a digest. The stored fields are checked before
@@ -906,6 +924,65 @@ cursor_route="$(cursor_route)"
 cursor_seat=''
 [[ $cursor_route != ide ]] || cursor_seat="$(cursor_ide_seat)"
 
+# --- Gemini: the arming conversation is the reader, as for Cursor's CLI --------------------------
+#   pane   the interactive agent in tmux: the tick is typed into the pane
+#   print  any other conversation: `agy --conversation <id> -p <tick>` (Antigravity CLI) or
+#          `gemini -r <id> --skip-trust -p <tick>` (Gemini CLI)
+# A failed delivery is logged with its exit code and stderr; the next tick tries again, no retry.
+gemini_id="$(gemini_conversation)"
+gemini_runtime=gemini
+[[ -z ${ANTIGRAVITY_CONVERSATION_ID:-} ]] || gemini_runtime=agy
+
+# True when the tmux pane's own process tree runs this runtime interactively (not in print mode).
+gemini_pane_runs_cli() {
+  local pane_pid
+  [[ -n ${TMUX_PANE:-} ]] && pane_pid="$(tmux display-message -p -t "$TMUX_PANE" '#{pane_pid}' 2>/dev/null)" &&
+    ps -A -o pid=,ppid=,comm=,args= | awk -v root="$pane_pid" -v runtime="$gemini_runtime" '
+       { pid[NR] = $1; parent[NR] = $2; comm[NR] = $3; $1 = ""; $2 = ""; $3 = ""; args[NR] = $0 " " }
+       END {
+         tree[root] = 1
+         do { grew = 0; for (i = 1; i <= NR; i++) if (!(pid[i] in tree) && (parent[i] in tree)) { tree[pid[i]] = 1; grew = 1 } } while (grew)
+         for (i = 1; i <= NR; i++)
+           if ((pid[i] in tree) && args[i] !~ / (-p|--print|--prompt) / &&
+               ((runtime == "agy" && comm[i] == "agy") ||
+                (runtime == "gemini" && args[i] ~ /(\/bin\/gemini |@google\/gemini-cli)/))) exit 0
+         exit 1
+       }'
+}
+
+gemini_route=''
+if [[ -n $gemini_id ]]; then
+  if gemini_pane_runs_cli; then gemini_route=pane; else gemini_route=print; fi
+  # The conversation is Gemini's even when it inherited Cursor's variables; it alone gets the ticks.
+  cursor_route=''
+fi
+
+gemini_deliver() {
+  local line="$1" rc=0 err
+  err="$(mktemp "${TMPDIR:-/tmp}/heartbeat-gemini.XXXXXX")" || { printf 'heartbeat: cannot capture Gemini delivery errors\n' >&2; return 0; }
+  if [[ $gemini_route == pane ]]; then
+    # Recheck before every tick: once the agent has exited, the pane holds the user's shell and
+    # the tick would run as a command.
+    if ! gemini_pane_runs_cli; then
+      printf 'the pane no longer runs the interactive %s; the tick was not typed\n' "$gemini_runtime" >"$err"; rc=1
+    else
+      { tmux send-keys -t "$TMUX_PANE" C-u && tmux send-keys -t "$TMUX_PANE" -- "$line" &&
+        sleep 0.3 && tmux send-keys -t "$TMUX_PANE" Enter; } 2>"$err" || rc=$?
+    fi
+  elif [[ $gemini_runtime == agy ]]; then
+    # Bounded by one interval: a run that outlives it would meet the next tick on the same conversation.
+    timeout --kill-after=10 "$interval" agy --conversation "$gemini_id" -p "$line" </dev/null >/dev/null 2>"$err" || rc=$?
+  else
+    timeout --kill-after=10 "$interval" gemini -r "$gemini_id" --skip-trust -p "$line" </dev/null >/dev/null 2>"$err" || rc=$?
+  fi
+  if ((rc != 0)); then
+    printf '%s [%s] tick=%d gemini %s delivery FAILED exit=%d stderr=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      "$label" "$tick" "$gemini_route" "$rc" "$(head -c "$OUTPUT_LIMIT" -- "$err" | tr '\n' ' ')" >>"$log_path" 2>/dev/null ||
+      printf 'heartbeat: gemini %s delivery failed exit=%d\n' "$gemini_route" "$rc" >&2
+  fi
+  rm -f -- "$err"
+}
+
 mkdir -p -- "$(dirname -- "$log_path")" || die "cannot create the log directory"
 : >>"$log_path" || die "cannot append to $log_path"
 
@@ -980,7 +1057,11 @@ claimed=1
 # nothing, and heard nothing; the line telling it to attach a reader was in the skill, was read,
 # and was skipped. So the instruction is printed here instead, at the one moment it cannot be
 # skipped: in the output the agent reads immediately after arming.
-if [[ -n $cursor_route ]]; then
+if [[ -n $gemini_route ]]; then
+  printf 'heartbeat: armed from Gemini conversation %s. Each tick arrives in this conversation as a message (%s route); attach no reader.\n' \
+    "$gemini_id" "$gemini_route"
+  printf 'heartbeat: when a tick arrives, say what it says.\n'
+elif [[ -n $cursor_route ]]; then
   printf 'heartbeat: armed from Cursor conversation %s. Each tick arrives in this conversation as a message (%s route); attach no reader.\n' \
     "$CURSOR_CONVERSATION_ID" "$cursor_route"
   [[ $cursor_route != ide || -n $cursor_seat ]] ||
@@ -1022,6 +1103,7 @@ say() {
   line="$(printf '%s [%s] tick=%d %s' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$label" "$tick" "$1")"
   printf '%s\n' "$line" >>"$log_path" 2>/dev/null || printf 'heartbeat: %s\n' "$line" >&2
   [[ -z $cursor_route || $1 == started\ * ]] || cursor_deliver "$line"
+  [[ -z $gemini_route || $1 == started\ * ]] || gemini_deliver "$line"
 }
 
 # EVERY ENDING SAYS WHICH ENDING IT WAS, and says it on stdout. The log line alone is not
