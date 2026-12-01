@@ -10,7 +10,7 @@ Global options on every command: `--json` (machine-readable output), `-h` / `--h
 
 | Command | What it does | Who |
 | --- | --- | --- |
-| `sno setup [--harness claude,codex,cursor,hermes,openclaw] [--memory-mode local-first\|agent-native\|rem-enhanced] [PRODUCT]` | Installs Station: Reach, the small programs, the skills, memory, hooks, the nightly timer. Never writes any command other than `sno` to PATH | you or an agent |
+| `sno setup [--harness claude,codex,cursor,gemini,hermes,openclaw] [--memory-mode local-first\|agent-native\|rem-enhanced] [PRODUCT]` | Installs Station: Reach, the small programs, the skills, memory, hooks, the nightly timer. Never writes any command other than `sno` to PATH | you or an agent |
 | `sno init` | Prepares the CLI's own state and entry skills without installing Station | you or an agent |
 | `sno update [--reach-version V] [--skills-version V] [--memory-mode M] [--harness H]` | Updates the CLI and everything installed; removes leftover command files an older setup wrote | you or a timer |
 | `sno uninstall [PRODUCT] [--yes] [--purge-state]` | Removes one product or all; without a name it lists what is installed | you |
@@ -34,7 +34,7 @@ Global options on every command: `--json` (machine-readable output), `-h` / `--h
 
 | Command | What it does | Who |
 | --- | --- | --- |
-| `sno memory remember --harness claude\|codex\|cursor TEXT` | Stores a project memory, prints its id | an agent |
+| `sno memory remember --harness claude\|codex\|cursor\|gemini TEXT` | Stores a project memory, prints its id | an agent |
 | `sno memory recall --harness H QUERY` | Searches project and global memory | an agent |
 | `sno memory get --harness H ID` | Prints one full memory | an agent |
 | `sno memory correct --harness H ID TEXT` | Stores a corrected memory and retires the old one | an agent |
@@ -42,6 +42,7 @@ Global options on every command: `--json` (machine-readable output), `-h` / `--h
 | `sno memory doctor --harness H` | Prints memory service health, hook state, permission rule state | you or an agent |
 | `sno memory dump [--db PATH] [--scope S] [--id ID] [--grep T] [--limit N] [--metadata]` | Reads the memory store (your own when no `--db` is given) and prints rows | you |
 | `sno memory hook EVENT --harness H` | Entry for the agent's hooks (SessionStart, UserPromptSubmit, Stop and so on); never blocks the agent | a timer |
+| `sno memory status-line --harness H` | Prints the Sno line for the agent's own status line (Claude Code, Cursor, and Gemini in the Antigravity CLI) | the agent |
 | `sno observe append EVENT_TYPE --agent=HARNESS --FIELD=VALUE` | Records one observability event; every event is kept until sno.ai has it | an agent or a timer |
 | `sno project status` / `sno project list` | Shows recorded project contexts and improvement outcomes; lists known projects | you or an agent |
 
@@ -84,7 +85,7 @@ See [local squad observations](agent-state-view.md) for the status lines, tmux b
 | `sno heartbeat --label NAME [--interval M] [--log PATH] [--until-file PATH] [--max-ticks N] [--max-hours H] [-- COMMAND...]`, `--stop NAME`, `--list` | Reports every so often or waits until a file appears, for long jobs | an agent |
 | `sno heartbeat --due [--problems]`, `--due-set RECORD "YYYY-MM-DD HH:MM ZONE" "ACTION" [daily\|weekly]`, `--due-cancel RECORD [ACTION]`, `--due-tick` | Lists, adds and removes timed tasks kept in progress records; `--due-tick` starts the agent for each one that is due and is run every minute by the service `sno setup` installs | an agent, a person or the service |
 | `sno report-time [--in SECONDS \| --pid PID [--expect-wall S] \| "UTC TIMESTAMP" \| @EPOCH]` | Prints a clock time for the user in their zone | an agent |
-| `sno subscription-quota-check [--vendor codex\|claude\|both\|cursor] [--json\|--human] [--quiet]` | Reads Codex and Claude Code subscription quota without spending any; Cursor is read only with `--vendor cursor`, not the default `both` | an agent or a timer |
+| `sno subscription-quota-check [--vendor codex\|claude\|both\|cursor\|google] [--json\|--human] [--quiet]` | Reads Codex and Claude Code subscription quota without spending any; Cursor and Gemini are read only with `--vendor cursor` or `--vendor google`, not the default `both` | an agent or a timer |
 
 ## 7. Skill commands
 
