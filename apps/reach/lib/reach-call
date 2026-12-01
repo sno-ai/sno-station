@@ -482,8 +482,9 @@ strip_ansi() {
 # and --expect can be satisfied by the caller's own words. Measured twice: once
 # on a short message, once on a 754-character one after the first fix.
 # A shell prompt contains the complete command, while a coding TUI prefixes its
-# wrapped composer echo with › or ❯. Unrelated pane output can appear before or
-# inside that wrapped echo, so it must not disable later echo recognition.
+# wrapped composer echo with ›, ❯ or (the Gemini CLI) an ASCII >. Unrelated pane
+# output can appear before or inside that wrapped echo, so it must not disable
+# later echo recognition.
 without_echo() {
 	if [[ "$have_text" == true ]]; then
 		printf '%s\n' "$1" | SENT_TEXT="$sent_payload" perl -ne '
@@ -497,7 +498,7 @@ without_echo() {
 			if (index($bare, $sent) >= 0) {
 				next;
 			}
-			my $prefixed = $bare =~ s/^[\x{203A}\x{276F}]//;
+			my $prefixed = $bare =~ s/^[\x{203A}\x{276F}>]//;
 			if ($prefixed) {
 				$composer = 1;
 				$remaining = $sent if $remaining eq q{};
@@ -530,8 +531,8 @@ after_delivery_receipt() {
 		my $text = <STDIN> // q{};
 		my $receipt = $ENV{DELIVERY_RECEIPT};
 		# A receipt inside a repainted command echo is not runtime output.
-		# Native TUI output adds a bullet and may repaint status text on this line.
-		exit 1 unless $text =~ /(?:\A|\n)[ \t]*(?:\x{2022}[ \t]+)?\Q$receipt\E[^\n]*(?:\n|\z)/g;
+		# Native TUI output adds a bullet (the Gemini CLI a ✦) and may repaint status text on this line.
+		exit 1 unless $text =~ /(?:\A|\n)[ \t]*(?:[\x{2022}\x{2726}][ \t]+)?\Q$receipt\E[^\n]*(?:\n|\z)/g;
 		print substr($text, pos($text));
 	'
 }
