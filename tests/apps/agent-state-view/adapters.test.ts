@@ -73,7 +73,7 @@ it("keeps a Claude subagent's stop and question out of its working parent's stat
 	}
 });
 
-it("reads an agy conversation by its conversationId and names an agy Reach seat Gemini", async () => {
+it("reads an agy conversation by its conversationId and names agy and Gemini CLI Reach seats Gemini", async () => {
 	const home = await mkdtemp(join(tmpdir(), "sno-gemini-observation-"));
 	vi.stubEnv("SNO_PROFILE_DIR", home);
 	try {
@@ -83,10 +83,13 @@ it("reads an agy conversation by its conversationId and names an agy Reach seat 
 		await observeAgentEvent("gemini", "stop", { ...input, hookEventName: "Stop", last_assistant_message: "Would you like to proceed?" });
 		await mkdir(join(home, "reach/agy-seat"));
 		await writeFile(join(home, "reach/agy-seat/seat.json"), JSON.stringify({ runtime: "agy", session_id: "other-conversation" }));
+		await mkdir(join(home, "reach/gemini-seat"));
+		await writeFile(join(home, "reach/gemini-seat/seat.json"), JSON.stringify({ runtime: "gemini", session_id: "cli-session" }));
 		const view = await readAgentView({ profileDir: home, reachRoot: join(home, "reach"), reachProgram: resolve("apps/reach/lib/reach-agent-view") });
 		expect(view.agents.find(row => row.sessionId === "agy-conversation")).toMatchObject({ harness: "gemini", cwd: home,
 			description: "Inspect the requested module", group: "Needs you", waitingReason: "asked a question" });
 		expect(view.agents.find(row => row.reachAddress === "agy-seat")?.harness).toBe("gemini");
+		expect(view.agents.find(row => row.reachAddress === "gemini-seat")?.harness).toBe("gemini");
 	} finally {
 		vi.unstubAllEnvs();
 		await rm(home, { recursive: true, force: true });
