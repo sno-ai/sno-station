@@ -1,4 +1,5 @@
-import { precisionCandidates, judgePrecisionRelations, precisionRelations, confirmPrecisionReplacement, type PrecisionFact, type WriteRelation } from "./precision-write-judgement";
+import { precisionCandidates, judgePrecisionRelations, precisionRelations, confirmPrecisionReplacement, judgeReplacementSplit, type PrecisionFact, type WriteRelation } from "./precision-write-judgement";
+import { writePrecisionSplit } from "./precision-row-split";
 import { scopeCapturedProfiles } from "./precision-judgments";
 import { excludeProgressRecords } from "./atomic-progress-boundary";
 import { FIXED_MEMORY_SNO_EXTRACT_CHAT, FIXED_MEMORY_SNO_EXTRACT_PROFILE } from "../../model/signed-registry-constants";
@@ -290,15 +291,32 @@ async function acceptWriteRelations(input: RunAtomicMemoryExtractionInput, fact:
 			fact.recheck.add(row.id);
 			continue;
 		}
+		const complete = input.transports.generic.complete.bind(input.transports.generic);
 		fact.failure = { operation: "replacement-confirmation", error: new Error("confirmation did not finish") };
-		const confirmation = await confirmPrecisionReplacement(input.transports.generic.complete.bind(input.transports.generic), precisionFact(input, fact), row, fact.proposer);
-		fact.checkedBySameVendor ||= confirmation.checkedBySameVendor;
-		if (confirmation.replaces) {
-			if (input.projectId !== "global" && row.projectId === "global") fact.overrides = row.id;
-			else fact.replacements.push(row);
-			searchAgain = true;
-		}
+		const confirmation = await confirmPrecisionReplacement(complete, precisionFact(input, fact), row, fact.proposer);
 		fact.failure = undefined;
+		fact.checkedBySameVendor ||= confirmation.checkedBySameVendor;
+		if (!confirmation.replaces) continue;
+		try {
+			const split = await judgeReplacementSplit(complete, fact.card.text, row, fact.proposer);
+			if (split.kind !== "whole") {
+				fact.checkedBySameVendor ||= split.checkedBySameVendor;
+				if (split.kind === "refused") fact.recheck.add(row.id);
+				else {
+					await writePrecisionSplit(input.store, row, split.parts, input.nowMs(), (replaced, kept) =>
+						journalWriteJudgement(input, row.id, "split", [row.id, replaced.id, kept.id], null, 1, split.checkedBySameVendor));
+					searchAgain = true;
+				}
+				continue;
+			}
+		} catch (error) {
+			fact.recheck.add(row.id);
+			journalWriteJudgement(input, row.id, "undecided", [row.id], error instanceof Error ? error.message : String(error));
+			continue;
+		}
+		if (input.projectId !== "global" && row.projectId === "global") fact.overrides = row.id;
+		else fact.replacements.push(row);
+		searchAgain = true;
 	}
 	return searchAgain;
 }

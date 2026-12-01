@@ -17,6 +17,8 @@ export interface MemorySourceOrder {
 	session_ordinal: number;
 	global_turn_index: number;
 	rowid: number;
+	/** Orders a split after its source without advancing to another source row. */
+	split_step?: number;
 	/**
 	 * The conversation the row was written from. `session_ordinal` is computed at write time from
 	 * the ledger's order, so a conversation that arrives later with an earlier first write shifts
@@ -34,7 +36,7 @@ export interface CloseMemoryRowInput {
 	closingOrder: MemorySourceOrder;
 	closingValidFrom: number | null;
 	supersededAt: number | string;
-	supersedeReason?: "write-judgement" | "night" | "merge" | "undo";
+	supersedeReason?: "write-judgement" | "night" | "merge" | "split" | "undo";
 	validUntilMode?: "clear" | "when-later";
 }
 
@@ -71,7 +73,8 @@ export function compareMemorySourceOrder(
 		compareNumber(orderTime(left), orderTime(right)) ||
 		compareNumber(left.session_ordinal, right.session_ordinal) ||
 		compareNumber(left.global_turn_index, right.global_turn_index) ||
-		compareNumber(left.rowid, right.rowid)
+		compareNumber(left.rowid, right.rowid) ||
+		compareNumber(left.split_step ?? 0, right.split_step ?? 0)
 	);
 }
 
@@ -175,6 +178,7 @@ export function readMemorySourceOrder(metadata: string): MemorySourceOrder {
 	const globalTurnIndex =
 		"global_turn_index" in sourceOrder ? sourceOrder.global_turn_index : undefined;
 	const rowid = "rowid" in sourceOrder ? sourceOrder.rowid : undefined;
+	const splitStep = "split_step" in sourceOrder ? sourceOrder.split_step : undefined;
 	const conversationId =
 		"conversation_id" in sourceOrder && typeof sourceOrder.conversation_id === "string"
 			? sourceOrder.conversation_id
@@ -184,7 +188,8 @@ export function readMemorySourceOrder(metadata: string): MemorySourceOrder {
 		(sessionMoment !== undefined && !isSafeInteger(sessionMoment)) ||
 		!isSafeInteger(sessionOrdinal) ||
 		!isSafeInteger(globalTurnIndex) ||
-		!isSafeInteger(rowid)
+		!isSafeInteger(rowid) ||
+		(splitStep !== undefined && (!isSafeInteger(splitStep) || splitStep < 1))
 	) {
 		throw new Error("Memory row has invalid source_order");
 	}
@@ -194,6 +199,7 @@ export function readMemorySourceOrder(metadata: string): MemorySourceOrder {
 		session_ordinal: sessionOrdinal,
 		global_turn_index: globalTurnIndex,
 		rowid,
+		...(splitStep === undefined ? {} : { split_step: splitStep }),
 		...(conversationId === undefined ? {} : { conversation_id: conversationId }),
 		...("correction" in sourceOrder && sourceOrder.correction === true ? { correction: true } : {}),
 	};
