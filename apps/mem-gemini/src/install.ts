@@ -106,7 +106,10 @@ export function updateAgyHooks(file: AgyHooks, programPath: string | undefined):
 export function updateAgySettings(settings: AgySettings, programPath: string | undefined, output: Output): AgySettings {
 	const allow = (settings.permissions?.allow ?? []).filter(rule => !isOwnedPermissionRule(rule));
 	if (programPath !== undefined) allow.push(`command(${programPath})`, "command(sno)");
-	const updated: AgySettings = { ...settings, permissions: { ...settings.permissions, allow } };
+	const updated: AgySettings = { ...settings };
+	const permissions = withList({ ...settings.permissions }, "allow", allow);
+	if (Object.keys(permissions).length > 0) updated.permissions = permissions;
+	else delete updated.permissions;
 	const foreign = settings.statusLine !== undefined && !isOwnedStatusLine(settings.statusLine);
 	if (foreign) {
 		if (programPath !== undefined) output.writeOutput("Antigravity CLI already has a status line from another tool; Sno's status line was not added");
@@ -143,12 +146,21 @@ export function updateGeminiSettings(settings: GeminiSettings, programPath: stri
 	// Reach card a seat is asked to read.
 	const includeDirectories = (settings.context?.includeDirectories ?? []).filter(directory => !directories.includes(directory));
 	if (programPath !== undefined) includeDirectories.push(...directories);
-	const { hooks: _hooks, context: _context, ...rest } = settings;
-	return {
-		...rest,
-		...(Object.keys(hooks).length > 0 ? { hooks } : {}),
-		...(settings.context !== undefined || includeDirectories.length > 0 ? { context: { ...settings.context, includeDirectories } } : {}),
-	};
+	// Keys keep their place in the file; a list or object left empty by an uninstall is removed.
+	const updated: GeminiSettings = { ...settings };
+	if (Object.keys(hooks).length > 0) updated.hooks = hooks;
+	else delete updated.hooks;
+	const context = withList({ ...settings.context }, "includeDirectories", includeDirectories);
+	if (Object.keys(context).length > 0) updated.context = context;
+	else delete updated.context;
+	return updated;
+}
+
+/** Sets `key` to the list, or removes the key when the list is empty. */
+function withList<T extends object>(value: T, key: string, list: string[]): T {
+	if (list.length > 0) Object.assign(value, { [key]: list });
+	else Reflect.deleteProperty(value, key);
+	return value;
 }
 
 /**

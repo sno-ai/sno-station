@@ -136,6 +136,19 @@ describe("Gemini CLI", () => {
 	});
 });
 
+it("uninstall returns files that had no rules or listed folders to exactly their keys, in order", async () => {
+	const agy = { model: "Gemini 4 Hydrogen (High)", trustedWorkspaces: ["/work"] };
+	const gemini = { ui: { theme: "GitHub" }, hooks: { AfterTool: [{ matcher: "*", hooks: [ORCA_HANDLER] }] }, security: { auth: { selectedType: "oauth-personal" } } };
+	await writeFile(join(home, "antigravity-cli", "settings.json"), JSON.stringify(agy));
+	await writeFile(join(home, "settings.json"), JSON.stringify(gemini));
+	await install();
+	expect((await read("antigravity-cli/settings.json")).permissions.allow).toEqual([`command(${SNO})`, "command(sno)"]);
+	expect((await read("settings.json")).context.includeDirectories).toContain(join(home, "skills"));
+	await uninstall();
+	expect(JSON.stringify(await read("antigravity-cli/settings.json"))).toBe(JSON.stringify(agy));
+	expect(JSON.stringify(await read("settings.json"))).toBe(JSON.stringify(gemini));
+});
+
 it("refuses to install when neither runtime is on PATH", async () => {
 	await expect(install([])).rejects.toThrow("Neither agy nor gemini");
 });
