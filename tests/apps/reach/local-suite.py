@@ -52,6 +52,7 @@ for script in ("default-environment.t", "remote-protocol.t", "seats/call-no-back
                "seats/call-real-tmux.t", "seats/call-foreign-pipe.t", "seats/call-short-popup.t", "seats/call-echo-receipt.t", "seats/registered-tmux.t",
                "seats/ring-reregistration.t", "seats/ring-real-tmux.t", "seats/ring-channel.t",
                "seats/cursor-spawn.t", "seats/cursor-heartbeat.t", "seats/cursor-ide.t",
+               "seats/gemini-spawn.t", "seats/gemini-hook.t",
                "seats/terminal-registration.t", "seats/terminal-relay.t"):
     CASES.append((script, ["bash", str(HERE / script)]))
 for script in ("pickup.t", "rewake.t", "whoami.t", "claude-fork.t", "watch-notice.t"):
