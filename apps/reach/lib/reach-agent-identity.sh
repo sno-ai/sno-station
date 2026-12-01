@@ -4,22 +4,34 @@
 # its own agent, and a Claude Code background session (a fork, --bg or a reused spare) is not the
 # conversation it came from.
 
+# One ps call lists every process and costs as much as asking for one, so a busy machine pays for the
+# whole table once instead of twice per ancestor. Call read_processes before the first $(...) that
+# uses the functions below, or each command substitution reads the table again.
+declare -A PROCESS_PARENT=() PROCESS_NAME=()
+read_processes() {
+    ((${#PROCESS_PARENT[@]})) && return
+    local pid ppid comm
+    while read -r pid ppid comm; do
+        PROCESS_PARENT[$pid]="$ppid" PROCESS_NAME[$pid]="${comm##*/}"
+    done < <(ps -A -o pid= -o ppid= -o comm= 2>/dev/null)
+}
+
 # Prints claude-code, codex, cursor, hermes or openclaw for the nearest agent, or nothing.
 nearest_agent() {
-    local pid=$$ comm
+    local pid=$$
+    read_processes
     while [[ "$pid" =~ ^[0-9]+$ ]] && ((pid > 1)); do
         if [[ -n "${CLAUDE_PID:-}" && "$pid" == "$CLAUDE_PID" ]]; then
             printf 'claude-code\n'
             return
         fi
-        comm="$(ps -o comm= -p "$pid" 2>/dev/null)"
-        case "${comm##*/}" in
+        case "${PROCESS_NAME[$pid]-}" in
             codex | codex-*) printf 'codex\n'; return ;;
             cursor-agent) printf 'cursor\n'; return ;;
             hermes) printf 'hermes\n'; return ;;
             openclaw) printf 'openclaw\n'; return ;;
         esac
-        pid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')"
+        pid="${PROCESS_PARENT[$pid]-}"
     done
 }
 
@@ -32,13 +44,13 @@ claude_background_session() {
 # True when a Codex app-server is above this process. One app-server runs the tools and hooks of every
 # Codex window of a user, and its terminal variables are those of the window that started it.
 codex_app_server() {
-    local pid=$$ comm
+    local pid=$$
+    read_processes
     while [[ "$pid" =~ ^[0-9]+$ ]] && ((pid > 1)); do
-        comm="$(ps -o comm= -p "$pid" 2>/dev/null)"
-        case "${comm##*/}" in
+        case "${PROCESS_NAME[$pid]-}" in
             codex | codex-*) [[ " $(ps -o args= -p "$pid" 2>/dev/null) " != *" app-server "* ]] || return 0 ;;
         esac
-        pid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')"
+        pid="${PROCESS_PARENT[$pid]-}"
     done
     return 1
 }

@@ -13,6 +13,7 @@ if (($#)); then
 fi
 # shellcheck source=reach-agent-identity.sh
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/reach-agent-identity.sh"
+read_processes
 # A background session inherits the seat address and window variables of the conversation it came
 # from, so neither identifies it.
 ! claude_background_session || exit 1
