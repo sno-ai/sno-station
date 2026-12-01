@@ -87,7 +87,7 @@ sno heartbeat --due-cancel <记录文件路径> "写一份日报"
 
 ## 目前的边界
 
-- 定时任务会启动 Claude Code 和 Codex。Cursor、Hermes Agent 和 OpenClaw 还不能这样启动。
+- 定时任务会启动 Claude Code 和 Codex。Cursor、Gemini、Hermes Agent 和 OpenClaw 还不能这样启动。
 - 电脑必须开着并且没有休眠。休眠中的笔记本要等醒来后才会启动任务。
 - 在 Linux 上，服务在你登录期间运行。想在退出登录后继续运行，执行一次
   `sudo loginctl enable-linger $USER`。需要这样做时 `sno setup` 会提示你。
