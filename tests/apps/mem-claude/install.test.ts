@@ -202,7 +202,8 @@ describe("Claude settings installation and diagnosis", () => {
 		expect(await readFile(join(configDir, "skills/sno-mem-claude/SKILL.md"), "utf8"))
 			.toContain("name: sno-mem-claude");
 		const lines = await doctor(configDir);
-		expect(lines).toHaveLength(4);
+		expect(lines).toHaveLength(5);
+		expect(lines[4]).toMatch(/^precision: /);
 		for (const [event] of events) expect(lines[1]).toContain(`${event}=unparsable`);
 		const cli = spawnSync(process.execPath, [
 			"--import", "tsx", "apps/mem-claude/src/cli.ts", "install", "--config-dir", configDir,
@@ -243,23 +244,26 @@ describe("Claude settings installation and diagnosis", () => {
 		expect(await readdir(configDir)).toEqual([]);
 	});
 
-	it("reports only the missing event, respects disableAllHooks, and prints exactly four items", async () => {
+	it("reports only the missing event, respects disableAllHooks, and prints the four items and the precision line", async () => {
 		await install();
 		let lines = await doctor(configDir);
-		expect(lines).toHaveLength(4);
+		expect(lines).toHaveLength(5);
+		expect(lines[4]).toMatch(/^precision: /);
 		for (const [event] of events) expect(lines[1]).toContain(`${event}=present`);
 		const installed = await settings();
 		delete installed.hooks.UserPromptSubmit;
 		await writeFile(join(configDir, "settings.json"), JSON.stringify(installed));
 		lines = await doctor(configDir);
-		expect(lines).toHaveLength(4);
+		expect(lines).toHaveLength(5);
+		expect(lines[4]).toMatch(/^precision: /);
 		expect(lines[1]).toContain("SessionStart=present");
 		expect(lines[1]).toContain("UserPromptSubmit=absent");
 		expect(lines[1]).toContain("Stop=present");
 		installed.disableAllHooks = true;
 		await writeFile(join(configDir, "settings.json"), JSON.stringify(installed));
 		lines = await doctor(configDir);
-		expect(lines).toHaveLength(4);
+		expect(lines).toHaveLength(5);
+		expect(lines[4]).toMatch(/^precision: /);
 		for (const [event] of events) expect(lines[1]).toContain(`${event}=disabled`);
 	});
 });

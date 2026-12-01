@@ -43,7 +43,7 @@ describe("Codex hook trust", () => {
 });
 
 describe("sno-mem-codex install", () => {
-	it("reports one edited hook as stale and prints exactly four items", async () => {
+	it("reports one edited hook as stale and prints the four items and the precision line", async () => {
 		const codexHome = await temporaryHome();
 		await installCodex({ codexHome, programPath: "/opt/sno/bin/sno", writeOutput: () => undefined });
 		const hooksPath = join(codexHome, "hooks.json");
@@ -54,7 +54,8 @@ describe("sno-mem-codex install", () => {
 		process.env.SNO_PROFILE_DIR = codexHome;
 		try {
 			const lines = await doctor(codexHome);
-			expect(lines).toHaveLength(4);
+			expect(lines).toHaveLength(5);
+			expect(lines[4]).toMatch(/^precision: /);
 			expect(lines[1]).toBe("hook trust: SessionStart=stale-hash UserPromptSubmit=trusted-current Stop=trusted-current SessionEnd=trusted-current PreToolUse=trusted-current PostToolUse=trusted-current");
 		} finally {
 			if (previousProfile === undefined) delete process.env.SNO_PROFILE_DIR;
