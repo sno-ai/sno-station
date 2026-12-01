@@ -29,6 +29,9 @@ let answer: (fact: JudgedFact) => { index: number; rows: Array<{ id: string; rel
 let confirmation: boolean | "unreachable";
 let scope: "general" | "project" | "unsure";
 let splitReply: string;
+// The judging agent's split of an older row (call E24) and the other vendor's check of it (call E22 with the rewrite check).
+let partSplit: { older: string; replaced: string; kept: string } | undefined;
+let splitCheck: boolean;
 let guarded: number | undefined;
 let refused: number[];
 let endpoint: string;
@@ -36,6 +39,7 @@ let endpoint: string;
 beforeAll(async () => { embedder = await createTestEmbedder(); });
 beforeEach(async () => {
 	closers = []; calls = []; judgments = []; confirmation = true; scope = "project"; splitReply = ""; guarded = undefined; refused = [];
+	partSplit = undefined; splitCheck = true;
 	facts = [{ text: newPort, kind: "rule" }];
 	answer = fact => ({ index: fact.index, rows: fact.rows.map(row => ({ id: row.id, relation: "replaces" })) });
 	// Keep the real model client and its reply parsing. Carry the call id to its external host port,
@@ -53,6 +57,16 @@ beforeEach(async () => {
 					return { kind: "ok", text: JSON.stringify({ facts: data.facts.flatMap(fact => {
 						const result = answer(fact); return result ? [result] : [];
 					}) }) };
+				}
+				if (id === "E24") {
+					// By default the whole older row is what the newer statement replaces.
+					const data = JSON.parse(request.prompt.trimEnd().split("\n").at(-1) ?? "null") as { older: { text: string } };
+					// Only the scripted two-part row splits; its parts and every other row are replaced whole.
+					return { kind: "ok", text: JSON.stringify(partSplit?.older === data.older.text ? { replaced: partSplit.replaced, kept: partSplit.kept }
+						: { replaced: data.older.text, kept: "" }) };
+				}
+				if (id === "E22" && request.prompt.includes("proposed_current")) {
+					return { kind: "ok", text: JSON.stringify({ faithful: splitCheck, retired_absent: splitCheck, all_facts_accounted: splitCheck }) };
 				}
 				if (id === "E22") {
 					if (confirmation === "unreachable") throw new Error("Checking side unreachable");
@@ -396,6 +410,80 @@ it("project exception: links the project rule without marking the shared owner r
 	expect.soft(other.body.contextText).not.toContain(newPort);
 });
 
+const twoPartRule = "The user puts finished work on a branch named feature/<topic> and squashes it into one commit.";
+const branchHalf = "The user puts finished work on a branch named feature/<topic>.";
+const squashHalf = "The user squashes finished work into one commit.";
+const repositoryRule = "In this repository, finished work goes on a branch named wip/<topic>.";
+// Real case (2026-12-01): a repository rule contradicting one half of a two-part shared rule hid the whole shared rule there.
+it("partial correction from a project: splits the shared rule and hides only the contradicted half in that project", async () => {
+	const shared = await plant(twoPartRule, {}, "global");
+	facts = [{ text: repositoryRule, kind: "rule", subject: "user" }];
+	partSplit = { older: twoPartRule, replaced: branchHalf, kept: squashHalf };
+	answer = fact => ({ index: fact.index, rows: fact.rows.map(item => ({ id: item.id,
+		relation: item.text === squashHalf ? "unrelated" : "replaces" })) });
+	await capture();
+	const current = written(repositoryRule);
+	const branch = written(branchHalf);
+	const squash = written(squashHalf);
+	expect.soft(row(shared.id).metadata).toMatchObject({ superseded_by: branch.id, supersede_reason: "split" });
+	for (const part of [branch, squash]) {
+		expect.soft(part.project).toBe("global");
+		expect.soft(part.lane).toBe("active");
+		expect.soft(part.metadata.precision_kind).toBe("rule");
+		expect.soft(part.metadata).not.toHaveProperty("asserted_by");
+		// Both parts stay older than the correction, so the correction can still close or override them.
+		const order = part.metadata.source_order as { session_moment: number };
+		expect.soft(order.session_moment).toBeGreaterThanOrEqual(1794265200000);
+		expect.soft(order.session_moment).toBeLessThan(1794351600000);
+	}
+	expect.soft(current.project).toBe("agent:mem-update");
+	expect.soft(current.metadata.overrides_shared).toBe(branch.id);
+	expectOpen(branch.id); expectOpen(squash.id);
+	expect.soft(calls.find(call => call.id === "E24")?.prompt).toContain(twoPartRule);
+	expect.soft(calls.find(call => call.id === "E24")?.prompt).toContain(repositoryRule);
+	expect.soft(calls.some(call => call.id === "E22" && call.prompt.includes("proposed_current") && call.prompt.includes(squashHalf))).toBe(true);
+	expect.soft((fixture.database.sqlite.prepare("SELECT json_extract(detail, '$.outcome') AS outcome FROM nodix_rem_journal WHERE stage = 'write-judgement'").all() as Array<{ outcome: string }>)
+		.map(entry => entry.outcome)).toContain("split");
+	await recall([current.id, squash.id], [branch.id, shared.id], "session-start", "Where does finished work go?");
+	const other = await fixture.post("/v1/get-recall", { scope: { ...fixture.scope, project: "another-project", session: randomUUID() },
+		query: "hi", options: { source: "auto", injectionPhase: "session-start" } }, skin);
+	expect.soft([...other.body.memoryIds].sort()).toEqual([branch.id, squash.id].sort());
+	expect.soft(other.body.contextText).toContain(squashHalf);
+	expect.soft(other.body.contextText).not.toContain("wip/");
+});
+it("partial correction of a shared person fact, judged general: retires only the contradicted half for every project", async () => {
+	const shared = await plant("The user uses a MacBook Pro and their shell is zsh.", { precision_kind: "person" }, "global");
+	facts = [{ text: "The user switched their shell to fish.", kind: "person", subject: "user" }];
+	partSplit = { older: "The user uses a MacBook Pro and their shell is zsh.", replaced: "The user's shell is zsh.", kept: "The user uses a MacBook Pro." };
+	answer = fact => ({ index: fact.index, rows: fact.rows.map(item => ({ id: item.id,
+		relation: item.text === "The user uses a MacBook Pro." ? "unrelated" : "replaces" })) });
+	scope = "general";
+	await capture();
+	const current = written("The user switched their shell to fish.");
+	const machine = written("The user uses a MacBook Pro.");
+	const zsh = rows().find(item => item.text === "The user's shell is zsh.");
+	expect.soft(row(shared.id).metadata).toMatchObject({ superseded_by: zsh?.id, supersede_reason: "split" });
+	expect.soft(zsh?.metadata).toMatchObject({ superseded_by: current.id, supersede_reason: "write-judgement" });
+	expect.soft([current.project, machine.project]).toEqual(["global", "global"]);
+	expect.soft(machine.metadata.precision_kind).toBe("person");
+	expectOpen(machine.id);
+	const other = await fixture.post("/v1/get-recall", { scope: { ...fixture.scope, project: "another-project", session: randomUUID() },
+		query: "hi", options: { source: "auto", injectionPhase: "session-start" } }, skin);
+	expect.soft([...other.body.memoryIds].sort()).toEqual([current.id, machine.id].sort());
+	expect.soft(other.body.contextText).toContain("MacBook Pro");
+	expect.soft(other.body.contextText).not.toContain("zsh");
+});
+it("partial correction whose split the other vendor refuses: writes no part, keeps the shared rule and leaves the pair for the night", async () => {
+	const shared = await plant(twoPartRule, {}, "global");
+	facts = [{ text: repositoryRule, kind: "rule", subject: "user" }];
+	partSplit = { older: twoPartRule, replaced: branchHalf, kept: squashHalf }; splitCheck = false;
+	await capture();
+	const current = written(repositoryRule);
+	expect.soft(rows().map(item => item.text).sort()).toEqual([repositoryRule, twoPartRule].sort());
+	expect.soft(row(shared.id)).toEqual(shared);
+	expect.soft(current.metadata).not.toHaveProperty("overrides_shared");
+	expect.soft(current.metadata.precision_recheck_with).toEqual([shared.id]);
+});
 it("owner's person fact from a project, judged general: becomes shared and retires the shared person fact", async () => {
 	const oldServer = "The owner runs local models on an Ollama server.";
 	const newServer = "The owner runs local models on LM Studio and has uninstalled Ollama.";

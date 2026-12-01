@@ -46,6 +46,9 @@ let mergeText: string;
 let mergeFaithful: boolean;
 let mergeAccounted: boolean;
 let checkingMerge: boolean;
+// The judging agent's split of an older row (E24) and the other vendor's check of that split (E22).
+let partSplit: { older: string; replaced: string; kept: string } | undefined;
+let splitCheck: boolean;
 let deleteIds: string[];
 let throwCall: string | undefined;
 let sourceReply: { action: "keep" | "correct" | "remove"; text: string };
@@ -64,6 +67,7 @@ beforeEach(() => {
 	judge = () => "unrelated"; pairCheck = true; changeCheck = true;
 	mergeText = mergedSentence; mergeFaithful = true; mergeAccounted = true; checkingMerge = false;
 	deleteIds = []; throwCall = undefined; sourceReply = { action: "keep", text: "" };
+	partSplit = undefined; splitCheck = true;
 	modelCalls = [];
 	placeMode = "work";
 	agentPort = { async complete(request: AgentLlmRequest) {
@@ -101,7 +105,9 @@ beforeEach(() => {
 				reply = { facts: data.facts.map(fact => ({ index: fact.index,
 					rows: fact.rows.map(row => ({ id: row.id, relation: judge(fact, row) })) })) }; break;
 			}
-			case "E22": reply = checkingMerge
+			case "E22": reply = request.prompt.includes("The older memory is split")
+				? { faithful: splitCheck, retired_absent: splitCheck, all_facts_accounted: splitCheck }
+				: checkingMerge
 				? { faithful: mergeFaithful, retired_absent: true, all_facts_accounted: mergeAccounted }
 				: { replaces: pairCheck }; break;
 			case "E23": {
@@ -114,7 +120,13 @@ beforeEach(() => {
 					? { rows: data.rows.map(row => ({ id: row.id, confirmed: changeCheck })) }
 					: { confirmed: changeCheck }; break;
 			}
-			case "E24": reply = { text: mergeText }; break;
+			case "E24": {
+				if (!request.prompt.startsWith("The newer statement replaces at least part of the older memory.")) { reply = { text: mergeText }; break; }
+				// By default the whole older row is what the newer statement replaces.
+				const data = payload(request.prompt) as { older: { text: string } };
+				// Only the scripted two-part row splits; its parts and every other row are replaced whole.
+				reply = partSplit?.older === data.older.text ? { replaced: partSplit.replaced, kept: partSplit.kept } : { replaced: data.older.text, kept: "" }; break;
+			}
 			default: throw new Error(`Unexpected nightly model call ${id}`);
 		}
 		return { kind: "ok", text: JSON.stringify(reply) };
@@ -580,6 +592,48 @@ describe("precision night through the public daily entry", () => {
 		expect.soft(metadata("pending-port")).not.toHaveProperty("precision_check");
 		outcome("pending-first", "replaced", "shared", ["stale-port", "pending-port"]);
 		expect.soft(journal("pending-first").filter(entry => entry.outcome === "failed").map(entry => entry.reason)).toEqual([]);
+	});
+
+	// Real case (2026-12-01): a correction of one half of a two-part row closed the whole row, losing the other half.
+	it("partial replacement: splits the older row the first night and closes only the contradicted part the next night", async () => {
+		const twoPart = "The owner requires the service to use port 8070 and requires service reports in Chinese.";
+		const reportsPart = "The owner requires service reports in Chinese.";
+		await plant("two-part", twoPart);
+		await plant("pending-port", newPort, 1_794_643_200_000, { precision_check: "pending" });
+		partSplit = { older: twoPart, replaced: oldPort, kept: reportsPart };
+		judge = (fact, row) => fact.text === newPort && row.text !== reportsPart ? "replaces" : "unrelated";
+		await night("split-first");
+		const part = (text: string) => database.sqlite.prepare("SELECT id, project_id AS project, metadata FROM nodix_memories WHERE text = ?")
+			.get(text) as { id: string; project: string; metadata: string } | undefined;
+		const port = part(oldPort); const reports = part(reportsPart);
+		expect.soft(metadata("two-part")).toMatchObject({ superseded_by: port?.id, supersede_reason: "split" });
+		for (const written of [port, reports]) {
+			const data = JSON.parse(written?.metadata ?? "{}");
+			expect.soft(written?.project).toBe("global");
+			expect.soft(data).toMatchObject({ precision_kind: "rule", writer_agent_id: "codex" });
+			expect.soft(data).not.toHaveProperty("superseded_by");
+			// Both parts stay older than the correction, so it can still close them.
+			expect.soft(data.source_order.session_moment).toBeGreaterThanOrEqual(1_794_556_800_000);
+			expect.soft(data.source_order.session_moment).toBeLessThan(1_794_643_200_000);
+		}
+		expect.soft(journal("split-first").filter(entry => entry.stage === "split").map(entry => entry.outcome)).toEqual(["corrected"]);
+		expect.soft(modelCalls.some(call => call.callId === "E22" && call.prompt.includes("The older memory is split") && call.prompt.includes(reportsPart))).toBe(true);
+		nextNight();
+		await night("split-next");
+		expect.soft(metadata(port?.id ?? "")).toMatchObject({ superseded_by: "pending-port", supersede_reason: "night" });
+		expect.soft(metadata(reports?.id ?? "")).not.toHaveProperty("superseded_by");
+		expect.soft(metadata("pending-port")).not.toHaveProperty("superseded_by");
+	});
+
+	it("partial replacement: a refused split check writes no part and leaves both rows open", async () => {
+		await plant("two-part", "The owner requires the service to use port 8070 and requires service reports in Chinese.");
+		await plant("pending-port", newPort, 1_794_643_200_000, { precision_check: "pending" });
+		partSplit = { older: "The owner requires the service to use port 8070 and requires service reports in Chinese.", replaced: oldPort, kept: "The owner requires service reports in Chinese." }; splitCheck = false;
+		judge = (fact, row) => fact.text === newPort && row.id === "two-part" ? "replaces" : "unrelated";
+		await night("split-refused");
+		expect.soft(ids()).toEqual(["pending-port", "two-part"]);
+		for (const id of ["pending-port", "two-part"]) expect.soft(metadata(id)).not.toHaveProperty("superseded_by");
+		outcome("split-refused", "undecided", "shared", ["pending-port", "two-part"]);
 	});
 
 	it.each([true, false])("recorded overlap: merge check %s resolves the recorded pair or journals undecided", async confirmed => {
@@ -1694,6 +1748,9 @@ describe("ordered pair concurrency", () => {
 	}
 	function answer(request: Parameters<Complete>[0], conflict?: "replaces" | "overlaps", correct = false): string {
 		const data = payload(request.prompt) as { facts?: Fact[]; rows?: Array<{ id: string; quote: string }>; operation?: string };
+		if (request.callId === "E24" && request.prompt.startsWith("The newer statement replaces at least part of the older memory.")) {
+			return JSON.stringify({ replaced: (payload(request.prompt) as { older: { text: string } }).older.text, kept: "" });
+		}
 		if (request.callId === "E24") return JSON.stringify({ text: "Retain report 31 sources; use port 8070." });
 		if (request.callId === "E22") return JSON.stringify({ replaces: true, faithful: true, retired_absent: true, all_facts_accounted: true });
 		if (request.callId === "E23") return JSON.stringify({ confirmed: true });
