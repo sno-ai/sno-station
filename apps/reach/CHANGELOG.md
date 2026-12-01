@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.5
+
+New work reaches a Codex seat at the end of every turn again. On a busy computer Reach took too
+long to find which agent it was running under, so Codex stopped it before it could look for
+waiting messages; it now answers in a fraction of the time. A seat that has handled many messages
+also checks for new ones quickly, instead of rereading every old one.
+
 ## 2.5.4
 
 Agents reach each other on a computer whose name has capital letters: every address Reach builds
