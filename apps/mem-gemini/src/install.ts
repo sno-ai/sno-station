@@ -1,4 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import {
 	CODING_SKIN_AGY_HOOKS,
@@ -48,6 +49,8 @@ export const paths = (geminiHome: string) => ({
 	geminiSettings: join(geminiHome, "settings.json"),
 	geminiPolicy: join(geminiHome, "policies", "sno.toml"),
 	skills: join(geminiHome, "skills"),
+	// Reach keeps a seat's cards here; the seat reads them with shell commands.
+	reachRoot: process.env["SNO_REACH_ROOT"] || join(homedir(), ".local", "state", "sno-reach"),
 	skill: join(geminiHome, "skills", APP_NAME, "SKILL.md"),
 });
 
@@ -113,7 +116,7 @@ export function updateAgySettings(settings: AgySettings, programPath: string | u
 }
 
 /** Replaces our handler of each event in place, appends it in a new group when missing, keeps every other handler. */
-export function updateGeminiSettings(settings: GeminiSettings, programPath: string | undefined, skillsDirectory: string): GeminiSettings {
+export function updateGeminiSettings(settings: GeminiSettings, programPath: string | undefined, directories: readonly string[]): GeminiSettings {
 	const hooks = { ...settings.hooks };
 	for (const [event, { subcommand, timeout }] of Object.entries(CODING_SKIN_GEMINI_CLI_HOOKS)) {
 		const owned = (entry: z.infer<typeof commandEntry>): boolean =>
@@ -135,9 +138,11 @@ export function updateGeminiSettings(settings: GeminiSettings, programPath: stri
 		if (groups.length > 0) hooks[event] = groups;
 		else delete hooks[event];
 	}
-	// Gemini CLI refuses to read a skill outside its workspace unless the folder is listed here.
-	const includeDirectories = (settings.context?.includeDirectories ?? []).filter(directory => directory !== skillsDirectory);
-	if (programPath !== undefined) includeDirectories.push(skillsDirectory);
+	// Gemini CLI refuses to read a skill outside its workspace unless the folder is listed here, and turns an allowed
+	// shell command into a question (or a refusal in print mode) when an argument names a path outside it, such as a
+	// Reach card a seat is asked to read.
+	const includeDirectories = (settings.context?.includeDirectories ?? []).filter(directory => !directories.includes(directory));
+	if (programPath !== undefined) includeDirectories.push(...directories);
 	const { hooks: _hooks, context: _context, ...rest } = settings;
 	return {
 		...rest,
@@ -181,7 +186,7 @@ async function apply(geminiHome: string, runtime: Runtime, programPath: string |
 		return hooks && settings;
 	}
 	const settings = await rewrite(files.geminiSettings, await readGeminiSettings(geminiHome),
-		value => updateGeminiSettings(value, programPath, files.skills), {}, installing, output);
+		value => updateGeminiSettings(value, programPath, [files.skills, files.reachRoot]), {}, installing, output);
 	if (output.dryRun) output.writeOutput(`would ${installing ? "write" : "remove"} ${files.geminiPolicy}`);
 	else if (programPath === undefined) await rm(files.geminiPolicy, { force: true });
 	else {
