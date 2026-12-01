@@ -33,6 +33,9 @@ readonly CACHE_INVALID_SEC=3600
 # inventing its own: change this line and the whole company changes with it.
 readonly SHORT_ONLY_REMAINING_PCT=20
 
+# The Antigravity CLI's quota is what its status line last showed; older than this is not a reading.
+readonly GEMINI_QUOTA_MAX_AGE_SEC=900
+
 usage() {
 	cat <<'EOF'
 sno subscription-quota-check — read Codex / Claude Code subscription quota without
@@ -43,12 +46,15 @@ Usage:
   sno subscription-quota-check --agent <id> [--seat <address>] [--model <model>]
   sno subscription-quota-check --pick handoff|review --from <id> [--seat <address>] [--model <model>] --json
   sno subscription-quota-check --vendor cursor [--seat <address>] [--json|--human]
+  sno subscription-quota-check --vendor google [--seat <address>] [--json|--human]
 
 Options:
-  --vendor <v>   Which vendor to read. Default: both. cursor is read only when named.
-  --agent <id>   Read claude-code, codex, cursor, hermes, or openclaw; always JSON.
+  --vendor <v>   Which vendor to read. Default: both. cursor and google (Gemini) are read
+                 only when named.
+  --agent <id>   Read claude-code, codex, cursor, gemini, hermes, or openclaw; always JSON.
   --seat <addr>  Reach seat whose current session supplies the model and provider;
-                 with --vendor cursor, its surface also supplies the login.
+                 with --vendor cursor, its surface also supplies the login; with
+                 --vendor google, its runtime (agy or gemini).
   --model <m>    Model to read when no seat is given; locked agents keep their vendor.
   --pick <p>     List different-vendor handoff or review candidates; always JSON.
   --from <id>    Sender for --pick. With no seat, Hermes/OpenClaw/Cursor need --model.
@@ -84,7 +90,7 @@ Notes:
   This reads the credentials the two CLIs own. It does not measure accounts behind
   OPENAI_BASE_URL or on another machine.
   Picker order: [models] handoff_order in ${XDG_CONFIG_HOME:-~/.config}/sno/models.toml,
-  default "claude-code,codex,cursor,hermes,openclaw".
+  default "claude-code,codex,cursor,gemini,hermes,openclaw".
 EOF
 	if [[ -n "${OPENAI_BASE_URL:-}" ]]; then
 		printf '%s\n' '  OPENAI_BASE_URL is configured; its account quota is not measured here.'
@@ -602,6 +608,86 @@ cursor_probe() {
 		cursor_unavailable "Cursor usage response unreadable: $(head -c 200 "$SCRATCH/cursor-usage.err")"
 }
 
+# --------------------------------------------------------------- Gemini ------
+
+# The conversation record the Sno Gemini hooks keep for a seat, newest event first, on stdout.
+gemini_seat_record() {
+	local conversations="${SNO_PROFILE_DIR:-$HOME/.sno}/gemini/conversations"
+	shopt -s nullglob
+	local records=("$conversations"/*.json)
+	shopt -u nullglob
+	((${#records[@]})) || return 1
+	jq -se --arg seat "$1" 'map(select(.reach_addr == $seat)) | sort_by(.last_event) | last // empty' "${records[@]}"
+}
+
+# Builds the google vendor object on stdout for the Gemini runtime the seat runs: the seat's
+# conversation record names it; with no seat, agy when it is installed, else the Gemini CLI.
+gemini_probe() {
+	local seat="$1" model="${2:-}" record='' runtime=gemini login='' file auth
+	gemini_object() { # <state> <verdict> <reason>
+		jq -nc --arg state "$1" --arg verdict "$2" --arg r "$3" --arg runtime "$runtime" --arg model "$model" \
+			--arg login "$login" --arg seat "$seat" \
+			'{vendor:"google",agent:"gemini",runtime:$runtime,model:(if $model=="" then null else $model end),
+			  model_vendor:"google",state:$state,verdict:$verdict,reason:$r}
+			 + (if $login == "" then {} else {login:$login} end)
+			 + (if $seat == "" then {} else {seat:$seat} end)'
+	}
+	if [[ -n "$seat" ]]; then
+		[[ -f "${SNO_REACH_ROOT:-$HOME/.local/state/sno-reach}/$seat/reachable.json" ]] ||
+			{ gemini_object unreadable unknown "seat unknown: $seat is not a registered Reach seat"; return; }
+		record="$(gemini_seat_record "$seat")" || record=''
+		[[ -n "$record" ]] ||
+			{ gemini_object unreadable unknown "seat runtime unknown: no Gemini conversation record for seat $seat"; return; }
+		runtime="$(jq -r '.runtime' <<<"$record")"
+		[[ -n "$model" ]] || model="$(jq -r '.model // empty' <<<"$record")"
+	elif command -v agy >/dev/null 2>&1; then
+		runtime=agy
+	fi
+	if [[ "$runtime" != agy ]]; then
+		# The Gemini CLI: an API key (or Vertex) is billed per call and has no subscription quota.
+		auth="$(jq -r '.security.auth.selectedType // empty' "${GEMINI_CLI_HOME:-$HOME}/.gemini/settings.json" 2>/dev/null || true)"
+		[[ -n "$auth" || -z "${GEMINI_API_KEY:-}" ]] || auth=gemini-api-key
+		case "$auth" in
+		gemini-api-key | vertex-ai)
+			login=gemini-api-key
+			gemini_object not_applicable n/a "pay-as-you-go: the Gemini CLI uses an API key, which has no subscription quota" ;;
+		'') gemini_object needs_auth needs_auth "the Gemini CLI is not logged in: no auth type in ${GEMINI_CLI_HOME:-$HOME}/.gemini/settings.json" ;;
+		*)
+			login=gemini-oauth
+			gemini_object unreadable unknown "Gemini CLI Google-login quota is not read yet (Code Assist retrieveUserQuota)" ;;
+		esac
+		return
+	fi
+	login=agy-statusline
+	file="${SNO_PROFILE_DIR:-$HOME/.sno}/gemini/quota.json"
+	[[ -f "$file" ]] ||
+		{ gemini_object unreadable unknown "Antigravity quota unread: $file is missing; the Sno status line writes it while an agy window is open"; return; }
+	jq -c --argjson now "$(now_epoch)" --argjson max_age "$GEMINI_QUOTA_MAX_AGE_SEC" --argjson short "$SHORT_ONLY_REMAINING_PCT" \
+		--arg model "$model" --arg seat "$seat" '
+		def epoch: sub("\\.[0-9]+"; "") | fromdateiso8601;
+		(.at | epoch) as $at
+		| {vendor: "google", agent: "gemini", runtime: "agy", model: (if $model == "" then null else $model end),
+		   model_vendor: "google", login: "agy-statusline", reading_age_sec: ($now - $at)}
+		  + (if $seat == "" then {} else {seat: $seat} end) as $base
+		| if $now - $at > $max_age then
+			$base + {state: "unreadable", verdict: "unknown",
+			         reason: "Antigravity quota reading is \($now - $at)s old, past the \($max_age)s limit; open an agy window to refresh it"}
+		  else
+			[.quota | to_entries[] | select(.value.disabled != true and (.value.remaining_fraction | type) == "number")
+			 | {limit_id: .key, used_pct: ((1 - .value.remaining_fraction) * 1000 | round / 10),
+			    resets_at_epoch: (if .value.reset_time == null then null else (.value.reset_time | epoch) end)}
+			 | .seconds_to_reset = (if .resets_at_epoch == null then null else .resets_at_epoch - $now end)] as $buckets
+			| ($buckets | max_by(.used_pct)) as $w
+			| if $w == null then error("no quota bucket with remaining_fraction") else . end
+			| $base + {buckets: $buckets,
+			   state: (if $w.used_pct >= 100 then "blocked" else "ok" end),
+			   verdict: (if $w.used_pct >= 100 then "wait" elif (100 - $w.used_pct) < $short then "short_only" else "go" end),
+			   tightest_window: $w,
+			   blocking: (if $w.used_pct >= 100 then $w else null end)}
+		  end' "$file" 2>"$SCRATCH/gemini-quota.err" ||
+		gemini_object unreadable unknown "Antigravity quota file $file unreadable: $(head -c 200 "$SCRATCH/gemini-quota.err")"
+}
+
 # --------------------------------------------------------------- output ------
 
 # One line per vendor: name, verdict, then the evidence the verdict came from.
@@ -622,6 +708,9 @@ human_line() {
 			elif .state == "ok" and .vendor == "cursor" then
 				"pool \(.pool) \(.tightest_window.used_pct)% used · auto:\(.pools.auto.used_percent)%"
 				+ " named:\(.pools.named.used_percent)% model:\(.model) login:\(.login)"
+			elif .state == "ok" and .vendor == "google" then
+				"bucket \(.tightest_window.limit_id) \(.tightest_window.used_pct)% used"
+				+ " runtime:\(.runtime) login:\(.login)"
 			elif .state == "ok" and .vendor == "codex" then
 				"tightest \(.tightest_window.limit_id) \(.tightest_window.used_pct)% used"
 				+ " · " + ([.buckets[] | "\(.limit_id):\(.primary.used_pct // "?")%"] | join(" "))
@@ -727,6 +816,11 @@ current_model() {
 			raw="$MODEL"
 		fi
 		model_record "$raw"; return ;;
+	gemini)
+		# Every Gemini model is Google's; the seat's record names the model when none is given.
+		raw="$MODEL"
+		[[ -n "$raw" || -z "$SEAT" ]] || raw="$(gemini_seat_record "$SEAT" | jq -r '.model // ""')" || raw=''
+		model_record "$raw" google; return ;;
 	esac
 	if [[ -z "$SEAT" ]]; then
 		[[ -n "$MODEL" ]] || return 1
@@ -800,13 +894,14 @@ usage_windows() {
 agent_quota() {
 	local agent="$1" provider="$2" model="${3:-}" seat="${4:-}" key raw
 	key="$agent:$provider"
-	[[ "$agent" != cursor ]] || key="$agent:$seat:$model"
+	[[ "$agent" != cursor && "$agent" != gemini ]] || key="$agent:$seat:$model"
 	if [[ -n "${QUOTA_CACHE[$key]+yes}" ]]; then QUOTA="${QUOTA_CACHE[$key]}"; return; fi
 	QUOTA_CACHE[$key]='{"state":"unreadable","verdict":"unknown","reason":"quota read failed"}'
 	case "$agent" in
 	codex) QUOTA="$(codex_probe)" ;;
 	claude-code) QUOTA="$(claude_probe)" ;;
 	cursor) QUOTA="$(cursor_probe "$seat" "$model")" ;;
+	gemini) QUOTA="$(gemini_probe "$seat" "$model")" ;;
 	hermes)
 		raw="$(agent_command hermes hermes usage --provider "$provider" --json)" || return 1
 		[[ "$raw" != 'No account usage available'* ]] || raw='{"windows":[]}'
@@ -825,7 +920,7 @@ agent_quota() {
 	esac
 	if [[ "$(jq -r '.state' <<<"$QUOTA")" == unreadable || "$(jq -r '.state' <<<"$QUOTA")" == needs_auth ]]; then
 		printf '%s: agent %s command %s failed: %s\n' "$PROG" "$agent" \
-			"$(case "$agent" in codex) printf 'codex app-server account/rateLimits/read' ;; cursor) printf 'Cursor GetCurrentPeriodUsage' ;; *) printf 'claude get_usage' ;; esac)" \
+			"$(case "$agent" in codex) printf 'codex app-server account/rateLimits/read' ;; cursor) printf 'Cursor GetCurrentPeriodUsage' ;; gemini) printf 'Gemini quota read' ;; *) printf 'claude get_usage' ;; esac)" \
 			"$(jq -r '.reason' <<<"$QUOTA")" >&2
 	fi
 	QUOTA_CACHE[$key]="$QUOTA"
@@ -862,6 +957,7 @@ agent_models() {
 	case "$agent" in
 	claude-code) model_record '' anthropic ;;
 	codex) model_record '' openai ;;
+	gemini) model_record '' google ;;
 	cursor)
 		if [[ "$FROM" == cursor ]]; then
 			seat="$SEAT"
@@ -896,7 +992,7 @@ agent_models() {
 }
 
 handoff_order() {
-	local file="${XDG_CONFIG_HOME:-$HOME/.config}/sno/models.toml" value='claude-code,codex,cursor,hermes,openclaw'
+	local file="${XDG_CONFIG_HOME:-$HOME/.config}/sno/models.toml" value='claude-code,codex,cursor,gemini,hermes,openclaw'
 	if [[ -f "$file" ]]; then
 		value="$(awk '
 			/^[[:space:]]*\[/ { models=($0 ~ /^[[:space:]]*\[models\][[:space:]]*(#.*)?$/); next }
@@ -907,7 +1003,7 @@ handoff_order() {
 				if (!end || substr(value,end+1)!~/^[[:space:]]*(#.*)?$/) exit 2
 				print substr(value,1,end-1); exit
 			}' "$file")" || die "cannot read quoted handoff_order from $file"
-		value="${value:-claude-code,codex,cursor,hermes,openclaw}"
+		value="${value:-claude-code,codex,cursor,gemini,hermes,openclaw}"
 	fi
 	jq -cn --arg value "$value" '$value | split(",") | map(gsub("^\\s+|\\s+$";""))'
 }
@@ -918,6 +1014,8 @@ pick_candidate() {
 	vendor="$(model_vendor "$provider" "$(jq -r '.model // ""' <<<"$entry")")"
 	cli="$agent"
 	case "$agent" in claude-code) cli=claude ;; cursor) cli=cursor-agent ;; esac
+	# Gemini runs the Antigravity CLI, or the Gemini CLI where agy is absent.
+	if [[ "$agent" == gemini ]] && command -v agy >/dev/null; then cli=agy; fi
 	if ! command -v "$cli" >/dev/null; then
 		printf '%s: agent %s command lookup failed: CLI not on PATH\n' "$PROG" "$agent" >&2
 		reason='unavailable'
@@ -970,11 +1068,11 @@ agent_pick() {
 	from_json="$(jq -c '{agent,model,provider,vendor:.model_vendor,verdict:.vendor.verdict}' <<<"$sender")"
 	order="$(handoff_order)"
 	while IFS= read -r agent; do
-		case "$agent" in claude-code | codex | cursor | hermes | openclaw) ;;
+		case "$agent" in claude-code | codex | cursor | gemini | hermes | openclaw) ;;
 		*) printf '%s: unknown agent in handoff_order ignored: %s\n' "$PROG" "$agent" >&2 ;;
 		esac
 	done < <(jq -r '.[]' <<<"$order")
-	order="$(jq -c 'map(select(.=="claude-code" or .=="codex" or .=="cursor" or .=="hermes" or .=="openclaw"))' <<<"$order")"
+	order="$(jq -c 'map(select(.=="claude-code" or .=="codex" or .=="cursor" or .=="gemini" or .=="hermes" or .=="openclaw"))' <<<"$order")"
 	: >"$SCRATCH/candidates"; : >"$SCRATCH/skipped"
 	# Load each model list once; sender's list also serves its review position.
 	local -A lists=()
@@ -1031,7 +1129,7 @@ while (($# > 0)); do
 	case "$1" in
 	--vendor)
 		VENDOR_SET=1
-		[[ $# -ge 2 ]] || die "--vendor needs a value: codex, claude, both, or cursor" 2
+		[[ $# -ge 2 ]] || die "--vendor needs a value: codex, claude, both, cursor, or google" 2
 		VENDOR="$2"
 		shift 2
 		;;
@@ -1070,10 +1168,10 @@ done
 readonly QUIET
 
 case "$VENDOR" in
-codex | claude | both | cursor) ;;
-*) die "--vendor must be codex, claude, both, or cursor (got: ${VENDOR})" 2 ;;
+codex | claude | both | cursor | google) ;;
+*) die "--vendor must be codex, claude, both, cursor, or google (got: ${VENDOR})" 2 ;;
 esac
-[[ -z "$SEAT" || -n "$AGENT$PICK" || "$VENDOR" == cursor ]] || die "--seat applies only to --vendor cursor" 2
+[[ -z "$SEAT" || -n "$AGENT$PICK" || "$VENDOR" == cursor || "$VENDOR" == google ]] || die "--seat applies only to --vendor cursor or google" 2
 
 if [[ -z "$FORMAT" ]]; then
 	if [[ -n "$AGENT$PICK" ]]; then FORMAT="json"
@@ -1093,7 +1191,7 @@ if [[ -n "$AGENT" || -n "$PICK" ]]; then
 	[[ "$VENDOR_SET" == 0 && "$FORMAT" != human ]] || die "--agent/--pick use JSON and cannot be combined with --vendor/--human"
 	[[ -z "$AGENT" || -z "$PICK" ]] || die "choose --agent or --pick"
 	for id in "$AGENT" "$FROM"; do
-		case "$id" in '' | claude-code | codex | cursor | hermes | openclaw) ;;
+		case "$id" in '' | claude-code | codex | cursor | gemini | hermes | openclaw) ;;
 		*) die "unknown agent: $id" ;;
 		esac
 	done
@@ -1107,12 +1205,13 @@ if [[ -n "$AGENT" || -n "$PICK" ]]; then
 	fi
 	exit 0
 fi
-[[ -z "$FROM$MODEL" && ( -z "$SEAT" || "$VENDOR" == cursor ) ]] || die "--from/--seat/--model require --agent or --pick"
+[[ -z "$FROM$MODEL" && ( -z "$SEAT" || "$VENDOR" == cursor || "$VENDOR" == google ) ]] || die "--from/--seat/--model require --agent or --pick"
 
 results=()
 [[ "$VENDOR" == "codex" || "$VENDOR" == "both" ]] && results+=("$(codex_probe)")
 [[ "$VENDOR" == "claude" || "$VENDOR" == "both" ]] && results+=("$(claude_probe)")
 [[ "$VENDOR" == "cursor" ]] && results+=("$(cursor_probe "$SEAT")")
+[[ "$VENDOR" == "google" ]] && results+=("$(gemini_probe "$SEAT")")
 
 ((${#results[@]} > 0)) || die "no vendor probed" 2
 
