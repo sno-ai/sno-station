@@ -69,11 +69,12 @@ echo '${answer}'
 	});
 	const seen = (name: string) => readFileSync(join(root, "seen", name), "utf8");
 
-	it("agy: print mode in an empty trusted folder, marked as our child, without the seat address", async () => {
+	it("agy: a [sno-oneshot] print run in an empty trusted folder, marked as our child, without the seat address", async () => {
 		expect(await runGeminiChild("agy", "user: summarize")).toEqual({ kind: "ok", text: "agy answer" });
 		const args = seen("agy.args").trim().split("\n");
 		const cwd = seen("agy.cwd").trim();
-		expect(args).toEqual(["-p", "user: summarize", "--output-format", "json", "--dangerously-skip-permissions", "--settings", JSON.stringify({ trustedWorkspaces: [cwd] })]);
+		// The marker keeps agy's own record of this run out of capture and the nightly harvest.
+		expect(args).toEqual(["-p", "[sno-oneshot] user: summarize", "--output-format", "json", "--dangerously-skip-permissions", "--settings", JSON.stringify({ trustedWorkspaces: [cwd] })]);
 		expect(seen("agy.env")).toContain("SNO_MEMORY_CHILD=1");
 		expect(seen("agy.env")).not.toContain("SNO_REACH_ADDR");
 		expect(existsSync(cwd)).toBe(false);

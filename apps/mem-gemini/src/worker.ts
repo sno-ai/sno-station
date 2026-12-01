@@ -139,7 +139,8 @@ export async function runGeminiChild(runtime: Runtime, prompt: string, timeoutMs
 		delete env["SNO_REACH_ADDR"];
 		let args: string[];
 		if (runtime === "agy") {
-			args = ["-p", prompt, "--output-format", "json", "--dangerously-skip-permissions", "--settings", JSON.stringify({ trustedWorkspaces: [work] })];
+			// agy keeps every print run as a conversation of its own; the marker keeps it out of capture and nightly harvest.
+			args = ["-p", `[sno-oneshot] ${prompt}`, "--output-format", "json", "--dangerously-skip-permissions", "--settings", JSON.stringify({ trustedWorkspaces: [work] })];
 		} else {
 			env["GEMINI_CLI_HOME"] = await geminiChildHome(root);
 			args = ["-p", prompt, "-o", "json", "--skip-trust"];
