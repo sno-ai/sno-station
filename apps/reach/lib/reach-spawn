@@ -7,8 +7,15 @@ kind="${1:?agent required}"
 register_env=(-u SNO_REACH_HARNESS -u CLAUDE_PID)
 case "$kind" in
     claude) register_env+=(SNO_REACH_HARNESS=claude-code) ;;
-    codex|hermes|openclaw|cursor) register_env+=("SNO_REACH_HARNESS=$kind") ;;
+    codex|hermes|openclaw|cursor|gemini) register_env+=("SNO_REACH_HARNESS=$kind") ;;
 esac
+# The program the seat runs. Gemini runs the Antigravity CLI, or the Gemini CLI where agy is absent.
+runtime="$kind"
+[[ "$kind" != cursor ]] || runtime=cursor-agent
+if [[ "$kind" == gemini ]] && command -v agy >/dev/null; then runtime=agy; fi
+# What reach-agent starts and how call reads the transcript: the kind, or the Gemini runtime.
+launch="$kind"
+[[ "$kind" != gemini ]] || launch="$runtime"
 address="${2:?address required}"
 cwd="${3:?cwd required}"
 window="${4:?window selection required}"
@@ -103,7 +110,7 @@ else
     handle="$(timeout --foreground 10 tmux 9>&- new-session -d -P -F '#{pane_id}' -s "$session" -c "$cwd" \
         -e "SNO_REACH_ROOT=$root" -e "SNO_REACH_ADDR=$address" -e "SNO_REACH_GUIDE=$guide" \
         -e "SNO_REACH_SESSION_ID=$session_id" \
-        "$release/lib/reach-agent" "$kind" "$context" "$model" "$provider")"
+        "$release/lib/reach-agent" "$launch" "$context" "$model" "$provider")"
     created=yes
     [[ "$handle" =~ ^%[0-9]+$ ]] || { printf 'reach: tmux returned invalid pane\n' >&2; exit 65; }
     env "${register_env[@]}" "$release/lib/reach-main" register --as "$address" --channel tmux --handle "$handle" 9>&- >&2
@@ -137,17 +144,19 @@ case "$kind" in
     openclaw) transcript="$session_id"; [[ "$channel" != acp ]] || transcript="" ;;
     # Cursor names the chat itself; call finds the transcript holding its receipt.
     cursor) transcript="cursor-transcript" ;;
+    # Gemini's own hooks record each conversation with the seat it serves and its transcript path.
+    gemini) transcript="gemini-conversation" ;;
     *) transcript="" ;;
 esac
 if [[ -n "$transcript" ]]; then
     temporary="$(mktemp "$root/$address/.transcript.XXXXXX")"
-    jq -n --arg kind "$kind" --arg transcript "$transcript" --arg cwd "$cwd" --argjson spawned_at "${spawned_at:-0}" \
+    jq -n --arg kind "$launch" --arg transcript "$transcript" --arg cwd "$cwd" --argjson spawned_at "${spawned_at:-0}" \
     '{runtime:$kind, transcript:$transcript, cwd:$cwd, spawned_at:$spawned_at} +
      (if $kind == "openclaw" then {session_key:$transcript} else {} end)' >"$temporary"
     mv -- "$temporary" "$root/$address/transcript.json"
 fi
 temporary="$(mktemp "$root/$address/.seat-runtime.XXXXXX")"
-jq --arg runtime "$([[ "$kind" == cursor ]] && printf cursor-agent || printf '%s' "$kind")" '.runtime=$runtime' "$root/$address/seat.json" >"$temporary"
+jq --arg runtime "$runtime" '.runtime=$runtime' "$root/$address/seat.json" >"$temporary"
 chmod 0600 "$temporary"
 mv -- "$temporary" "$root/$address/seat.json"
 if [[ "$kind" == openclaw && "$channel" == tmux ]]; then

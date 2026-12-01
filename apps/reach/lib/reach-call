@@ -565,6 +565,13 @@ transcript_files() {
 		# Cursor records no cwd in its transcripts; every chat written since the spawn is a
 		# candidate and the receipt selects the seat's own.
 		find "$HOME/.cursor/projects" -path '*/agent-transcripts/*' -name '*.jsonl' -newermt "@$transcript_since" 2>/dev/null
+	elif [[ "$transcript_path" == gemini-conversation ]]; then
+		# Gemini's hooks record each conversation with the seat it serves; after /clear the seat has
+		# several, and the receipt selects the one that answered.
+		local conversations="${SNO_PROFILE_DIR:-$HOME/.sno}/gemini/conversations"
+		[[ -d "$conversations" ]] || return 0
+		find "$conversations" -maxdepth 1 -name '*.json' -exec jq -r --arg seat "$(jq -r '.address' "$record")" \
+			'select(.reach_addr == $seat) | .transcript_path | strings' {} + 2>/dev/null
 	else
 		printf '%s\n' "$transcript_path"
 	fi
@@ -576,6 +583,8 @@ transcript_text() { # <file> <byte offset>: assistant text appended after the of
 		claude) jq -r 'select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text' 2>/dev/null ;;
 		codex) jq -r 'select(.type == "response_item" and .payload.type == "message" and .payload.role == "assistant") | .payload.content[]? | .text // empty' 2>/dev/null ;;
 		cursor) jq -r 'select(.role == "assistant") | .message.content[]? | select(.type == "text") | .text' 2>/dev/null ;;
+		agy) jq -r 'select(.type == "PLANNER_RESPONSE" and .source == "MODEL") | .content | strings' 2>/dev/null ;;
+		gemini) jq -r 'select(.type == "gemini") | .content | strings' 2>/dev/null ;;
 	esac; } || true
 }
 # Capture each existing file's read position before sending, including fast replies.
@@ -588,6 +597,11 @@ if [[ "$have_text" == true && -n "$transcript_path" && "$transcript_kind" != her
 	# Cursor rewrites earlier rows of its transcript while a turn runs, so a byte offset can land
 	# inside a row; Cursor transcripts are read whole and this call's unique receipt selects the reply.
 	[[ "$transcript_kind" != cursor ]] || transcript_offsets=()
+	# Without Sno's Gemini hooks no record names the seat; its screen is then the only evidence.
+	if [[ "$transcript_path" == gemini-conversation && -z "$(transcript_files)" ]]; then
+		printf 'reach: no Gemini conversation record names seat %s; verifying the reply on the screen\n' "$(jq -r '.address' "$record")" >&2
+		transcript_path=""
+	fi
 fi
 
 transcript_export_reply() {
