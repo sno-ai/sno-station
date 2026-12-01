@@ -103,8 +103,11 @@ export function geminiChildResult(status: number | null, stdout: string): ChildR
 	return { kind: "error", category: "transport", message: parsed === undefined ? "invalid-json" : "empty-output" };
 }
 
-/** Gemini CLI's login files, copied into the child's own home; settings without hooks, so no user hook fires. */
-const GEMINI_LOGIN_FILES = ["gemini-credentials.json", "google_accounts.json", "installation_id"];
+/**
+ * Gemini CLI's login files, copied into the child's own home (`.env` holds GEMINI_API_KEY for an API-key login);
+ * settings are copied without hooks, so no user hook fires.
+ */
+const GEMINI_LOGIN_FILES = ["gemini-credentials.json", "google_accounts.json", "installation_id", ".env"];
 
 async function geminiChildHome(root: string): Promise<string> {
 	const home = join(root, "home");
