@@ -14,6 +14,7 @@ entry=config.get(kind,{});signed=entry.get('signed',False)
 if args[:2]==['auth','status'] and kind=='claude':print(json.dumps({'loggedIn':signed}));sys.exit(0)
 if args[:2]==['login','status']:print('Logged in using ChatGPT' if signed else 'Not logged in');sys.exit(0 if signed else 1)
 if args[:1]==['status'] and kind=='cursor-agent':print(json.dumps({'isAuthenticated':signed}));sys.exit(0)
+if kind=='agy' and '-p' in args:print(json.dumps({'status':'SUCCESS' if signed else 'ERROR'}));sys.exit(0 if signed else 3)
 if args[:2]==['fallback','list']:print('Primary: gpt-fixture (provider: openai-codex)');sys.exit(0)
 if args[:2]==['auth','status']:print('openai-codex: logged '+('in' if signed else 'out'));sys.exit(0)
 if args[:3]==['models','status','--json']:print(json.dumps({'defaultModel':'anthropic/claude-fixture','auth':{'oauth':{'profiles':[{'provider':'anthropic','status':'ok'}] if signed else []},'missingProviders':[] if signed else ['anthropic']}}));sys.exit(0)
@@ -43,7 +44,7 @@ for line in sys.stdin:
   if any('Implementation result: fixture' in b for p,m,b in mails):
    subprocess.run([reach,'reply','--as',seat,'--card',str(path)],input='No defects found in the fixture result.\\n',text=True,check=True)
 '''
-for kind in ['claude','codex','cursor-agent','hermes','openclaw']:
+for kind in ['claude','codex','cursor-agent','agy','hermes','openclaw']:
  p=commands/kind;p.write_text(actor);p.chmod(0o755)
 socket='reach-pair-fixture-'+str(os.getpid())
 (commands/'tmux').write_text('#!/usr/bin/env python3\n'+f'''import os,pathlib,subprocess,sys
@@ -98,4 +99,6 @@ run_case('second-launch-failure',{'claude':{'signed':True}},'claude-code',['clau
 run_case('hermes-provider',{'hermes':{'signed':True}},'hermes',['hermes','hermes'])
 run_case('openclaw-provider',{'openclaw':{'signed':True}},'openclaw',['openclaw','openclaw'])
 run_case('cursor-unknown-vendor',{'cursor-agent':{'signed':True}},'cursor',['cursor-agent','cursor-agent'])
+run_case('gemini-agy',{'agy':{'signed':True}},'gemini',['agy','agy'])
+run_case('gemini-signed-out',{'agy':{'signed':False}},'gemini',[])
 PY

@@ -25,7 +25,7 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/reach-pair.XXXXXXXX")"
 trap 'rm -rf -- "$scratch"' EXIT
 
 # Same configured order and model/provider vocabulary as subscription-quota-check.
-order='claude-code,codex,cursor,hermes,openclaw'
+order='claude-code,codex,cursor,gemini,hermes,openclaw'
 config="${XDG_CONFIG_HOME:-$HOME/.config}/sno/models.toml"
 if [[ -f "$config" ]]; then
     configured="$(awk '
@@ -64,8 +64,10 @@ model_vendor() {
 candidates=() kinds=() models=() providers=() vendors=()
 while IFS= read -r agent; do
     kind="$agent" model='' provider='' login=unknown status='' rc=0
-    case "$agent" in claude-code) kind=claude ;; codex|cursor|hermes|openclaw) ;; *) continue ;; esac
+    case "$agent" in claude-code) kind=claude ;; codex|cursor|gemini|hermes|openclaw) ;; *) continue ;; esac
     cli="$kind"; [[ "$kind" != cursor ]] || cli=cursor-agent
+    # Gemini runs the Antigravity CLI, or the Gemini CLI where agy is absent.
+    if [[ "$kind" == gemini ]] && command -v agy >/dev/null; then cli=agy; fi
     if ! command -v "$cli" >/dev/null; then
         printf 'reach: pair selection %s: CLI unavailable\n' "$cli" >&2; continue
     fi
@@ -91,6 +93,18 @@ while IFS= read -r agent; do
                 if ((${#records[@]})); then
                     model="$(jq -sr 'map(select(.model != null)) | sort_by(.last_event) | last.model // empty' "${records[@]}")"
                 fi
+            fi ;;
+        gemini)
+            # Neither CLI reports its login without a model call, so one short call decides; the
+            # [sno-oneshot] mark keeps that turn out of memory. Every Gemini model is Google's, and
+            # the seat starts on the runtime's default model.
+            provider=google
+            if [[ "$cli" == agy ]]; then
+                status="$(timeout --foreground 30 agy -p "[sno-oneshot] Reply OK" --output-format json 2>"$scratch/auth.err")" || rc=$?
+                if ((rc == 0)) && jq -e '.status == "SUCCESS"' <<<"$status" >/dev/null 2>&1; then login=yes; fi
+            else
+                status="$(timeout --foreground 30 gemini -p "[sno-oneshot] Reply OK" -o json 2>"$scratch/auth.err")" || rc=$?
+                if ((rc == 0)) && jq -e '.response | strings | length > 0' <<<"$status" >/dev/null 2>&1; then login=yes; fi
             fi ;;
         hermes)
             status="$(timeout --foreground 15 hermes fallback list 2>"$scratch/auth.err")" || rc=$?
