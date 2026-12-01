@@ -8,6 +8,8 @@
 #                    print route `gemini -r <id> --skip-trust -p <tick>`
 #   pane             either runtime running interactively in the arming tmux pane gets the tick typed
 # A failed print run is logged with its exit code and stderr, and the next tick tries again.
+# Tick 1 fires at arm time, while the arming run is still writing its reply; a print run resuming
+# the conversation then would interrupt that reply, so the print route skips tick 1.
 # The runtimes are boundary fakes with the real process shapes: agy is a program named agy, the
 # Gemini CLI runs as node with `.../bin/gemini` in argv. Both record what they were given.
 set -Eeuo pipefail
@@ -74,17 +76,18 @@ pane_of() { tmux -L "$socket" display-message -p -t "$1" '#{pane_id}'; }
 
 # ---- agy print mode, armed from a tmux pane that runs no agy ----
 TMUX="$tmux_env" TMUX_PANE="$(pane_of shell)" ANTIGRAVITY_CONVERSATION_ID="$conversation" ANTIGRAVITY_AGENT=1 \
-  "$SCRIPT" --interval 1s --label print --log "$work/print.log" --max-ticks 2 -- echo build-at-42 >"$work/print.out" 2>&1
+  "$SCRIPT" --interval 1s --label print --log "$work/print.log" --max-ticks 3 -- echo build-at-42 >"$work/print.out" 2>&1
 expect 'agy print: arming names the Gemini route, not a Monitor reader' "$work/print.out" \
   "armed from Gemini conversation $conversation. Each tick arrives in this conversation as a message (print route)"
 if grep -q 'Monitor(' "$work/print.out"; then fail 'agy print: no Monitor line' "$(cat "$work/print.out")"; else ok 'agy print: no Monitor line'; fi
 expect 'agy print: the conversation owns the heartbeat, ahead of the inherited Claude id' "$work/print.log" "owner=$conversation"
 expect 'agy print: a refused run is logged with exit code and stderr' "$work/print.log" \
-  'tick=1 gemini print delivery FAILED exit=3 stderr=PERMISSION_DENIED (403): refused once'
+  'tick=2 gemini print delivery FAILED exit=3 stderr=PERMISSION_DENIED (403): refused once'
 runs="$(grep -oE "^--conversation $conversation -p .*tick=[0-9]+ (ok|STOPPED)" "$work/agy-calls" | grep -oE 'tick=[0-9]+ (ok|STOPPED)' | tr '\n' ',')"
-if [[ "$runs" == 'tick=1 ok,tick=2 ok,tick=2 STOPPED,' ]]; then ok 'agy print: one resumed run per tick and one for the ending, no retry'
-else fail 'agy print: one resumed run per tick and one for the ending, no retry' "$runs"; fi
-expect 'agy print: the tick line is the prompt' "$work/agy-calls" '[print] tick=2 ok build-at-42'
+if [[ "$runs" == 'tick=2 ok,tick=3 ok,tick=3 STOPPED,' ]]; then ok 'agy print: no run at tick 1, then one per tick and one for the ending, no retry'
+else fail 'agy print: no run at tick 1, then one per tick and one for the ending, no retry' "$runs"; fi
+expect 'agy print: tick 1 still reaches the log' "$work/print.log" '[print] tick=1 ok build-at-42'
+expect 'agy print: the tick line is the prompt' "$work/agy-calls" '[print] tick=3 ok build-at-42'
 if [[ -s "$work/shell.txt" ]]; then fail 'agy print: nothing is typed into the pane without agy' "$(cat "$work/shell.txt")"
 else ok 'agy print: nothing is typed into the pane without agy'; fi
 
@@ -105,11 +108,13 @@ expect 'gemini pane: the conversation owns the heartbeat' "$work/cli-pane.log" "
 expect 'gemini pane: the tick is typed into the Gemini CLI pane and submitted' "$work/cli-pane.txt" '[cli-pane] tick=1 ok cli-tick'
 
 # ---- Gemini CLI print mode: not in a pane ----
-gemini print "$work/cli-print.out" --interval 1s --label cli-print --log "$work/cli-print.log" --max-ticks 1 -- echo cli-print-tick
+gemini print "$work/cli-print.out" --interval 1s --label cli-print --log "$work/cli-print.log" --max-ticks 2 -- echo cli-print-tick
 expect 'gemini print: arming names the print route' "$work/cli-print.out" '(print route)'
 expect 'gemini print: the tick resumes the conversation in print mode with --skip-trust' "$work/gemini-calls" \
   "-r $cli_conversation --skip-trust -p "
-expect 'gemini print: the tick line is the prompt' "$work/gemini-calls" '[cli-print] tick=1 ok cli-print-tick'
+expect 'gemini print: the tick line is the prompt' "$work/gemini-calls" '[cli-print] tick=2 ok cli-print-tick'
+if grep -q 'tick=1 ' "$work/gemini-calls"; then fail 'gemini print: no run at tick 1, while the arming run still answers' "$(cat "$work/gemini-calls")"
+else ok 'gemini print: no run at tick 1, while the arming run still answers'; fi
 
 ((failures == 0)) || { printf 'heartbeat gemini: %d FAILED\n' "$failures"; exit 1; }
 printf 'heartbeat gemini: ALL PASS\n'
