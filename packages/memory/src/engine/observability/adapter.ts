@@ -176,7 +176,7 @@ export class PluginObservability {
 			payload: {
 				kind,
 				component: {
-					"claude-code": "mem-claude", codex: "mem-codex", cursor: "mem-cursor",
+					"claude-code": "mem-claude", codex: "mem-codex", cursor: "mem-cursor", gemini: "mem-gemini",
 					openclaw: "mem-claw", hermes: "mem-hermes",
 				}[this.agentId],
 				context: kind.split(":", 1)[0] ?? kind,
