@@ -736,7 +736,7 @@ export class MemoryStore {
 		throw new StorageError("MemoryStore implementation modules were not loaded");
 	}
 
-	bulkStore(entries: Array<StoreInput | null | undefined>): Promise<MemoryEntry[]> {
+	bulkStore(entries: Array<StoreInput | null | undefined>, _afterInsert?: (rows: StoreResult[]) => void): Promise<StoreResult[]> {
 		void entries;
 		throw new StorageError("MemoryStore implementation modules were not loaded");
 	}
@@ -1151,7 +1151,7 @@ export interface MemoryStoreInternals {
 	undo(input: Omit<CorrectMemoryInput, "content" | "temporalMetadata">): Promise<CorrectMemoryResult>;
 	correct(input: CorrectMemoryInput): Promise<CorrectMemoryResult>;
 	storeQuarantinedCandidate(entry: QuarantinedStoreInput): Promise<StoreResult>;
-	bulkStore(entries: Array<StoreInput | null | undefined>): Promise<MemoryEntry[]>;
+	bulkStore(entries: Array<StoreInput | null | undefined>, afterInsert?: (rows: StoreResult[]) => void): Promise<StoreResult[]>;
 	supersede(args: {
 		create: StoreInput;
 		closes: SupersedeClose[];

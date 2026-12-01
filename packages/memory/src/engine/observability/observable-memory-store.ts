@@ -159,7 +159,7 @@ export class ObservableMemoryStore extends MemoryStore {
 		}
 	}
 
-	override async bulkStore(entries: Array<StoreInput | null | undefined>): Promise<StoreResult[]> {
+	override async bulkStore(entries: Array<StoreInput | null | undefined>, afterInsert?: (rows: StoreResult[]) => void): Promise<StoreResult[]> {
 		try {
 			const requested = entries.filter((entry): entry is StoreInput => entry != null);
 			const results = await runWithMemoryAudit({
@@ -167,7 +167,7 @@ export class ObservableMemoryStore extends MemoryStore {
 				event: "memory_injected",
 				operation: "bulkStore",
 				startedDetails: { count: requested.length },
-				run: async () => (await super.bulkStore(entries)) as StoreResult[],
+				run: async () => super.bulkStore(entries, afterInsert),
 				completedDetails: (stored) => {
 					const createdCount = stored.filter(
 						(entry) => entry.storeWriteOutcome === "created",

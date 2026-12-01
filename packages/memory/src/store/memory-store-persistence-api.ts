@@ -511,6 +511,7 @@ Object.assign(MemoryStore.prototype, {
 	async bulkStore(
 		this: MemoryStoreInternals,
 		entries: Array<StoreInput | null | undefined>,
+		afterInsert?: (rows: StoreResult[]) => void,
 	): Promise<StoreResult[]> {
 		const countRecordTokens = await recordTokenCounter(this.embedder);
 		// Runtime guard: callers (ambient-learning pipeline, future insight-distill
@@ -718,6 +719,7 @@ Object.assign(MemoryStore.prototype, {
 					results.push(newEntry);
 					inBatchByHash.set(snap.dedupKey, newEntry);
 				}
+				afterInsert?.(results);
 			}).immediate();
 			return results;
 		});
