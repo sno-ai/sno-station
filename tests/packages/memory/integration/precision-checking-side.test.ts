@@ -139,6 +139,8 @@ function answer(prompt: string, callId?: string): unknown {
 		const data = payload(prompt) as { operation: string; rows: Array<{ id: string }> };
 		return data.operation === "admission deletion" ? { rows: data.rows.map(row => ({ id: row.id, confirmed: true })) } : { confirmed: true };
 	}
+	// A split request (E24 after a confirmed replacement) replaces the whole older row in this file's cases.
+	if (prompt.startsWith("The newer statement replaces at least part of the older memory.")) return { replaced: (payload(prompt) as { older: { text: string } }).older.text, kept: "" };
 	if (callId === "E24" || prompt.startsWith("Write one shorter sentence")) return { text: merged };
 	if (callId === "E19") return { rows: (payload(prompt) as Array<{ id: string }>).map(row => ({ id: row.id, label: "core" })) };
 	if (callId === "E20") return { ids: (payload(prompt) as Array<{ id: string }>).map(row => row.id) };
