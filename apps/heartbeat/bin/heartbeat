@@ -1103,7 +1103,9 @@ say() {
   line="$(printf '%s [%s] tick=%d %s' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$label" "$tick" "$1")"
   printf '%s\n' "$line" >>"$log_path" 2>/dev/null || printf 'heartbeat: %s\n' "$line" >&2
   [[ -z $cursor_route || $1 == started\ * ]] || cursor_deliver "$line"
-  [[ -z $gemini_route || $1 == started\ * ]] || gemini_deliver "$line"
+  # Tick 1 fires at arm time, while the arming run is still writing its reply: a print run that
+  # resumed the conversation then would interrupt it. That tick reaches the log only.
+  [[ -z $gemini_route || $1 == started\ * || ( $gemini_route == print && tick -eq 1 ) ]] || gemini_deliver "$line"
 }
 
 # EVERY ENDING SAYS WHICH ENDING IT WAS, and says it on stdout. The log line alone is not
