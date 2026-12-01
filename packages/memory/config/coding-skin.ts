@@ -1,5 +1,5 @@
 import { mkdir, rename, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 export { loadedFilesAtStart } from "./loaded-files";
 
 export { observeAgentEvent, readAgentView, compactAgentView, statusLines, markAgentResultSeen, agentProcessIdentity,
@@ -97,15 +97,11 @@ export function codingSkinHookCommand(snoPath: string, subcommand: string, harne
 	return `${shellQuote(snoPath)} memory hook ${subcommand} --harness ${harness}`;
 }
 
-/** True for a hook command of that shape, whatever the path to `sno` is. */
+/** True for a hook command of that shape, whatever program runs it, as `sno doctor` counts it: a hook left by a renamed sno is replaced, not kept beside the new one. */
 export function isCodingSkinHookCommand(command: string, subcommand: string, harness: CodingSkinHarness): boolean {
 	const suffix = ` memory hook ${subcommand} --harness ${harness}`;
 	const trimmed = command.trim();
-	if (!trimmed.endsWith(suffix)) return false;
-	const encoded = trimmed.slice(0, -suffix.length);
-	const program = encoded.startsWith("'") && encoded.endsWith("'")
-		? encoded.slice(1, -1).replaceAll("'\\''", "'") : encoded;
-	return basename(snoProgramPath(program)) === "sno";
+	return trimmed.endsWith(suffix) && trimmed.length > suffix.length;
 }
 
 export { formatPrecisionDoctor } from "./precision-doctor";
