@@ -92,3 +92,29 @@ pass 'whoami resolves a tmux seat when only TMUX_PANE is set'
     [[ "$address" == "$RECEIVER" ]] || fail "a Codex window outside the app-server resolved to $address"
 )
 pass 'whoami identifies a Codex conversation by its thread and ignores the app-server window variables'
+
+# A Codex hook gives whoami one second. Each ps call lists every process, about a tenth of a second on
+# a machine running a thousand, so whoami must read the process table once, however deep it runs.
+(
+    mkdir "$WORK/fake-codex-2" "$WORK/counted-ps"
+    printf '#!/bin/bash\nshift\n"$@"\n' >"$WORK/fake-codex-2/codex"
+    real_ps="$(command -v ps)"
+    printf '#!/bin/bash\nprintf "%%s\\n" "$*" >>"%s"\nexec "%s" "$@"\n' "$WORK/ps-calls" "$real_ps" >"$WORK/counted-ps/ps"
+    chmod +x "$WORK/fake-codex-2/codex" "$WORK/counted-ps/ps"
+    thread_seat="deep.thread@$HOST"
+    initialize "$thread_seat" Deep
+    handle="codex:01a20b46-1111-7152-8829-fdd5e6c914c6:L2hvbWUvYWdlbnQvLmNvZGV4"
+    jq -n --arg address "$thread_seat" --arg host "$HOST" --argjson pid "$$" --arg at "$(date -u '+%FT%TZ')" \
+      --arg handle "$handle" '
+      {address:$address, channel:"terminal", handle:$handle, identity:{kind:"terminal",value:$handle},
+       by:{pid:$pid,host:$host}, claimed_at:$at, refreshed_at:$at}
+    ' >"$STATE/$thread_seat/reachable.json"
+    address="$(env -u SNO_REACH_ADDR -u ORCA_TAB_ID -u TMUX -u TMUX_PANE HOME="$TEST_HOME" SNO_REACH_ROOT="$STATE" \
+      PATH="$WORK/counted-ps:$PATH" CODEX_THREAD_ID=01a20b46-1111-7152-8829-fdd5e6c914c6 \
+      "$WORK/fake-codex-2/codex" app-server bash -c 'bash -c "bash -c \"\$0 whoami; exit \\\$?\" \"\$0\"; exit \$?" "$0"; exit $?' "$REACH")" ||
+      fail 'whoami found no seat for a joined Codex thread several processes below the app-server'
+    [[ "$address" == "$thread_seat" ]] || fail "a deep Codex thread resolved to $address instead of its own seat"
+    calls="$(wc -l <"$WORK/ps-calls")"
+    ((calls <= 2)) || fail "whoami ran ps $calls times; each call lists every process: $(tr '\n' ';' <"$WORK/ps-calls")"
+)
+pass 'whoami reads the process table once, however many processes lie between it and the agent'

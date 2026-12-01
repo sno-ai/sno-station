@@ -1228,6 +1228,7 @@ run_register() {
     require_safe_caller_dir "$root" "$CALLER" >/dev/null
     # Spawn names the new agent; otherwise the nearest agent decides, because CLAUDECODE and
     # CURSOR_AGENT are inherited by every agent a conversation starts.
+    read_processes
     nearest="$(nearest_agent)"
     if [[ -n "${SNO_REACH_HARNESS:-}" ]]; then
         harness="$SNO_REACH_HARNESS"
