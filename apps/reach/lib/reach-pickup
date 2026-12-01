@@ -46,6 +46,10 @@ exec {cards_fd}< <(find "$root/$address/new" "$root/$address/cur" -maxdepth 1 -t
 scan_pid=$!
 offered=no failed=0
 while IFS= read -r -d '' card <&"$cards_fd"; do
+    # A card flagged trashed or replied never needs handling. Each reach-main start costs about 30 ms,
+    # so a seat with a hundred handled cards would otherwise spend the whole deadline on them.
+    name="${card##*/}"
+    [[ "$name" == *:2,* && "${name##*:2,}" == *[TR]* ]] && continue
     rc=0
     detail="$("$lib/reach-main" __needs-handling --as "$address" "$card" 2>&1)" || rc=$?
     if ((rc > 1)); then log "$card" "check handling failed ($rc): $detail"; failed=74; fi
