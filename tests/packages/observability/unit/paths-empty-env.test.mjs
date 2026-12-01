@@ -15,17 +15,18 @@ test("an empty profile override keeps memory, agents and a new test identity in 
 			["claude", "apps/mem-claude/src/paths.ts"],
 			["codex", "apps/mem-codex/src/paths.ts"],
 			["cursor", "apps/mem-cursor/src/paths.ts"],
+			["gemini", "apps/mem-gemini/src/paths.ts"],
 		].map(([key, file]) => [key, new URL(`../../../../${file}`, import.meta.url).href]));
 		const script = `
 import { resolve } from "node:path";
 import assert from "node:assert/strict";
 const paths = ${JSON.stringify(modules)};
 const memory = await import(paths.memory);
-const agents = await Promise.all([paths.claude, paths.codex, paths.cursor].map(p => import(p)));
+const agents = await Promise.all([paths.claude, paths.codex, paths.cursor, paths.gemini].map(p => import(p)));
 const observe = await import(paths.observe);
 const { bootstrapIdentity } = await import(paths.identity);
 const roots = [memory.getStateDir(), ...agents.map(m => m.profileRoot()), resolve(observe.getSnoProfileDir())];
-assert.deepEqual(roots, Array(5).fill(process.cwd()));
+assert.deepEqual(roots, Array(6).fill(process.cwd()));
 console.log(JSON.stringify({ identity: bootstrapIdentity() }));`;
 		const loader = new URL("../../../../node_modules/tsx/dist/loader.mjs", import.meta.url).href;
 		const result = spawnSync(process.execPath, ["--import", loader, "--input-type=module", "-e", script], {
