@@ -16,7 +16,7 @@ read_processes() {
     done < <(ps -A -o pid= -o ppid= -o comm= 2>/dev/null)
 }
 
-# Prints claude-code, codex, cursor, hermes or openclaw for the nearest agent, or nothing.
+# Prints claude-code, codex, cursor, gemini, hermes or openclaw for the nearest agent, or nothing.
 nearest_agent() {
     local pid=$$
     read_processes
@@ -30,9 +30,22 @@ nearest_agent() {
             cursor-agent) printf 'cursor\n'; return ;;
             hermes) printf 'hermes\n'; return ;;
             openclaw) printf 'openclaw\n'; return ;;
+            agy) printf 'gemini\n'; return ;;
+        esac
+        case "${PROCESS_NAME[$pid]-}" in
+            gemini | node | MainThread) ! gemini_cli_process "$pid" || { printf 'gemini\n'; return; } ;;
         esac
         pid="${PROCESS_PARENT[$pid]-}"
     done
+}
+
+# True when the process is the Gemini CLI. It runs as node and is named MainThread, so only its
+# command line shows it.
+gemini_cli_process() {
+    case " $(ps -o args= -p "$1" 2>/dev/null)" in
+        */bin/gemini\ * | */bin/gemini | *@google/gemini-cli*) return 0 ;;
+    esac
+    return 1
 }
 
 # True when the nearest agent is a Claude Code background session.

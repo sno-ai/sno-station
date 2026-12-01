@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# sno reach gemini-hook prompt — the Reach reminder inside a Gemini conversation, run as an
+# Antigravity CLI PreInvocation hook or a Gemini CLI BeforeAgent hook.
+#
+# Reads the hook input JSON on stdin and prints one answer on stdout: `{}` when the conversation
+# is not a seat or has nothing to be reminded of, else the reminder for the seat named by
+# SNO_REACH_ADDR in the form of the runtime that sent the input (agy's carries conversationId).
+# It always exits 0, so a Reach failure never blocks the conversation; every failure is logged to
+# stderr and reach.log.
+set -Eeuo pipefail
+
+release="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+root="${SNO_REACH_ROOT:-$HOME/.local/state/sno-reach}"
+event="${1-}"
+
+answer='{}'
+log() {
+    printf 'reach gemini-hook %s: %s\n' "$event" "$1" >&2
+    { printf 'reach gemini-hook %s: %s\n' "$event" "$1" >>"$root/reach.log"; } 2>/dev/null || true
+}
+trap 'log "failed at line $LINENO (exit $?); answering {}"; answer="{}"' ERR
+trap 'printf "%s\n" "$answer"; exit 0' EXIT
+
+input="$(cat)"
+[[ "$event" == prompt ]] || { log "unknown event '$event'; expected prompt"; exit 0; }
+address="${SNO_REACH_ADDR:-}"
+[[ -n "$address" && -d "$root/$address" ]] || exit 0
+conversation="$(jq -r '.conversationId // empty' <<<"$input")"
+# agy calls the hook before every model call of a turn; only the first of a user message reminds.
+[[ -z "$conversation" || "$(jq -r '.invocationNum // 0' <<<"$input")" == 0 ]] || exit 0
+if ! reminder="$("$release/lib/reach-main" remind --as "$address")"; then
+    log "remind for $address failed; no reminder this prompt"
+    exit 0
+fi
+[[ -n "$reminder" ]] || exit 0
+if [[ -z "$conversation" ]]; then
+    answer="$(jq -nc --arg text "$reminder" '{hookSpecificOutput: {hookEventName: "BeforeAgent", additionalContext: $text}}')"
+    exit 0
+fi
+# An agy injection stays in the conversation's history, so the same reminder is injected once.
+last="$root/$address/gemini-reminder.json"
+if jq -e --arg id "$conversation" --arg text "$reminder" '.conversation_id == $id and .text == $text' "$last" >/dev/null 2>&1; then
+    exit 0
+fi
+temporary="$(mktemp "$root/$address/.gemini-reminder.XXXXXX")"
+jq -n --arg id "$conversation" --arg text "$reminder" '{conversation_id: $id, text: $text}' >"$temporary"
+mv -- "$temporary" "$last"
+answer="$(jq -nc --arg text "$reminder" '{injectSteps: [{systemMessage: {systemMessage: $text}}]}')"

@@ -14,6 +14,7 @@ release="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && p
 # A Cursor stop hook waits up to an hour for a card, past the 290 s deadline below; Cursor's own
 # hook timeout bounds it instead.
 [[ "${1-}" != cursor-hook ]] || exec "$release/lib/reach-cursor-hook" "${@:2}"
+[[ "${1-}" != gemini-hook ]] || exec "$release/lib/reach-gemini-hook" "${@:2}"
 # An interactive terminal lives until its command exits, rather than one mail operation.
 [[ "${1-}" != terminal ]] || exec python3 "$release/lib/reach-terminal" run "${@:2}"
 case "${1-}" in

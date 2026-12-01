@@ -35,6 +35,13 @@ def request(path: str, text: str | None = None) -> None:
             raise OSError(result.get("error", "terminal relay refused input"))
 
 
+def gemini_cli(pid: int) -> bool:
+    """The Gemini CLI runs as node named MainThread; only its command line shows it."""
+    args = " " + subprocess.run(["ps", "-p", str(pid), "-o", "args="],
+                                capture_output=True, text=True, timeout=3).stdout.strip() + " "
+    return "/bin/gemini " in args or "@google/gemini-cli" in args
+
+
 def discover() -> None:
     path = os.environ.get("SNO_REACH_TERMINAL_SOCKET")
     if path:
@@ -49,7 +56,7 @@ def discover() -> None:
                                 capture_output=True, text=True, check=True, timeout=3)
         parent, terminal, command = result.stdout.split(maxsplit=2)
         name = os.path.basename(command.strip())
-        if name in ("claude", "cursor-agent", "agent", "hermes", "openclaw"):
+        if name in ("claude", "cursor-agent", "agent", "hermes", "openclaw", "agy") or gemini_cli(pid):
             # A nested agent can inherit Codex's environment without being that session.
             thread = None
         if thread and name in ("codex", "codex-code-mode-host"):

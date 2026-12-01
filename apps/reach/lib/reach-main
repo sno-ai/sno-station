@@ -1172,6 +1172,7 @@ observe_message() {
     local -a fields=()
     [[ ! -v CLAUDECODE ]] || from=claude-code
     [[ ! -v CURSOR_AGENT ]] || from=cursor
+    [[ ! -v ANTIGRAVITY_AGENT && ! -v GEMINI_CLI ]] || from=gemini
     if ! from="$(observe_harness "$root" "$caller" "$from")" ||
        ! to="$(observe_harness "$root" "$callee" unknown)"; then
         { printf 'reach.message %s: cannot read harness; event not recorded\n' "$kind" >>"$root/reach.log"; } 2>/dev/null || true
@@ -1213,6 +1214,7 @@ run_register() {
     local root channel='' handle='' pane session server identity kind harness=codex recorded nearest
     [[ ! -v CLAUDECODE ]] || harness=claude-code
     [[ ! -v CURSOR_AGENT ]] || harness=cursor
+    [[ ! -v ANTIGRAVITY_AGENT && ! -v GEMINI_CLI ]] || harness=gemini
     CALLER=''
     while (($#)); do
         case "$1" in
@@ -1288,6 +1290,7 @@ run_unregister() {
     require_safe_caller_dir "$root" "$CALLER" >/dev/null
     [[ ! -v CLAUDECODE ]] || harness=claude-code
     [[ ! -v CURSOR_AGENT ]] || harness=cursor
+    [[ ! -v ANTIGRAVITY_AGENT && ! -v GEMINI_CLI ]] || harness=gemini
     harness="$(observe_harness "$root" "$CALLER" "$harness")" || true
     "$REACHABILITY" unregister --root "$root" --as "$CALLER"
     observe_append "$root" reach.register "--agent=$harness" "--harness=$harness" --action=unregister
@@ -4362,6 +4365,7 @@ run_spawn() {
     if [[ "$window" == no && -n "$adapter" ]]; then
         require_tools acpx timeout flock
     elif [[ "$kind" == cursor ]]; then require_tools tmux cursor-agent
+    elif [[ "$kind" == gemini ]]; then require_tools tmux "$(command -v agy >/dev/null && printf agy || printf gemini)"
     else require_tools tmux "$kind"; fi
     started="$EPOCHREALTIME"
     "$REPO_ROOT/lib/reach-spawn" "$kind" "$CALLER" "$cwd" "$window" "$adapter" "$model" "$provider" || rc=$?
