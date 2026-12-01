@@ -171,3 +171,18 @@ has "$WORK/out" "Card: $(message_path "$drafter" "$typed")"
 [[ "$(jq -rs --arg id "<$typed>" '[.[] | select(.msg_id == $id) | .kind] | join(",")' "$STATE/$drafter/tries.jsonl")" == skip,pickup ]] ||
   fail "a busy wake was counted as a try: $(cat "$STATE/$drafter/tries.jsonl")"
 pass 'a card whose wake was refused as busy is offered at the next turn end'
+
+# A seat keeps every card it has handled, and pickup has under three seconds: handled cards must not
+# use that time, or a busy seat's turn ends with nothing offered.
+fresh="fresh-$$@$HOST"
+SNO_REACH_RATE_LIMIT_MAX=40 card "$fresh" "$SENDER" "$drafter" decision pickup >"$WORK/card"
+SNO_REACH_RATE_LIMIT_MAX=40 invoke send --as "$SENDER" --no-ring <"$WORK/card"; expect_rc 0
+fresh_path="$(message_path "$drafter" "$fresh")"
+for ((i = 0; i < 300; i++)); do
+  flags=ST; ((i % 2)) && flags=RS
+  cp -- "$fresh_path" "$STATE/$drafter/cur/handled-$i.${fresh_path##*/}:2,$flags"
+done
+invoke pickup; expect_rc 0
+has "$WORK/out" "Card: $fresh_path"
+if grep -Fq "handled-" "$WORK/out"; then fail 'pickup offered a card flagged trashed or replied'; fi
+pass 'pickup offers new work in time when the seat holds hundreds of handled cards'
