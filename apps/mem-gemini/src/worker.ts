@@ -115,7 +115,7 @@ export function geminiChildResult(status: number | null, stdout: string, stderr:
  * Gemini CLI's login files, copied into the child's own home (`.env` holds GEMINI_API_KEY for an API-key login);
  * settings are copied without hooks, so no user hook fires.
  */
-const GEMINI_LOGIN_FILES = ["gemini-credentials.json", "google_accounts.json", "installation_id", ".env"];
+const GEMINI_LOGIN_FILES = ["gemini-credentials.json", "oauth_creds.json", "google_accounts.json", "installation_id", ".env"];
 
 async function geminiChildHome(root: string): Promise<string> {
 	const home = join(root, "home");
