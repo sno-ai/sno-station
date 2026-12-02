@@ -41,7 +41,7 @@ deps:
 		ln -sfn "../mblaze/$$tool" "vendor/bin/$$tool"
 	done
 
-test: deps
+test: deps net
 	bash "$(REPO_ROOT)/tests/apps/reach/run.sh"
 
 package: deps net
