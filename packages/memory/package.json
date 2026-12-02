@@ -105,7 +105,7 @@
     "lru-cache": "^11.3.5",
     "semver": "^7.6.3",
     "sqlite-vec": "^0.1.6",
-    "tar": "^7.4.3",
+    "tar": "^8.0.2",
     "uuid": "^14.0.0",
     "zod": "^4.5.4",
     "fs-native-extensions": "^1.5.1"
