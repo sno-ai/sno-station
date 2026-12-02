@@ -25,8 +25,10 @@ jobs:
        startsWith(github.event.comment.body, '/pr-review') &&
        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
     runs-on: [self-hosted, ci-vm]
+    # Only pushes share a PR's group. A comment or a review fires this workflow too and is skipped, yet in the
+    # PR's group it cancelled the review in progress (the "@codex review" comment posted right after each push).
     concurrency:
-      group: pr-review-${{ github.event.pull_request.number || github.event.issue.number || github.run_id }}
+      group: pr-review-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
       cancel-in-progress: true
     permissions:
       contents: read
