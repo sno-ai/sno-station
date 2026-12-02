@@ -609,6 +609,10 @@ Une fonction est indiquée comme « vérifiée » seulement après avoir tourné
 
 Pas encore : la reprise des tâches et les leçons dès la réponse suivante ne fonctionnent que dans Claude Code et Codex. La ligne d'état est réservée à Claude Code, Cursor et Gemini (Antigravity CLI). Hermes Agent et OpenClaw ne sont pas encore passés par ces parcours sur de vraies installations, et OpenClaw apparaît dans `sno squad` avec un état inconnu.
 
+## Ce que d'autres en ont écrit
+
+- andrew.ooo, [*Sno Station Review: Claude Code and Codex as One Squad*](https://andrew.ooo/posts/sno-station-review-multi-agent-coding-squad/) (2026-11-18).
+
 ## Deux agents côte à côte ? Parlons-en
 
 Nous travaillons avec une poignée de personnes qui font déjà tourner deux agents ou plus côte à

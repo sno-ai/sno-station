@@ -608,6 +608,10 @@ sno account claim
 
 Пока нет: перенос задач и уроки со следующего ответа работают только в Claude Code и Codex. Строка состояния работает только в Claude Code, Cursor и Gemini в Antigravity CLI. Для Hermes Agent и OpenClaw эти сценарии ещё не проверяли на реальных установках. OpenClaw отображается в `sno squad` с неизвестным состоянием.
 
+## Что написали другие
+
+- andrew.ooo, [*Sno Station Review: Claude Code and Codex as One Squad*](https://andrew.ooo/posts/sno-station-review-multi-agent-coding-squad/) (2026-11-18).
+
 ## У вас два агента работают бок о бок? Напишите нам
 
 Мы работаем с небольшой группой людей, которые уже запускают двух или более агентов рядом и переносят результаты между ними вручную. Если это про вас, откройте [обсуждение для тех, кто хочет помочь с разработкой](https://github.com/sno-ai/sno-station/issues/new?template=design-partner.yml) и расскажите, что вы используете.

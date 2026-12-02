@@ -608,6 +608,10 @@ Solo decimos «probado» en una fila cuando se ha ejecutado la función en una m
 
 Aún no: la continuación de tareas y las lecciones desde la próxima respuesta solo funcionan en Claude Code y Codex. La línea de estado solo funciona en Claude Code, Cursor y Gemini en la Antigravity CLI. Hermes Agent y OpenClaw aún no se han probado en estos escenarios con instalaciones reales, y OpenClaw aparece en `sno squad` con estado desconocido.
 
+## Lo que otros escribieron
+
+- andrew.ooo, [*Sno Station Review: Claude Code and Codex as One Squad*](https://andrew.ooo/posts/sno-station-review-multi-agent-coding-squad/) (2026-11-18).
+
 ## ¿Usas dos agentes a la vez? Escríbenos
 
 Estamos trabajando con un puñado de personas que ya usan dos o más agentes en paralelo y pasan los resultados de uno a otro a mano.

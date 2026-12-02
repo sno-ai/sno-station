@@ -604,6 +604,10 @@ sno account claim
 
 아직 안 되는 것: 작업 이어받기와 교훈을 다음 답변부터 적용하는 기능은 Claude Code와 Codex에서만 됩니다. 상태 표시줄은 Claude Code, Cursor, 그리고 Antigravity CLI의 Gemini에서만 됩니다. Hermes Agent와 OpenClaw는 실제 설치 환경에서 아직 이 과정을 거치지 않았고, `sno squad`에서 OpenClaw의 상태는 알 수 없음으로 표시됩니다.
 
+## 다른 사람들이 쓴 리뷰
+
+- andrew.ooo, [*Sno Station Review: Claude Code and Codex as One Squad*](https://andrew.ooo/posts/sno-station-review-multi-agent-coding-squad/) (2026-11-18).
+
 ## 에이전트 둘을 나란히 돌리고 있나요? 이야기 나눠요
 
 우리는 이미 두 개 이상의 에이전트를 나란히 돌리면서 그 사이에서 결과를 손으로 옮기고 있는 몇몇 분들과 함께 작업하고 있습니다.
