@@ -1,0 +1,10 @@
+# Security updates stay on. They no longer rebase every time main moves: each rebase ran the full CI on
+# ci-vm and held the runners a release was waiting for. The security rollup takes them in as one PR.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    rebase-strategy: disabled
