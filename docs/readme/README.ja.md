@@ -13,6 +13,17 @@
 [![ライセンス Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-97ca00.svg?labelColor=3b3b3b)](../../LICENSE)
 [![Awesome AI Agents に掲載](https://img.shields.io/badge/Featured_in-Awesome_AI_Agents-2ea44f)](https://github.com/NipunaRanasinghe/awesome-ai-agents)
 
+<p>
+  <img src="../images/agents/claude-code.png" alt="Claude Code" title="Claude Code" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/codex.png" alt="Codex" title="Codex" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/cursor.png" alt="Cursor" title="Cursor" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/gemini.png" alt="Gemini CLI" title="Gemini CLI" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/antigravity.png" alt="Antigravity CLI" title="Antigravity CLI" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/hermes.png" alt="Hermes Agent" title="Hermes Agent" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/openclaw.png" alt="OpenClaw" title="OpenClaw" width="40" height="40">
+  <br><sub>Claude Code · Codex · Cursor · Gemini（Gemini CLI と Antigravity CLI で）· Hermes Agent · OpenClaw に対応</sub>
+</p>
+
 **Read in other languages:** [English](../../README.md) · [中文](README.zh-CN.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Русский](README.ru.md) · [한국어](README.ko.md) · **日本語** · [繁體中文](README.zh-TW.md)
 
 > [!TIP]
@@ -375,7 +386,7 @@ sno rem-reflect accept <id>
 > **公開しています。** このリポジトリは 2026-09-18 から公開されています。ここにあるものはすべて動きます。
 > 以下の各ブロックには、最終更新日を記しています。
 
-[私たちが学んだこと](#what-we-learned) · [インストール](#install) · [エディター](#editors) · [アカウント](#account) · [いま動くもの](#what-runs-today)
+[私たちが学んだこと](#what-we-learned) · [インストール](#install) · [エディター](#editors) · [Gemini](#gemini) · [アカウント](#account) · [いま動くもの](#what-runs-today)
 
 <a id="what-we-learned"></a>
 
@@ -490,6 +501,44 @@ cursor-agent login
 
 詳しくは [Cursor ガイド](../../apps/mem-cursor/README.md) にあります。
 
+<a id="gemini"></a>
+
+## Gemini も加わります。Google のどちらのコマンドラインでも
+
+<p>
+  <img src="../images/agents/gemini.png" alt="Gemini CLI" title="Gemini CLI" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/antigravity.png" alt="Antigravity CLI" title="Antigravity CLI" width="40" height="40">
+</p>
+
+Gemini は Antigravity CLI（`agy`）と Gemini CLI（`gemini`）でチームに加わります。どちらか一方でも、両方でも使えます。
+
+### できること
+
+| | |
+|---|---|
+| **同じメモリ** | ほかのエージェントと同じメモリを使います。Gemini のチャットで決まったことを、次から Claude Code、Codex、Cursor も知っています。その逆も同じです。 |
+| **最初に短い要約** | チャットの開始時にはリポジトリの短い要約が届きます。プロンプトごとに、そのプロンプトに合う記憶が添えられます。 |
+| **同じチーム** | 同じスキルを読み、レビューし、レビューされ、Reach のメッセージに返事をします。続けるのに必要なものをすべて添えて、タスクを別のエージェントに引き継ぎます。 |
+| **Gemini も学ぶ** | ほかのエージェントと同じように、Gemini のチャットも Self Learning に使われます。 |
+
+### 使い方
+
+使うほうで一度だけサインインします。`agy` か `gemini` を起動し、その案内に従ってサインインしてください。続けて次を実行します。
+
+```bash
+sno setup --harness gemini
+```
+
+`sno setup` は `agy` と `gemini` を自動で見つけ、見つかったものをそれぞれつなぎます。ほかのツールがそこに入れたフックはそのまま残ります。
+
+**まだできないこと：**
+
+- ターン終了時にメールを受け取りません。Gemini があなたの承認を待っていても通知は届きません。
+- ステータスラインは Antigravity CLI でだけ表示されます。
+- Antigravity のデスクトップアプリとエディタープラグインには対応していません。
+
+詳しくは [Gemini ガイド](../../apps/mem-gemini/README.md) にあります。
+
 <a id="account"></a>
 
 ## 目を離していた間に、エージェントが何をしたかを見る
@@ -539,7 +588,7 @@ sno account claim
 |---|---|---|
 | **Mem** | Codex、Claude Code、Hermes Agent、Cursor、OpenClaw をまたぐひとつのメモリ | リリース済み。クリーンなマシンでレジストリからインストールし、エンドツーエンドで実証済み |
 | **Mem** | Cursor：同じメモリ、スキル、レビュー、引き継ぎ、Self Learning | 1.3 でリリース。`cursor-agent` コマンドラインはクリーンな Linux マシンでエンドツーエンドに実証済み。macOS の Cursor アプリは検証中 |
-| **Mem** | Gemini：同じメモリ、スキル、レビュー、引き継ぎ、Self Learning。Antigravity CLI（`agy`）と Gemini CLI（`gemini`）で使えます | 新機能。クリーンなマシンでのエンドツーエンドの実証はまだ |
+| **Mem** | Gemini：同じメモリ、スキル、レビュー、引き継ぎ、Self Learning。Antigravity CLI（`agy`）と Gemini CLI（`gemini`）で使えます | 2.4 の新機能。クリーンなマシンでのエンドツーエンドの実証はまだ |
 | **Reach** | Sno Reach：Instant Messenger と Agent Email | エージェント同士が会話やコンピューターをまたいで質問し、作業をやりとりできます。例、設定方法、対応状況は [Reach でできること](../../apps/reach/README.md) を参照してください。 |
 | **Reach** | コマンド 1 つで 2 つのエージェントを起動 | 2.0 の新機能。実際の Claude Code と Codex のエージェントで動作済み。それぞれ 1 つずつの場合と、同じベンダーから 2 つの場合の両方 |
 | **Reach** | 誰があなたを待っているかを見る：ステータスライン、tmux のバー、`sno squad` | 2.0 の新機能。実際の Claude Code と Codex のエージェントが許可を求める場面で動作済み。ステータスラインは実際の Claude Code と Cursor で動作済み |

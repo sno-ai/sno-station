@@ -13,6 +13,17 @@
 [![라이선스 Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-97ca00.svg?labelColor=3b3b3b)](../../LICENSE)
 [![Awesome AI Agents에 소개됨](https://img.shields.io/badge/Featured_in-Awesome_AI_Agents-2ea44f)](https://github.com/NipunaRanasinghe/awesome-ai-agents)
 
+<p>
+  <img src="../images/agents/claude-code.png" alt="Claude Code" title="Claude Code" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/codex.png" alt="Codex" title="Codex" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/cursor.png" alt="Cursor" title="Cursor" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/gemini.png" alt="Gemini CLI" title="Gemini CLI" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/antigravity.png" alt="Antigravity CLI" title="Antigravity CLI" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/hermes.png" alt="Hermes Agent" title="Hermes Agent" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/openclaw.png" alt="OpenClaw" title="OpenClaw" width="40" height="40">
+  <br><sub>Claude Code · Codex · Cursor · Gemini(Gemini CLI와 Antigravity CLI에서) · Hermes Agent · OpenClaw와 함께 작동합니다</sub>
+</p>
+
 **Read in other languages:** [English](../../README.md) · [中文](README.zh-CN.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Русский](README.ru.md) · **한국어** · [日本語](README.ja.md) · [繁體中文](README.zh-TW.md)
 
 > [!TIP]
@@ -375,7 +386,7 @@ sno rem-reflect accept <id>
 > **공개되어 있습니다.** 이 저장소는 2026-09-18부터 공개되어 있습니다. 여기 있는 것은 모두 실제로 작동합니다.
 > 아래 각 블록에는 마지막으로 업데이트한 날짜가 적혀 있습니다.
 
-[우리가 배운 것](#what-we-learned) · [설치](#install) · [에디터](#editors) · [내 계정](#account) · [오늘 작동하는 것](#what-runs-today)
+[우리가 배운 것](#what-we-learned) · [설치](#install) · [에디터](#editors) · [Gemini](#gemini) · [내 계정](#account) · [오늘 작동하는 것](#what-runs-today)
 
 <a id="what-we-learned"></a>
 
@@ -490,6 +501,44 @@ cursor-agent login
 
 자세한 내용은 [Cursor 안내](../../apps/mem-cursor/README.md)에 있습니다.
 
+<a id="gemini"></a>
+
+## Gemini도 합류합니다. Google의 명령줄 도구 어느 쪽에서든
+
+<p>
+  <img src="../images/agents/gemini.png" alt="Gemini CLI" title="Gemini CLI" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/antigravity.png" alt="Antigravity CLI" title="Antigravity CLI" width="40" height="40">
+</p>
+
+Gemini는 Antigravity CLI(`agy`)와 Gemini CLI(`gemini`)에서 팀에 합류합니다. 둘 중 하나만 써도 되고, 둘 다 써도 됩니다.
+
+### 할 수 있는 일
+
+| | |
+|---|---|
+| **같은 메모리** | 다른 에이전트와 같은 메모리를 씁니다. Gemini 채팅에서 정한 내용을 다음에는 Claude Code, Codex, Cursor도 알고, 그 반대도 마찬가지입니다. |
+| **시작할 때 받는 요약** | 채팅을 시작할 때 저장소에 대한 짧은 요약을 받습니다. 프롬프트마다 그 프롬프트에 맞는 메모리를 함께 받습니다. |
+| **같은 팀에서 작업** | 같은 스킬을 읽고, 검토하고 검토받으며, Reach 메시지에 답합니다. 이어서 작업하는 데 필요한 모든 것과 함께 작업을 다른 에이전트에게 넘깁니다. |
+| **Gemini도 학습** | Gemini의 채팅도 다른 에이전트의 채팅처럼 Self Learning에 쓰입니다. |
+
+### 사용 방법
+
+쓰는 도구에서 한 번 로그인하세요. `agy`나 `gemini`를 실행하고 로그인 안내를 따르면 됩니다. 그다음:
+
+```bash
+sno setup --harness gemini
+```
+
+`sno setup`이 `agy`와 `gemini`를 알아서 찾고, 찾은 것을 각각 연결합니다. 다른 도구가 넣어 둔 훅은 그대로 둡니다.
+
+**아직 안 되는 것:**
+
+- 차례가 끝날 때 메시지를 읽지 않고, Gemini가 승인을 기다릴 때 알림도 없습니다.
+- 상태 표시줄은 Antigravity CLI에서만 보입니다.
+- Antigravity 데스크톱 앱과 에디터 플러그인은 지원하지 않습니다.
+
+자세한 내용은 [Gemini 안내](../../apps/mem-gemini/README.md)에 있습니다.
+
 <a id="account"></a>
 
 ## 자리를 비운 사이 에이전트가 한 일을 확인하세요
@@ -539,7 +588,7 @@ sno account claim
 |---|---|---|
 | **Mem** | Codex, Claude Code, Hermes Agent, Cursor, OpenClaw가 메모리 하나를 공유 | 릴리스됐습니다. 깨끗한 컴퓨터에서 레지스트리로 설치해 처음부터 끝까지 검증했습니다. |
 | **Mem** | Cursor에서 같은 메모리, 스킬, 검토, 이어받기, Self Learning 사용 | 1.3에서 릴리스됐습니다. `cursor-agent` 명령줄은 깨끗한 Linux 컴퓨터에서 처음부터 끝까지 검증했습니다. macOS의 Cursor 앱은 아직 검증 중입니다. |
-| **Mem** | Gemini에서 같은 메모리, 스킬, 검토, 이어받기, Self Learning 사용: Antigravity CLI(`agy`)와 Gemini CLI(`gemini`) | 새로 추가됐습니다. 깨끗한 컴퓨터에서 처음부터 끝까지 검증하는 일은 아직 남아 있습니다. |
+| **Mem** | Gemini에서 같은 메모리, 스킬, 검토, 이어받기, Self Learning 사용: Antigravity CLI(`agy`)와 Gemini CLI(`gemini`) | 2.4의 새 기능입니다. 깨끗한 컴퓨터에서 처음부터 끝까지 검증하는 일은 아직 남아 있습니다. |
 | **Reach** | Sno Reach의 Instant Messenger와 Agent Email | 에이전트가 대화와 컴퓨터를 넘나들며 질문하고 작업을 주고받습니다. 예시와 설정 방법, 지원 범위는 [Reach로 할 수 있는 일](../../apps/reach/README.md)을 보세요. |
 | **Reach** | 명령 하나로 에이전트 둘 시작 | 2.0의 새 기능입니다. 실제 Claude Code와 Codex로 종류별로 하나씩 붙이는 경우와 한 벤더의 에이전트 둘을 붙이는 경우 모두 실행했습니다. |
 | **Reach** | 누가 여러분을 기다리는지 보기: 상태 표시줄, tmux 표시줄, `sno squad` | 2.0의 새 기능입니다. 실제 Claude Code와 Codex가 권한을 요청할 때 실행했고, 상태 표시줄은 실제 Claude Code와 Cursor에서 실행했습니다. |

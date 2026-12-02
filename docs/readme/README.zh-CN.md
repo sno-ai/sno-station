@@ -13,6 +13,17 @@
 [![许可证 Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-97ca00.svg?labelColor=3b3b3b)](../../LICENSE)
 [![收录于 Awesome AI Agents](https://img.shields.io/badge/Featured_in-Awesome_AI_Agents-2ea44f)](https://github.com/NipunaRanasinghe/awesome-ai-agents)
 
+<p>
+  <img src="../images/agents/claude-code.png" alt="Claude Code" title="Claude Code" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/codex.png" alt="Codex" title="Codex" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/cursor.png" alt="Cursor" title="Cursor" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/gemini.png" alt="Gemini CLI" title="Gemini CLI" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/antigravity.png" alt="Antigravity CLI" title="Antigravity CLI" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/hermes.png" alt="Hermes Agent" title="Hermes Agent" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/openclaw.png" alt="OpenClaw" title="OpenClaw" width="40" height="40">
+  <br><sub>支持 Claude Code · Codex · Cursor · Gemini（在 Gemini CLI 和 Antigravity CLI 里）· Hermes Agent · OpenClaw</sub>
+</p>
+
 **Read in other languages:** [English](../../README.md) · **中文** · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Русский](README.ru.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [繁體中文](README.zh-TW.md)
 
 > [!TIP]
@@ -374,7 +385,7 @@ sno rem-reflect accept <id>
 > **公开透明。** 本仓库自 2026-09-18 起公开。这里的一切都能运行。
 > 下面每个板块都写着最后更新时间。
 
-[我们学到的](#what-we-learned) · [安装](#install) · [编辑器](#editors) · [你的账号](#account) · [今天能用什么](#what-runs-today)
+[我们学到的](#what-we-learned) · [安装](#install) · [编辑器](#editors) · [Gemini](#gemini) · [你的账号](#account) · [今天能用什么](#what-runs-today)
 
 <a id="what-we-learned"></a>
 
@@ -489,6 +500,44 @@ cursor-agent login
 
 详情见 [Cursor 说明](../../apps/mem-cursor/README.md)。
 
+<a id="gemini"></a>
+
+## Gemini 也加入了，Google 的两种命令行都行
+
+<p>
+  <img src="../images/agents/gemini.png" alt="Gemini CLI" title="Gemini CLI" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/antigravity.png" alt="Antigravity CLI" title="Antigravity CLI" width="40" height="40">
+</p>
+
+Gemini 在 Antigravity CLI（`agy`）和 Gemini CLI（`gemini`）里加入小队。用其中一个，或两个都用。
+
+### 你能用什么
+
+| | |
+|---|---|
+| **同一份记忆** | 它和你的其他 agent 用同一份记忆。Gemini 对话里定下的事，Claude Code、Codex 和 Cursor 下次就知道，反过来也一样。 |
+| **开场先看项目提要** | 对话开始时会拿到一份当前仓库的简短提要。每次提问会带上和它相关的记忆。 |
+| **同一支团队** | 它读同样的技能，审查别人也被别人审查，回复 Reach 消息，还能把任务交给另一个 agent，并附上接着做所需的一切。 |
+| **它也会学习** | 它的对话和其他 agent 的一样，也会交给 Self Learning。 |
+
+### 怎么用
+
+在你用的那个里登录一次：启动 `agy` 或 `gemini`，按它的提示登录。然后：
+
+```bash
+sno setup --harness gemini
+```
+
+`sno setup` 会自己找到 `agy` 和 `gemini`，找到哪个就连上哪个。其他工具在那里装的 hook 保持原样。
+
+**目前还不行：**
+
+- 每轮结束时不收邮件，Gemini 等你审批时也没有通知。
+- 状态栏只在 Antigravity CLI 里显示。
+- 不支持 Antigravity 桌面应用和编辑器插件。
+
+详情见 [Gemini 说明](../../apps/mem-gemini/README.md)。
+
 <a id="account"></a>
 
 ## 你没盯着的时候，agent 都干了什么
@@ -537,7 +586,7 @@ sno account claim
 |---|---|---|
 | **Mem** | Codex、Claude Code、Hermes Agent、Cursor 和 OpenClaw 共用一份记忆 | 已发布，在干净的机器上从软件包仓库安装，并端到端验证 |
 | **Mem** | Cursor：同一份记忆、技能、审查、接手和 Self Learning | 1.3 中发布。`cursor-agent` 命令行已在干净的 Linux 机器上端到端验证。macOS 上的 Cursor 应用仍在验证中 |
-| **Mem** | Gemini：同一份记忆、技能、审查、接手和 Self Learning，支持 Antigravity CLI（`agy`）和 Gemini CLI（`gemini`） | 新增。还没有在干净的机器上端到端验证 |
+| **Mem** | Gemini：同一份记忆、技能、审查、接手和 Self Learning，支持 Antigravity CLI（`agy`）和 Gemini CLI（`gemini`） | 2.4 新增。还没有在干净的机器上端到端验证 |
 | **Reach** | Sno Reach：Instant Messenger 和 Agent Email | agent 可以跨会话、跨电脑提问和交接工作。用法示例、设置方法和支持范围见[用 Reach 能做什么](../../apps/reach/README.md)。 |
 | **Reach** | 一条命令启动两个 agent | 2.0 新增。已用真实的 Claude Code 和 Codex agent 运行过，既有各一个的组合，也有同一厂商两个的组合 |
 | **Reach** | 看到谁需要你：状态栏、tmux 状态栏、`sno squad` | 2.0 新增。已在真实的 Claude Code 和 Codex agent 请求权限时运行过，状态栏也在真实的 Claude Code 和 Cursor 里运行过 |
