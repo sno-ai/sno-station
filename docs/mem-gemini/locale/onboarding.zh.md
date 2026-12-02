@@ -27,7 +27,7 @@ sno setup --harness gemini
 | --- | --- |
 | `config/hooks.json`（Antigravity CLI） | 一个名为 `sno-memory` 的组，为三个事件各添加一条配置：`SessionStart`、`PreInvocation`、`Stop`。Sno Reach 会在同一文件中保留自己的组 `sno-reach`；保留即可，`doctor` 不会检查它 |
 | `antigravity-cli/settings.json`（Antigravity CLI） | 权限规则 `command(sno)` 与 `command(<path to sno>)`；如果没有别的工具设置过状态栏，还会加上 Sno 状态栏 |
-| `settings.json`（Gemini CLI） | 为四个事件各添加一条配置：`SessionStart`、`BeforeAgent`、`AfterAgent`、`SessionEnd`，并把技能目录加入 Gemini CLI 可读取的目录。Sno Reach 会在 `BeforeAgent` 上保留自己的一条配置，名为 `sno-reach`；保留即可，`doctor` 不会检查它 |
+| `settings.json`（Gemini CLI） | 为四个事件各添加一条配置：`SessionStart`、`BeforeAgent`、`AfterAgent`、`SessionEnd`，并把三个目录加入 Gemini CLI 在所有项目里都可读取的目录：技能目录、Reach 邮箱目录（`$SNO_REACH_ROOT`，未设置时为 `~/.local/state/sno-reach`，里面是这台电脑上所有 Reach 席位的消息）和 `~/.local/lib/sno-reach`。Sno Reach 会在 `BeforeAgent` 上保留自己的一条配置，名为 `sno-reach`；保留即可，`doctor` 不会检查它 |
 | `policies/sno.toml`（Gemini CLI） | 一条规则，让 Gemini CLI 执行 `sno` 以及 `sno` 的完整路径时无需反复确认 |
 | `skills/sno-mem-gemini/SKILL.md` | 向 Gemini agent 传授四条命令的技能：recall、get、remember、correct |
 

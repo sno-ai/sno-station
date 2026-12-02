@@ -34,7 +34,7 @@ In your Gemini folder (`~/.gemini`), `sno setup --harness gemini` writes these t
 | --- | --- |
 | `config/hooks.json` (Antigravity CLI) | One group named `sno-memory` with an entry for each of three events: `SessionStart`, `PreInvocation`, `Stop`. Sno Reach keeps a group of its own in the same file, `sno-reach`; leave it in place, `doctor` does not check it |
 | `antigravity-cli/settings.json` (Antigravity CLI) | The permission rules `command(sno)` and `command(<path to sno>)`, and the Sno status line when no other tool has set one |
-| `settings.json` (Gemini CLI) | One entry for each of four events: `SessionStart`, `BeforeAgent`, `AfterAgent`, `SessionEnd`, and the skills folder in the folders Gemini CLI may read. Sno Reach keeps an entry of its own on `BeforeAgent`, named `sno-reach`; leave it in place, `doctor` does not check it |
+| `settings.json` (Gemini CLI) | One entry for each of four events: `SessionStart`, `BeforeAgent`, `AfterAgent`, `SessionEnd`, and three folders added to the folders Gemini CLI may read in every project: the skills folder, the Reach mailbox folder (`$SNO_REACH_ROOT`, else `~/.local/state/sno-reach`, which holds every Reach seat's messages on this computer) and `~/.local/lib/sno-reach`. Sno Reach keeps an entry of its own on `BeforeAgent`, named `sno-reach`; leave it in place, `doctor` does not check it |
 | `policies/sno.toml` (Gemini CLI) | A rule that lets the Gemini CLI run `sno` and the path to `sno` without asking every time |
 | `skills/sno-mem-gemini/SKILL.md` | The skill that teaches the Gemini agent four commands: recall, get, remember, correct |
 
