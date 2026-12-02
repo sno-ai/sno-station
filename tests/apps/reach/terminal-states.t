@@ -23,7 +23,7 @@ for scenario in completed-after failed-after cancelled-before cancelled-after re
     cmp "$WORK/original" "$original"
     # The acceptance wakes the sender in the background; let that wake record its outcome first.
     for ((i = 0; i < 100; i++)); do
-      [[ "$(wc -l <"$STATE/reach-ring.jsonl" 2>/dev/null)" == 1 ]] && break
+      [[ "$(wc -l <"$STATE/reach-ring.jsonl" 2>/dev/null | tr -d ' ')" == 1 ]] && break
       sleep 0.1
     done
     snapshot >"$WORK/before"
