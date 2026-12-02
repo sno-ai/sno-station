@@ -17,10 +17,11 @@ on:
         required: false
         type: string
 
+# Every job runs on the ci-vm runner reserved for releases (label sno-release), so a release never queues behind other checks.
 jobs:
   prepare:
     if: inputs.operation == 'prepare'
-    runs-on: [self-hosted, ci-vm]
+    runs-on: [self-hosted, sno-release]
     permissions:
       contents: read
     steps:
@@ -64,7 +65,7 @@ jobs:
 
   publish:
     if: inputs.operation == 'publish'
-    runs-on: [self-hosted, ci-vm]
+    runs-on: [self-hosted, sno-release]
     permissions:
       actions: read
       contents: write
@@ -110,7 +111,7 @@ jobs:
 
   finalize:
     if: inputs.operation == 'finalize'
-    runs-on: [self-hosted, ci-vm]
+    runs-on: [self-hosted, sno-release]
     permissions:
       actions: read
       contents: write
