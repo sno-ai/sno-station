@@ -13,6 +13,17 @@ Empieza por el trabajo que, si no, tendrías que vigilar tú. Un agente construy
 [![Licencia Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-97ca00.svg?labelColor=3b3b3b)](../../LICENSE)
 [![Destacado en Awesome AI Agents](https://img.shields.io/badge/Featured_in-Awesome_AI_Agents-2ea44f)](https://github.com/NipunaRanasinghe/awesome-ai-agents)
 
+<p>
+  <img src="../images/agents/claude-code.png" alt="Claude Code" title="Claude Code" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/codex.png" alt="Codex" title="Codex" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/cursor.png" alt="Cursor" title="Cursor" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/gemini.png" alt="Gemini CLI" title="Gemini CLI" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/antigravity.png" alt="Antigravity CLI" title="Antigravity CLI" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/hermes.png" alt="Hermes Agent" title="Hermes Agent" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/openclaw.png" alt="OpenClaw" title="OpenClaw" width="40" height="40">
+  <br><sub>Funciona con Claude Code · Codex · Cursor · Gemini, en la Gemini CLI y la Antigravity CLI · Hermes Agent · OpenClaw</sub>
+</p>
+
 **Read in other languages:** [English](../../README.md) · [中文](README.zh-CN.md) · [Deutsch](README.de.md) · **Español** · [Français](README.fr.md) · [Русский](README.ru.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [繁體中文](README.zh-TW.md)
 
 > [!TIP]
@@ -379,7 +390,7 @@ Si no aceptas una propuesta, no se aplica.
 > **Abierto al público.** Este repositorio es público desde el 2026-09-18. Todo lo que hay aquí funciona.
 > Cada bloque a continuación indica cuándo se actualizó por última vez.
 
-[Lo que aprendimos](#what-we-learned) · [Instalación](#install) · [Editores](#editors) · [Tu cuenta](#account) · [Qué funciona hoy](#what-runs-today)
+[Lo que aprendimos](#what-we-learned) · [Instalación](#install) · [Editores](#editors) · [Gemini](#gemini) · [Tu cuenta](#account) · [Qué funciona hoy](#what-runs-today)
 
 <a id="what-we-learned"></a>
 
@@ -494,6 +505,44 @@ cursor-agent login
 
 Los detalles están en la [guía de Cursor](../../apps/mem-cursor/README.md).
 
+<a id="gemini"></a>
+
+## Gemini también se une, en cualquiera de las dos líneas de comandos de Google
+
+<p>
+  <img src="../images/agents/gemini.png" alt="Gemini CLI" title="Gemini CLI" width="40" height="40">&nbsp;&nbsp;
+  <img src="../images/agents/antigravity.png" alt="Antigravity CLI" title="Antigravity CLI" width="40" height="40">
+</p>
+
+Gemini se une al equipo en la Antigravity CLI (`agy`) y en la Gemini CLI (`gemini`). Usa una de las dos, o ambas.
+
+### Qué obtienes
+
+| | |
+|---|---|
+| **La misma memoria** | Usa la misma memoria que tus otros agentes. Lo que se decide en un chat de Gemini lo saben Claude Code, Codex y Cursor la próxima vez, y al revés. |
+| **Un resumen para empezar** | El chat empieza con un resumen breve del repositorio. Cada prompt trae los recuerdos que le corresponden. |
+| **El mismo equipo** | Lee las mismas habilidades, revisa el trabajo de otros y otros revisan el suyo. Responde mensajes de Reach y pasa una tarea a otro agente con todo lo que necesita para seguir. |
+| **También aprende** | Sus chats alimentan Self Learning como los de los demás. |
+
+### Cómo se usa
+
+Inicia sesión una vez en la que uses: abre `agy` o `gemini` y sigue su inicio de sesión. Después:
+
+```bash
+sno setup --harness gemini
+```
+
+`sno setup` encuentra `agy` y `gemini` por sí solo y conecta cada una que encuentra. Los hooks que otras herramientas pusieron ahí se quedan como estaban.
+
+**Aún no:**
+
+- El correo no se recoge al terminar el turno, y no hay aviso cuando Gemini espera tu aprobación.
+- La línea de estado solo aparece en la Antigravity CLI.
+- No hay soporte para la app de escritorio de Antigravity ni para los plugins de editor.
+
+Los detalles están en la [guía de Gemini](../../apps/mem-gemini/README.md).
+
 <a id="account"></a>
 
 ## Mira lo que hicieron tus agentes mientras no mirabas
@@ -543,7 +592,7 @@ No hay paso de actualización: `sno` se actualiza solo cuando encuentra una vers
 |---|---|---|
 | **Mem** | Una sola memoria para Codex, Claude Code, Hermes Agent, Cursor y OpenClaw | Publicada. Instalada desde el registro en una máquina limpia y probada de extremo a extremo. |
 | **Mem** | Cursor: la misma memoria, habilidades, revisión, relevo y Self Learning | Publicado en 1.3. La línea de comandos `cursor-agent` se probó de extremo a extremo en una máquina Linux limpia. La app de Cursor en macOS sigue en pruebas. |
-| **Mem** | Gemini: la misma memoria, habilidades, revisión, relevo y Self Learning, en la Antigravity CLI (`agy`) y la Gemini CLI (`gemini`) | Nuevo. Aún no se ha probado de extremo a extremo en una máquina limpia. |
+| **Mem** | Gemini: la misma memoria, habilidades, revisión, relevo y Self Learning, en la Antigravity CLI (`agy`) y la Gemini CLI (`gemini`) | Nuevo en 2.4. Aún no se ha probado de extremo a extremo en una máquina limpia. |
 | **Reach** | Sno Reach: Instant Messenger y Agent Email | Los agentes pueden hacerse preguntas y pasarse trabajo entre conversaciones y computadoras. En [qué puedes hacer con Reach](../../apps/reach/README.md) tienes ejemplos, configuración y disponibilidad. |
 | **Reach** | Un solo comando inicia dos agentes | Nuevo en 2.0. Se probó con agentes reales de Claude Code y Codex, con uno de cada proveedor y con dos del mismo proveedor. |
 | **Reach** | Ver quién te necesita: línea de estado, barra de tmux, `sno squad` | Nuevo en 2.0. Se probó con agentes reales de Claude Code y Codex pidiendo permiso, y la línea de estado se probó en Claude Code y Cursor reales. |
