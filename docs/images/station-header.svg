@@ -161,6 +161,6 @@ text { font-family: 'Nunito Sans', sans-serif; text-rendering: optimizeLegibilit
 <g id="copy">
 <text id="eyebrow" x="540" y="66" fill="#D2BA8A" font-size="32" font-weight="700" letter-spacing="5">SNO STATION</text>
 <text id="headline" x="536" y="148" fill="#F1EEE5" font-size="72" font-weight="700" letter-spacing="-1.5"><tspan x="536" y="148">Your AI agents,</tspan><tspan x="536" y="226">working as one team.</tspan></text>
-<text id="subline" x="540" y="286" fill="#B7B7AE" font-size="40" font-weight="500"><tspan x="540" y="286">Claude Code, Codex, Cursor and yours.</tspan><tspan x="540" y="334">One install.</tspan></text>
+<text id="subline" x="540" y="286" fill="#B7B7AE" font-size="40" font-weight="500"><tspan x="540" y="286">Claude Code, Codex, Cursor, Gemini and yours.</tspan><tspan x="540" y="334">One install.</tspan></text>
 </g>
 </svg>
