@@ -13,9 +13,11 @@ permissions:
 
 jobs:
   pr-template:
+    # Only a fork is from outside the team: author_association reads CONTRIBUTOR for a member whose
+    # membership is private, which failed this check on our own PRs and posted its comment there.
     if: |
       github.event.pull_request.user.type != 'Bot' &&
-      !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: [self-hosted, ci-vm]
     steps:
       - name: Check the required sections
