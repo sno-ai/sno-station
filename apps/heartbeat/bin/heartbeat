@@ -1060,6 +1060,8 @@ claimed=1
 if [[ -n $gemini_route ]]; then
   printf 'heartbeat: armed from Gemini conversation %s. Each tick arrives in this conversation as a message (%s route); attach no reader.\n' \
     "$gemini_id" "$gemini_route"
+  [[ $gemini_route != print ]] ||
+    printf 'heartbeat: the first tick, at arm time, goes only to the log %s; messages start with the second tick, and an ending always arrives.\n' "$log_path"
   printf 'heartbeat: when a tick arrives, say what it says.\n'
 elif [[ -n $cursor_route ]]; then
   printf 'heartbeat: armed from Cursor conversation %s. Each tick arrives in this conversation as a message (%s route); attach no reader.\n' \
@@ -1104,8 +1106,10 @@ say() {
   printf '%s\n' "$line" >>"$log_path" 2>/dev/null || printf 'heartbeat: %s\n' "$line" >&2
   [[ -z $cursor_route || $1 == started\ * ]] || cursor_deliver "$line"
   # Tick 1 fires at arm time, while the arming run is still writing its reply: a print run that
-  # resumed the conversation then would interrupt it. That tick reaches the log only.
-  [[ -z $gemini_route || $1 == started\ * || ( $gemini_route == print && tick -eq 1 ) ]] || gemini_deliver "$line"
+  # resumed the conversation then would interrupt it. That tick reaches the log only; an ending
+  # is still delivered, or the conversation would wait for a verdict that never comes.
+  [[ -z $gemini_route || $1 == started\ * || ( $gemini_route == print && tick -eq 1 && ( $1 == waiting || $1 == ok\ * || $1 == hook\ * ) ) ]] \
+    || gemini_deliver "$line"
 }
 
 # EVERY ENDING SAYS WHICH ENDING IT WAS, and says it on stdout. The log line alone is not
