@@ -97,12 +97,16 @@ export function agyChildResult(status: number | null, stdout: string, stderr: st
 }
 
 /** Maps one `gemini -p -o json` run (`{session_id, response, stats}`) to a result. */
-export function geminiChildResult(status: number | null, stdout: string): ChildResult {
+export function geminiChildResult(status: number | null, stdout: string, stderr: string): ChildResult {
 	let parsed: unknown;
 	try { parsed = JSON.parse(stdout); } catch { /* reported below */ }
 	const result = z.object({ response: z.string().optional() }).safeParse(parsed);
 	const text = result.success ? result.data.response?.trim() : undefined;
 	if (status === 0 && text) return { kind: "ok", text };
+	// Gemini CLI 0.71.1: no login exits 41 (measured); a used-up quota is reported as error type TerminalQuotaError
+	// (its source). Retrying either before access returns only burns attempts.
+	if (status === 41) return { kind: "error", category: "auth", message: "Gemini CLI has no login" };
+	if (/TerminalQuotaError|RESOURCE_EXHAUSTED/.test(`${stdout}\n${stderr}`)) return { kind: "error", category: "exhausted", message: "Gemini CLI quota reached" };
 	if (status !== 0) return { kind: "error", category: "transport", message: `gemini-exit-${status ?? "signal"}` };
 	return { kind: "error", category: "transport", message: parsed === undefined ? "invalid-json" : "empty-output" };
 }
@@ -171,7 +175,7 @@ export async function runGeminiChild(runtime: Runtime, prompt: string, timeoutMs
 		});
 		if (result.timedOut) return { kind: "cancelled", reason: "deadline" };
 		if (result.error) return { kind: "error", category: "transport", message: `${runtime}-${result.error.message}` };
-		const outcome = runtime === "agy" ? agyChildResult(result.status, result.stdout, result.stderr) : geminiChildResult(result.status, result.stdout);
+		const outcome = runtime === "agy" ? agyChildResult(result.status, result.stdout, result.stderr) : geminiChildResult(result.status, result.stdout, result.stderr);
 		console.log(JSON.stringify({ event: "gemini-child", runtime, status: result.status, result: outcome.kind === "ok" ? "ok" : outcome }));
 		return outcome;
 	} finally {

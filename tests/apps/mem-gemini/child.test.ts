@@ -42,11 +42,16 @@ describe("print-mode output to host-model answer", () => {
 		expect(agyChildResult(0, JSON.stringify({ status: "SUCCESS", response: "  " }), "")).toEqual({ kind: "error", category: "transport", message: "empty-output" });
 	});
 
-	it("Gemini CLI: the response of a run, failures as transport errors", () => {
+	it("Gemini CLI: the response of a run; no login and a used-up quota keep the turn, other failures are transport errors", () => {
 		const stdout = JSON.stringify({ session_id: "e8b10f87-7759-4db4-8378-761c251d2b92", response: "Recorded.\n", stats: { models: {} } });
-		expect(geminiChildResult(0, stdout)).toEqual({ kind: "ok", text: "Recorded." });
-		expect(geminiChildResult(1, JSON.stringify({ error: { type: "Error", message: "quota" } }))).toEqual({ kind: "error", category: "transport", message: "gemini-exit-1" });
-		expect(geminiChildResult(0, "not json")).toEqual({ kind: "error", category: "transport", message: "invalid-json" });
+		expect(geminiChildResult(0, stdout, "")).toEqual({ kind: "ok", text: "Recorded." });
+		// Measured on Gemini CLI 0.71.1 with an empty home: exit 41, the error on stdout.
+		const noLogin = JSON.stringify({ session_id: "0b649d5d-3463-437c-a4d7-05ba966aa6a0", error: { type: "Error", message: "Please set an Auth method in your settings.json", code: 41 } });
+		expect(geminiChildResult(41, noLogin, "")).toMatchObject({ kind: "error", category: "auth" });
+		const quota = JSON.stringify({ session_id: "0b649d5d-3463-437c-a4d7-05ba966aa6a0", error: { type: "TerminalQuotaError", message: "You exceeded your current quota", code: 1 } });
+		expect(geminiChildResult(1, quota, "")).toMatchObject({ kind: "error", category: "exhausted" });
+		expect(geminiChildResult(1, JSON.stringify({ error: { type: "Error", message: "socket hang up" } }), "")).toEqual({ kind: "error", category: "transport", message: "gemini-exit-1" });
+		expect(geminiChildResult(0, "not json", "")).toEqual({ kind: "error", category: "transport", message: "invalid-json" });
 	});
 });
 

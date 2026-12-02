@@ -86,7 +86,7 @@ If memories are not being recalled or captured as expected, verify the following
 1. **Verify git repository root**:
    Ensure your conversation or terminal is open inside a git work tree. Ambient recall and capture intentionally do not run in non-git directories or temporary folders.
 2. **Check your sign-in**:
-   Background capture saves each finished turn through the tool the conversation ran in (`agy` or `gemini`) with your login. When the Antigravity CLI account has no model access, the worker leaves the waiting turns in the queue and exits; after access is restored, the next worker run retries them. Other save failures, including a missing or expired Gemini CLI login, discard a turn after three failed attempts. `sno memory doctor` does not check the login.
+   Background capture saves each finished turn through the tool the conversation ran in (`agy` or `gemini`) with your login. When the account has no model access, no login, or no quota left, in either tool, the worker leaves the waiting turns in the queue and exits; after access is restored, the next worker run retries them. Other save failures discard a turn after three failed attempts. `sno memory doctor` does not check the login.
 3. **Run `sno memory doctor --harness gemini`**:
    - If `sidecar` is `unavailable`, run any `sno memory recall --harness gemini <query>` inside the repository; explicit commands start it.
    - If any hook reports `absent`, re-run `sno setup --harness gemini` to regenerate missing hook entries.
