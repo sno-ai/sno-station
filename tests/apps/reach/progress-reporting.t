@@ -280,7 +280,8 @@ test_reminder_deadline() {
     sed 's/^X-Work:.*/X-Work: second-work/' "$STATE/$recipient/new/deadline-two" >"$case_root/second"
     mv "$case_root/second" "$STATE/$recipient/new/deadline-two"
     call inbox --as "$recipient"; expect 0 "$rc"
-    snapshot >"$case_root/before"
+    # Every command appends to reach.log when it cannot record its event; only the mailboxes must stay unchanged.
+    snapshot | grep -v 'reach\.log$' >"$case_root/before"
     local begun ended elapsed
     begun="$(date +%s.%N)"
     rc=0
@@ -293,7 +294,7 @@ test_reminder_deadline() {
     expect 1 "$(grep -c '^validation ' "$case_root/delays")"
     expect 2 "$(grep -c '^state ' "$case_root/delays")"
     awk -v elapsed="$elapsed" 'BEGIN {exit !(elapsed>=4.5 && elapsed<5.2)}' || fail "whole command took $elapsed seconds"
-    snapshot >"$case_root/after"; cmp "$case_root/before" "$case_root/after"
+    snapshot | grep -v 'reach\.log$' >"$case_root/after"; cmp "$case_root/before" "$case_root/after"
     printf 'measured reminder deadline: host=%s seconds=%s status=%s\n' "$HOST" "$elapsed" "$rc"
 }
 

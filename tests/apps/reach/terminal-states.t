@@ -21,6 +21,11 @@ for scenario in completed-after failed-after cancelled-before cancelled-after re
     cp "$original" "$WORK/original"
     invoke reply --as "$RECEIVER" --card "$original" --state accepted <<<'accepted'; expect_rc 0
     cmp "$WORK/original" "$original"
+    # The acceptance wakes the sender in the background; let that wake record its outcome first.
+    for ((i = 0; i < 100; i++)); do
+      [[ "$(wc -l <"$STATE/reach-ring.jsonl" 2>/dev/null)" == 1 ]] && break
+      sleep 0.1
+    done
     snapshot >"$WORK/before"
     invoke reply --as "$RECEIVER" --card "$original" --state accepted <<<'duplicate acceptance'
     [[ "$RC" != 0 ]] || fail 'second acceptance was delivered'
