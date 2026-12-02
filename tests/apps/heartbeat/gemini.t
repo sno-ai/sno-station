@@ -110,11 +110,17 @@ expect 'gemini pane: the tick is typed into the Gemini CLI pane and submitted' "
 # ---- Gemini CLI print mode: not in a pane ----
 gemini print "$work/cli-print.out" --interval 1s --label cli-print --log "$work/cli-print.log" --max-ticks 2 -- echo cli-print-tick
 expect 'gemini print: arming names the print route' "$work/cli-print.out" '(print route)'
+expect 'gemini print: arming says the first tick goes only to the log' "$work/cli-print.out" \
+  "the first tick, at arm time, goes only to the log $work/cli-print.log"
 expect 'gemini print: the tick resumes the conversation in print mode with --skip-trust' "$work/gemini-calls" \
   "-r $cli_conversation --skip-trust -p "
 expect 'gemini print: the tick line is the prompt' "$work/gemini-calls" '[cli-print] tick=2 ok cli-print-tick'
 if grep -q 'tick=1 ' "$work/gemini-calls"; then fail 'gemini print: no run at tick 1, while the arming run still answers' "$(cat "$work/gemini-calls")"
 else ok 'gemini print: no run at tick 1, while the arming run still answers'; fi
+gemini print "$work/cli-end.out" --interval 1s --label cli-end --log "$work/cli-end.log" --max-ticks 1 -- echo cli-end-tick
+expect 'gemini print: an ending inside the first interval still reaches the conversation' "$work/gemini-calls" '[cli-end] tick=1 STOPPED'
+if grep -q '\[cli-end\] tick=1 ok' "$work/gemini-calls"; then fail 'gemini print: the tick-1 line itself stays out' "$(cat "$work/gemini-calls")"
+else ok 'gemini print: the tick-1 line itself stays out'; fi
 
 ((failures == 0)) || { printf 'heartbeat gemini: %d FAILED\n' "$failures"; exit 1; }
 printf 'heartbeat gemini: ALL PASS\n'
