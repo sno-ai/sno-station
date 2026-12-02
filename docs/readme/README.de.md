@@ -608,6 +608,10 @@ Eine Zeile sagt „nachgewiesen“ erst, wenn sie auf einer sauberen Maschine ge
 
 Noch nicht: Die Übernahme von Aufgaben und die Lektionen ab der nächsten Antwort laufen auf Claude Code und Codex. Die Statuszeile gibt es in Claude Code, Cursor und Gemini in der Antigravity CLI. Hermes Agent und OpenClaw haben diese Abläufe auf echten Installationen noch nicht durchlaufen, und OpenClaw erscheint in `sno squad` mit unbekanntem Status.
 
+## Was andere geschrieben haben
+
+- andrew.ooo, [*Sno Station Review: Claude Code and Codex as One Squad*](https://andrew.ooo/posts/sno-station-review-multi-agent-coding-squad/) (2026-11-18).
+
 ## Zwei Agenten nebeneinander im Einsatz? Sprechen Sie mit uns
 
 Wir arbeiten mit einer Handvoll Leuten zusammen, die bereits zwei oder mehr Agenten
