@@ -2,7 +2,7 @@
 
 Sno Station records observations from Claude Code, Codex, Cursor, Gemini and Hermes without the memory service. A reader computes activity, process presence, resume evidence and human waits when a view opens. Known Reach seats without supported capture remain visible with unknown observations, including OpenClaw.
 
-`sno squad` shows your local agents. The Rust command runs the packaged Station reader with Node, inherits terminal input/output, and returns its exit code. `sno --json squad` emits one JSON object. It takes no work-set argument. Without a terminal it prints one snapshot; `--json` prints one JSON object. With a terminal, arrows or j/k select a row, Enter opens a result, Space reads local observations, r explicitly reads account quota, and q/Escape restores the terminal and exits.
+`sno squad` shows your local agents. The Rust command runs the packaged Station reader with Node, inherits terminal input/output, and returns its exit code. `sno --json squad` emits one JSON object. It takes no work-set argument. Without a terminal, or when Gemini CLI or agy runs it (their shells are terminals nobody types into), it prints one snapshot; `--json` prints one JSON object. With a terminal, arrows or j/k select a row, Enter opens a result, Space reads local observations, r explicitly reads account quota, and q/Escape restores the terminal and exits.
 
 For installed integrations:
 
