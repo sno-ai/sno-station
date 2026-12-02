@@ -602,6 +602,10 @@ sno account claim
 
 目前还不行：任务接续和下一条回复就生效的经验，只支持 Claude Code 和 Codex。状态栏只支持 Claude Code、Cursor 和 Antigravity CLI 里的 Gemini。Hermes Agent 和 OpenClaw 还没有在真实安装上走过这些流程。OpenClaw 会显示在 `sno squad` 里，但状态未知。
 
+## 别人写的评测
+
+- andrew.ooo, [*Sno Station Review: Claude Code and Codex as One Squad*](https://andrew.ooo/posts/sno-station-review-multi-agent-coding-squad/) (2026-11-18)。
+
 ## 同时跑着两个 agent？来找我们聊聊
 
 我们正在和少数几个人合作，他们已经同时跑着两个或更多 agent，并且靠手工在它们之间搬结果。

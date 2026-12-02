@@ -604,6 +604,10 @@ sno account claim
 
 まだできないこと：タスクの引き継ぎと、次の返答から効く教訓は、Claude Code と Codex で動きます。ステータスラインは Claude Code、Cursor、Antigravity CLI 上の Gemini です。Hermes Agent と OpenClaw は、実際のインストール環境でまだこの流れを通していません。OpenClaw は `sno squad` に表示されますが、状態は不明です。
 
+## 他の人が書いたレビュー
+
+- andrew.ooo, [*Sno Station Review: Claude Code and Codex as One Squad*](https://andrew.ooo/posts/sno-station-review-multi-agent-coding-squad/) (2026-11-18)。
+
 ## エージェントを 2 つ並べて動かしていますか？声をかけてください
 
 私たちは、すでに 2 つ以上のエージェントを並べて動かし、結果を手作業で運んでいる人たち数名と一緒に取り組んでいます。もしそれがあなたなら、

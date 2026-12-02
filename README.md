@@ -607,6 +607,10 @@ A row says "proven" only once it has run on a clean machine.
 
 Not yet: task carry-over and next-reply lessons run on Claude Code and Codex. The status line is Claude Code, Cursor and Gemini in the Antigravity CLI. Hermes Agent and OpenClaw have not been through these journeys on real installs, and OpenClaw shows in `sno squad` with its state unknown.
 
+## What others wrote
+
+- andrew.ooo, [*Sno Station Review: Claude Code and Codex as One Squad*](https://andrew.ooo/posts/sno-station-review-multi-agent-coding-squad/) (2026-11-18).
+
 ## Running two agents side by side? Talk to us
 
 We are working with a handful of people who already run two or more agents side by side and move
