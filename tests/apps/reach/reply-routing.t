@@ -26,7 +26,7 @@ pass 'acceptance and completion use the continuing recipient after original auth
 # The acceptance and the completion each wake the continuing recipient in the background; let both
 # wakes record their try before the snapshots below compare the state.
 for ((i = 0; i < 100; i++)); do
-  [[ "$(wc -l <"$STATE/$OTHER/tries.jsonl" 2>/dev/null)" == 2 ]] && break
+  [[ "$(wc -l <"$STATE/$OTHER/tries.jsonl" 2>/dev/null | tr -d ' ')" == 2 ]] && break
   sleep 0.1
 done
 
