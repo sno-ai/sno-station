@@ -95,7 +95,7 @@ echo '${answer}'
 		const args = seen("agy.args").trim().split("\n");
 		const cwd = seen("agy.cwd").trim();
 		// The marker keeps agy's own record of this run out of capture and the nightly harvest.
-		expect(args).toEqual(["-p", "[sno-oneshot] user: summarize", "--output-format", "json", "--dangerously-skip-permissions", "--settings", JSON.stringify({ trustedWorkspaces: [cwd] })]);
+		expect(args).toEqual(["-p", "[sno-oneshot] user: summarize", "--output-format", "json", "--settings", JSON.stringify({ trustedWorkspaces: [cwd] })]);
 		expect(seen("agy.env")).toContain("SNO_MEMORY_CHILD=1");
 		expect(seen("agy.env")).not.toContain("SNO_REACH_ADDR");
 		expect(existsSync(cwd)).toBe(false);
