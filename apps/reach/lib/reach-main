@@ -2270,18 +2270,42 @@ progress_header() {
     fi
 }
 
+# A message read or flagged by its holder moves from new/ to cur/ and gets ":2,<flags>" after its name.
+moved_message() {
+    local path="$1" seat="${1%/*/*}" name="${1##*/}" candidate
+    [[ "${path%/*}" == */new || "${path%/*}" == */cur ]] || return 1
+    name="${name%%:2,*}"
+    for candidate in "$seat/new/$name" "$seat/cur/$name" "$seat/cur/$name":2,*; do
+        [[ ! -e "$candidate" ]] || { printf '%s\n' "$candidate"; return 0; }
+    done
+    return 1
+}
+
 progress_load() {
     local root="$1" journey="$2" path id recipient key epoch
     local headers line header value status
-    local -A values=()
+    local -A values=() named=()
     declare -gA P_PATH=() P_FROM=() P_TYPE=() P_PARENT=() P_REFS=() P_STATE=()
     declare -gA P_DATE=() P_EPOCH=() P_EXPIRY=() P_SUPER=() P_ITEMS=() P_FLAGS=()
     declare -gA P_ANOMALY=() P_HELD=() P_ROOT=()
     [[ -d "$root" && ! -L "$root" ]] || die 73 "state root is unavailable: $root"
-    local -a paths=("$root"/*/new/* "$root"/*/cur/* "$root"/*/sent/*)
-    [[ -z "${STATE_PATHS[$journey]+set}" ]] || mapfile -t paths <<<"${STATE_PATHS[$journey]%$'\n'}"
+    local -a paths=("$root"/*/new/* "$root"/*/cur/* "$root"/*/sent/*) kept=()
+    if [[ -n "${STATE_PATHS[$journey]+set}" ]]; then
+        mapfile -t paths <<<"${STATE_PATHS[$journey]%$'\n'}"
+    elif [[ -n "$journey" ]]; then
+        # Reading the headers of every message takes half a minute on a machine holding ten thousand,
+        # and messages moved meanwhile are missed: read only the ones that name this work.
+        while IFS= read -r -d '' path; do named["$path"]=1; done < <(
+            printf '%s\0' "${paths[@]}" | xargs -0 -r grep -lF --null -- "$journey" 2>/dev/null)
+        for path in "${paths[@]}"; do
+            if [[ -n "${named[$path]:-}" || ( -e "$path" && ! -r "$path" ) ]]; then kept+=("$path")
+            elif [[ ! -e "$path" ]] && path="$(moved_message "$path")" && grep -qF -- "$journey" "$path"; then kept+=("$path")
+            fi
+        done
+        paths=("${kept[@]}")
+    fi
     for path in "${paths[@]}"; do
-        [[ -e "$path" ]] || continue
+        [[ -e "$path" ]] || path="$(moved_message "$path")" || continue
         [[ -f "$path" && ! -L "$path" && -r "$path" ]] ||
             die 74 "state cannot read message: $path"
         if [[ -n "${STATE_HEADERS[$path]+set}" ]]; then headers="${STATE_HEADERS[$path]}"
