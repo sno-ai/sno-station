@@ -53,7 +53,8 @@ verify_tarballs() {
 
 registry_integrity() {
   local result
-  if result=$(npm view "$1@$2" dist.integrity --json 2> "$candidate_dir/npm-view.err"); then
+  # --prefer-online: npm caches a 404, so a version published a moment ago would stay "missing".
+  if result=$(npm view "$1@$2" dist.integrity --json --prefer-online 2> "$candidate_dir/npm-view.err"); then
     jq -er '.' <<< "$result"
   elif grep -q 'E404' "$candidate_dir/npm-view.err"; then
     return 4
@@ -110,6 +111,7 @@ case $operation in
         '{name:$name,version:$version,tag:$tag,file:$file,integrity:$integrity}' > "$candidate_dir/records/$slug.json"
       rows+=("$candidate_dir/records/$slug.json")
     done
+    ((${#rows[@]} > 0)) || { printf 'Nothing to publish: every package version is already on npm. Bump the versions first\n' >&2; exit 2; }
     jq -s --arg sha "$source_sha" --arg run "$run_id" \
       '{source_sha:$sha,run_id:$run,packages:.}' "${rows[@]}" > "$manifest"
     verify_manifest
@@ -149,7 +151,12 @@ case $operation in
       printf 'Publishing %s@%s (%s/%s)\n' "$name" "$version" "$((index + 1))" "$count" >&2
       npm publish "$candidate_dir/tarballs/$file" --access public --tag "$tag"
     done
-    verify_registry
+    # The registry serves a new version a few minutes after the upload; checking at once failed every release.
+    for ((waited = 0; ; waited += 15)); do
+      verify_registry 2>/dev/null && break
+      ((waited < 1200)) || { verify_registry; exit 1; }
+      sleep 15
+    done
     tag=$(release_tag)
     if ! gh release view "$tag" >/dev/null 2>&1; then
       {
