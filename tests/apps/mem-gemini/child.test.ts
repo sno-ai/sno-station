@@ -62,6 +62,8 @@ describe("child run", () => {
 		const home = join(root, "home");
 		mkdirSync(join(home, ".gemini"), { recursive: true });
 		writeFileSync(join(home, ".gemini", "gemini-credentials.json"), '{"refresh_token":"r"}');
+		// A Google login of Gemini CLI 0.71.1 is stored in oauth_creds.json (its storage.ts OAUTH_FILE).
+		writeFileSync(join(home, ".gemini", "oauth_creds.json"), '{"refresh_token":"o"}');
 		writeFileSync(join(home, ".gemini", "google_accounts.json"), '{"active":"dev@example.com"}');
 		writeFileSync(join(home, ".gemini", "installation_id"), "5b0c");
 		writeFileSync(join(home, ".gemini", ".env"), "GEMINI_API_KEY=test-key\n");
@@ -104,10 +106,11 @@ echo '${answer}'
 		expect(seen("gemini.args").trim().split("\n")).toEqual(["-p", "user: summarize", "-o", "json", "--skip-trust"]);
 		expect(seen("gemini.env")).toContain("SNO_MEMORY_CHILD=1");
 		// An API-key login lives in .env; the child needs it even when the worker's own environment has no key.
-		expect(readdirSync(join(root, "seen", "home")).sort()).toEqual([".env", "gemini-credentials.json", "google_accounts.json", "installation_id", "settings.json"]);
+		expect(readdirSync(join(root, "seen", "home")).sort()).toEqual([".env", "gemini-credentials.json", "google_accounts.json", "installation_id", "oauth_creds.json", "settings.json"]);
 		expect(seen("home/.env")).toBe("GEMINI_API_KEY=test-key\n");
 		expect(JSON.parse(seen("home/settings.json"))).toEqual({ security: { auth: { selectedType: "oauth-personal" } } });
 		expect(seen("home/gemini-credentials.json")).toBe('{"refresh_token":"r"}');
+		expect(seen("home/oauth_creds.json")).toBe('{"refresh_token":"o"}');
 	});
 
 	it("a child that outlives the deadline is cancelled", async () => {
