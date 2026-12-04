@@ -155,6 +155,19 @@ describe("agent state view read-time semantics", () => {
 		expect(rows.slice(1).join("\n")).toContain("Claude asks: Shall I schedule the Reddit post for Monday 23 November at 8 in the m…");
 		expect(statusLines({ ...(await view()), openQuestions: [] })).toEqual(["[sno] no agent is waiting for you"]);
 	});
+	it("leaves to the full view a wait older than a day or of an ended session, quotes the question line, and names Grok as Grok", async () => {
+		await events("claude", "old", [{ event: "stop", at: new Date(now - 2 * 86_400_000).toISOString(), input: { last_assistant_message: "Start the first step now?" } }]);
+		await events("claude", "grok", [
+			{ event: "session-start", input: { transcript_path: join(home, ".grok/sessions/%2Fwork/grok/updates.jsonl") } },
+			{ event: "stop", input: { last_assistant_message: "Three files are written.\n```\nLarry Light Harmonic cs@example.com\n```\nKeep the three files as they are?" } },
+		]);
+		// A one-shot run that ended, even with a reply recorded after its end, has no window to answer in.
+		await events("claude", "headless", [{ event: "stop", input: { last_assistant_message: "Why not give him a date?" } },
+			{ event: "session-end" }, { event: "stop", input: { last_assistant_message: "Why not give him a date?" } }]);
+		const full = await view();
+		expect(full.openQuestions.map(question => question.sessionId).sort()).toEqual(["grok", "headless", "old"]);
+		expect(statusLines(full)).toEqual(["[sno] 1 agent is waiting for you", "  Grok asks: Keep the three files as they are? · 0s"]);
+	});
 	it("reads no transcript when the process is unknown", async () => {
 		await events("codex", "unknown-process", [{ event: "stop", input: { transcript_path: join(home, "missing-rollout.jsonl") } }]);
 		expect((await view()).errors.filter(error => error.operation === "read resume record")).toEqual([]);

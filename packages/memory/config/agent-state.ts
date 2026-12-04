@@ -33,6 +33,10 @@ export interface AgentRow {
 	lastEvent: { at: string; event: string; source: string } | "unknown"; ageSeconds: number | "unknown";
 	resultId: string; humanSeen: boolean | "unknown"; finalReply: string;
 	work: Record<string, unknown>[]; delivery: string; resumeEvidence: string; missingReasons: string[];
+	/** The program's name when it is not the harness's own: Grok runs Claude Code's hooks and records as Claude. */
+	program?: string;
+	/** The session recorded its end and nothing reopened it; a reply recorded after the end does not reopen it. */
+	ended?: true;
 }
 interface OpenQuestion { agent: string; subject: string; age: number | "unknown"; source: "mail" | "native"; sessionId?: string; harness?: AgentHarness }
 interface StuckItem { card: string; holder: string; reason: string; since: string; subject: string; taker?: string }
@@ -365,7 +369,9 @@ function applyEvent(row: AgentRow, observation: AgentObservation, index: number,
 		row.doing = "idle at prompt";
 		if (row.waitingReason === "permission to approve") { row.waitingForHuman = "unknown"; row.waitingReason = "unknown"; }
 	}
+	if (event === "session-start" || event === "user-prompt-submit") row.ended = undefined;
 	if (event === "session-end") {
+		row.ended = true;
 		row.doing = "idle at prompt";
 		// An approval prompt dies with its session; a question can still be answered by resuming it.
 		if (row.waitingReason === "permission to approve") resolveWait(row);
@@ -488,6 +494,7 @@ async function replayAgentFile(path: string, errors: AgentOperationError[]): Pro
 		}
 		if (row.waitingForHuman !== "yes") { row.waitingSince = undefined; row.waitingSubject = undefined; }
 	}
+	if (observations.some(item => text(item.input.transcript_path).includes("/.grok/"))) row.program = "Grok";
 	if (row.waitingReason === "permission to approve" && await permissionDenied(row, observations, errors)) {
 		row.doing = "idle at prompt"; resolveWait(row); row.group = "Finished"; row.subgroup = "permission denied";
 	}
@@ -933,7 +940,8 @@ const HARNESS_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex"
 
 /** The sentence a reply ends on, whitespace folded; a period inside a file name or version is not a sentence end. */
 function finalSentence(value: string): string {
-	const folded = value.replace(/\s+/g, " ").trim();
+	// The question is the last line: an earlier line can end without punctuation, such as a signature.
+	const folded = (value.split("\n").map(line => line.trim()).filter(Boolean).at(-1) ?? "").replace(/\s+/g, " ");
 	return folded.split(/(?<=[。！？])|(?<=[.!?])\s+/).map(part => part.trim()).filter(Boolean).at(-1) ?? folded;
 }
 
@@ -943,7 +951,7 @@ function waitLine(view: AgentView, question: AgentView["openQuestions"][number],
 	const subject = question.subject.replace(/^\[[A-Z]+\]\s*/, "");
 	const approval = /^approval needed: (\S+)(?: in (.+))?$/.exec(subject);
 	const place = row?.cwd && row.cwd !== "unknown" ? row.cwd : approval?.[2];
-	const who = row ? (HARNESS_NAMES[row.harness] ?? row.harness) : question.agent.startsWith("station.notices@") ? "An agent" : question.agent;
+	const who = row ? (row.program ?? HARNESS_NAMES[row.harness] ?? row.harness) : question.agent.startsWith("station.notices@") ? "An agent" : question.agent;
 	const where = place ? ` in ${basename(place)}` : "";
 	const named = row?.waitingSubject?.startsWith("approval needed: ") ? row.waitingSubject.slice("approval needed: ".length) : undefined;
 	const tool = approval?.[1] ?? (row?.waitingReason === "permission to approve" ? named : undefined);
@@ -956,11 +964,19 @@ function waitLine(view: AgentView, question: AgentView["openQuestions"][number],
 	return `${who}${where} ${what}`;
 }
 
-/** Waits for the developer other than the viewing session's own. */
+/** A wait older than a day is left to the full view (owner, 2026-12-03): the status line shows today's. */
+const STATUS_WAIT_SECONDS = 86_400;
+
+/** Waits for the developer other than the viewing session's own, from the last day. */
 function visibleWaits(view: AgentView, current: AgentIdentity): AgentView["openQuestions"] {
-	return view.openQuestions.filter(question => question.source === "mail" ||
-		!(current.harness === question.harness && current.sessionId === question.sessionId) &&
-		!(current.reachAddress && current.reachAddress === question.agent));
+	return view.openQuestions.filter(question => {
+		if (question.age !== "unknown" && question.age > STATUS_WAIT_SECONDS) return false;
+		// A session that ended or whose program exited has no window left to answer in; the full view keeps it.
+		const row = question.source === "native" ? view.agents.find(item => item.sessionId === question.sessionId && item.harness === question.harness) : undefined;
+		if (row?.ended || row?.process === "exited" || row?.process === "absent") return false;
+		return question.source === "mail" || !(current.harness === question.harness && current.sessionId === question.sessionId) &&
+			!(current.reachAddress && current.reachAddress === question.agent);
+	});
 }
 
 function attention(view: AgentView): string[] {
