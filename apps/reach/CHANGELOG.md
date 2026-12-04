@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.7
+
+A reply picks up only the messages of its own work, and still finds the ones that were moved while it
+was being written.
+
 ## 2.5.6
 
 Gemini joins Reach. Seats in the Antigravity CLI and the Gemini CLI get started, called, rung and
