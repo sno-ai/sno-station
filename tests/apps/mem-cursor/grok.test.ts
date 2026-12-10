@@ -23,7 +23,7 @@ function run(args: string[], input?: unknown, env: Record<string, string> = {}) 
 		input: input === undefined ? "" : JSON.stringify(input),
 		encoding: "utf8", timeout: 8_000,
 		env: {
-			HOME: home, SNO_PROFILE_DIR: profile, SNO_REACH_ROOT: join(home, "reach"),
+			HOME: home, TMPDIR: tmpdir(), SNO_PROFILE_DIR: profile, SNO_REACH_ROOT: join(home, "reach"),
 			PATH: `${home}:${process.env.PATH}`, SNO_EXECUTABLE: join(home, "sno"), ...env,
 		},
 	});
