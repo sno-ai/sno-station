@@ -11,21 +11,26 @@ export default {
   setup(ctx) {
     if (!process.env.TMUX_PANE) return;
     let previous;
+    let logged;
     let running = false;
     const timer = setInterval(async () => {
       if (running) return;
       running = true;
+      let session;
       try {
         const route = ctx.ui.router.current();
-        const session = route.type === "session" ? route.sessionID : undefined;
+        session = route.type === "session" ? route.sessionID : undefined;
         if (session !== previous) {
-          previous = session;
+          // Remember the session only once the seat holds it, so a failed move is tried again.
           if (session) {
             await exec("sno", ["reach", "register", "--opencode-session", session],
               { timeout: 10000, killSignal: "SIGKILL" });
           }
+          previous = session;
         }
       } catch (error) {
+        if (logged === session) return;
+        logged = session;
         const root = process.env.SNO_REACH_ROOT || join(homedir(), ".local/state/sno-reach");
         const line = `reach opencode: update the session in pane ${process.env.TMUX_PANE} failed (${error.code || error.name})\n`;
         try { appendFileSync(join(root, "reach.log"), line); }
