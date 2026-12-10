@@ -275,14 +275,14 @@ export class MemoryRuntimePool {
 		let startReason: "registered" | "no-record" | "spawn-error" | "exited" | "timeout" = "no-record";
 		let exitCode: number | null | undefined;
 		try {
-			let record: { node: string; entry: string };
+			let record: { node: string; entry: string; args?: string[] };
 			try {
 				// The user's worker writes this record in its own profile; no content checks are needed.
 				record = JSON.parse(readFileSync(join(this.profileDir, "station", "host-worker.json"), "utf8"));
 			} catch { return false; }
 			if (deadlineMs <= Date.now()) { startReason = "timeout"; return false; }
 			startReason = "spawn-error";
-			const child = spawn(record.node, [record.entry, "worker"], {
+			const child = spawn(record.node, [record.entry, ...(record.args ?? ["worker"])], {
 				detached: true, stdio: "ignore", env: { ...process.env, SNO_PROFILE_DIR: this.profileDir },
 			});
 			child.unref();

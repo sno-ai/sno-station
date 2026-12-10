@@ -48,7 +48,7 @@ async function userOutput(command: string, input: string): Promise<{ output: Buf
 	});
 }
 
-export async function renderAgentStatusLine(harness: StatusHarness, originalEncoded: string, input: string): Promise<number> {
+export async function renderAgentStatusLine(harness: StatusHarness | "grok", originalEncoded: string, input: string): Promise<number> {
 	const originals: unknown = JSON.parse(Buffer.from(originalEncoded, "base64").toString("utf8"));
 	const command = Array.isArray(originals) ? record(originals[0])?.command : undefined;
 	const user = typeof command === "string" ? await userOutput(command, input) : { output: Buffer.alloc(0), code: 0 };
@@ -56,7 +56,7 @@ export async function renderAgentStatusLine(harness: StatusHarness, originalEnco
 	process.stdout.write(user.output.subarray(0, user.output.length - newlineLength));
 	try {
 		const payload = record(JSON.parse(input));
-		// Both clients' status-line payloads use session_id; Cursor hooks separately use conversation_id.
+		// Status-line payloads use session_id; Cursor hooks separately use conversation_id.
 		const sessionId = payload?.session_id;
 		if (typeof sessionId !== "string" || !sessionId) throw new Error("current client session identity unavailable");
 		const view = await readAgentView({ recent: true });

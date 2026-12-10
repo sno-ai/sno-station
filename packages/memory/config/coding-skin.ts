@@ -87,14 +87,14 @@ export const CODING_SKIN_GEMINI_CLI_HOOKS = {
 
 export const CODING_SKIN_MODEL_COMMANDS = ["recall", "get", "remember", "correct"] as const;
 
-export type CodingSkinHarness = "claude" | "codex" | "cursor" | "gemini";
+export type CodingSkinHarness = "claude" | "codex" | "cursor" | "gemini" | "grok";
 
-export async function writeHostWorkerRecord(profile: string): Promise<void> {
+export async function writeHostWorkerRecord(profile: string, args?: string[]): Promise<void> {
 	const directory = join(profile, "station");
 	await mkdir(directory, { recursive: true, mode: 0o700 });
 	const path = join(directory, "host-worker.json");
 	const temporary = `${path}.${process.pid}.tmp`;
-	await writeFile(temporary, JSON.stringify({ node: process.execPath, entry: process.argv[1] }), { mode: 0o600 });
+	await writeFile(temporary, JSON.stringify({ node: process.execPath, entry: process.argv[1], args }), { mode: 0o600 });
 	await rename(temporary, path);
 }
 
