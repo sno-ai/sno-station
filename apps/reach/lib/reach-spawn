@@ -7,7 +7,7 @@ kind="${1:?agent required}"
 register_env=(-u SNO_REACH_HARNESS -u CLAUDE_PID)
 case "$kind" in
     claude) register_env+=(SNO_REACH_HARNESS=claude-code) ;;
-    codex|hermes|openclaw|cursor|gemini) register_env+=("SNO_REACH_HARNESS=$kind") ;;
+    codex|hermes|openclaw|cursor|gemini|grok) register_env+=("SNO_REACH_HARNESS=$kind") ;;
 esac
 # The program the seat runs. Gemini runs the Antigravity CLI, or the Gemini CLI where agy is absent.
 runtime="$kind"
@@ -107,9 +107,11 @@ else
         }
         session_id="agent:$agent_id:reach-$(printf '%s%s' "$address" "$EPOCHREALTIME" | sha256sum | cut -c1-12)"
     fi
+    runtime_env=()
+    [[ "$kind" != grok ]] || runtime_env=(-e "GROK_HOME=${GROK_HOME:-$HOME/.grok}")
     handle="$(timeout --foreground 10 tmux 9>&- new-session -d -P -F '#{pane_id}' -s "$session" -c "$cwd" \
         -e "SNO_REACH_ROOT=$root" -e "SNO_REACH_ADDR=$address" -e "SNO_REACH_GUIDE=$guide" \
-        -e "SNO_REACH_SESSION_ID=$session_id" \
+        -e "SNO_REACH_SESSION_ID=$session_id" "${runtime_env[@]}" \
         "$release/lib/reach-agent" "$launch" "$context" "$model" "$provider")"
     created=yes
     [[ "$handle" =~ ^%[0-9]+$ ]] || { printf 'reach: tmux returned invalid pane\n' >&2; exit 65; }
