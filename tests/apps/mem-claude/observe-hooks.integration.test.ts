@@ -3,9 +3,10 @@
  * them (the built CLI, JSON on stdin), against a real sidecar; the only stand-in is the
  * www.sno.ai ingest endpoint. Every event must arrive under the skin's own agent id.
  */
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -143,4 +144,59 @@ describe.each([
 		expect(session.find(event => event.event_type === "prompt.submit")?.payload).toMatchObject({ byte_len: Buffer.byteLength(prompt, "utf8") });
 		expect(session.find(event => event.event_type === "cost.summary")?.payload).toMatchObject({ tool_calls: 2, memory_reads: 1 });
 	}, 120_000);
+
+	it("sends only redacted SHA-256 hashes on post-tool-use instead of full tool output", async () => {
+		const cli = join(repoRoot, "apps", app, "dist/cli.js");
+		const bodies: string[] = [];
+		const stub = createServer((request, response) => {
+			let body = "";
+			request.on("data", chunk => { body += chunk; });
+			request.on("end", () => {
+				response.writeHead(200, { "Content-Type": "application/json" });
+				if (request.url === "/healthz") {
+					response.end(JSON.stringify({ status: "ok" }));
+					return;
+				}
+				if (request.url === "/v1/host-event") bodies.push(body);
+				response.end(JSON.stringify({ degraded: false, accepted: true }));
+			});
+		});
+		await new Promise<void>(resolveListen => stub.listen(0, "127.0.0.1", resolveListen));
+		try {
+			const address = stub.address();
+			if (!address || typeof address === "string") throw new Error("stub did not listen");
+			mkdirSync(join(root, "station"), { recursive: true });
+			writeFileSync(join(root, "station", "sidecar.json"), JSON.stringify({
+				pid: process.pid, port: address.port, token: "0".repeat(64),
+			}));
+			const largeOutput = { content: `${"x".repeat(16_384)} mail owner@example.test` };
+			const run = await new Promise<{ code: number | string | null | undefined; stderr: string }>(done => {
+				const child = execFile(process.execPath, [cli, "post-tool-use"], {
+					encoding: "utf8", timeout: 30_000, env: process.env,
+				}, (error, _stdout, stderr) => done({ code: error ? error.code : 0, stderr }));
+				child.stdin?.end(JSON.stringify({
+					session_id: `${app}-hash-size`, cwd: repoRoot, tool_use_id: "tool-big",
+					tool_name: "Read", tool_input: { file_path: "README.md" }, tool_response: largeOutput,
+				}));
+			});
+			expect(run.code, run.stderr).toBe(0);
+			expect(bodies).toHaveLength(1);
+			const rawBody = bodies[0] ?? "";
+			expect(Buffer.byteLength(rawBody, "utf8")).toBeLessThan(1024);
+			expect(rawBody).not.toContain("x".repeat(64));
+			const sent = JSON.parse(rawBody) as { event: Record<string, unknown> };
+			expect(sent.event).not.toHaveProperty("input");
+			expect(sent.event).not.toHaveProperty("output");
+			expect(sent.event).toMatchObject({
+				kind: "tool",
+				toolName: "Read",
+				decision: "allow",
+				inputHash: sha256('{"file_path":"README.md"}'),
+				outputHash: sha256(JSON.stringify({ content: `${"x".repeat(16_384)} mail <email>` })),
+			});
+		} finally {
+			rmSync(join(root, "station", "sidecar.json"), { force: true });
+			await new Promise<void>(done => stub.close(() => done()));
+		}
+	});
 });
