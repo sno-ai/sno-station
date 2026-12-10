@@ -61,13 +61,15 @@ function productionDependencies(): WorkerDependencies {
 	};
 }
 
+const workerArgs = SKIN_ID === "grok" ? ["grok", "worker"] : ["worker"];
+
 export function startWorkerDetached(): void {
 	const entry = process.argv[1];
 	if (!entry) return;
 	mkdirSync(appStateRoot(), { recursive: true, mode: 0o700 });
 	const log = openSync(workerLogPath(), "a", 0o600);
 	try {
-		const child = spawn(process.execPath, [entry, "worker"], {
+		const child = spawn(process.execPath, [entry, ...workerArgs], {
 			detached: true,
 			stdio: ["ignore", log, log],
 			env: { ...process.env, SNO_PROFILE_DIR: profileRoot() },
@@ -96,36 +98,42 @@ export function cursorChildResult(status: number | null, stdout: string, stderr:
 	return { kind: "error", category: "transport", message: "empty-output" };
 }
 
-/**
- * Runs the child with HOME set to a fresh folder holding only the CLI login (Linux: a copy of auth.json;
- * macOS: a link to the login keychains) and a link to ~/.local/share, in an empty folder: measured to fire
- * none of the user's or a project's hooks. The Cursor variables of the hook that started this worker are removed.
- */
+/** Runs the selected CLI in an empty workspace with an isolated home and the CLI's login. */
 export async function runCursorChild(prompt: string, timeoutMs = CODING_SKIN_CHILD_DEADLINE_MS): Promise<ChildResult> {
 	if (timeoutMs <= 0) return { kind: "cancelled", reason: "deadline" };
 	const realHome = homedir();
-	const root = await mkdtemp(join(tmpdir(), "sno-cursor-child-"));
+	const grok = SKIN_ID === "grok";
+	const root = await mkdtemp(join(tmpdir(), `sno-${SKIN_ID}-child-`));
 	try {
 		const home = join(root, "home");
 		const work = join(root, "work");
-		await mkdir(join(home, ".local"), { recursive: true, mode: 0o700 });
-		await mkdir(join(home, ".config", "cursor"), { recursive: true, mode: 0o700 });
 		await mkdir(work, { mode: 0o700 });
-		await symlink(join(realHome, ".local", "share"), join(home, ".local", "share"));
-		await copyFile(join(realHome, ".config", "cursor", "auth.json"), join(home, ".config", "cursor", "auth.json")).catch(error => {
+		const authDir = grok ? join(home, ".grok") : join(home, ".config", "cursor");
+		await mkdir(authDir, { recursive: true, mode: 0o700 });
+		const source = grok ? process.env["GROK_HOME"] || join(realHome, ".grok") : join(realHome, ".config", "cursor");
+		await copyFile(join(source, "auth.json"), join(authDir, "auth.json")).catch(error => {
 			if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
 		});
-		if (process.platform === "darwin") {
+		if (!grok) {
+			await mkdir(join(home, ".local"), { recursive: true, mode: 0o700 });
+			await symlink(join(realHome, ".local", "share"), join(home, ".local", "share"));
+		}
+		if (!grok && process.platform === "darwin") {
 			await mkdir(join(home, "Library"), { mode: 0o700 });
 			await symlink(join(realHome, "Library", "Keychains"), join(home, "Library", "Keychains"));
 		}
 		const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env)
-			.filter(([key]) => !key.startsWith("CURSOR_") && key !== "SNO_REACH_ADDR"));
+			.filter(([key]) => !key.startsWith("CURSOR_") && key !== "SNO_REACH_ADDR" &&
+				!(grok && (key.startsWith("GROK_") || key === "CLAUDE_CONFIG_DIR" || key === "XDG_CONFIG_HOME"))));
 		env["HOME"] = home;
+		if (grok) env["GROK_DISABLE_AUTOUPDATER"] = "1";
+		const bin = grok ? "grok" : "cursor-agent";
+		const args = grok ? ["-p", "--trust", "--no-memory", "--permission-mode", "plan", "--output-format", "json"]
+			: ["-p", "--trust", "--mode", "ask", "--output-format", "json"];
 		const result = await new Promise<{ status: number | null; stdout: string; stderr: string; timedOut: boolean; error?: Error }>(resolve => {
 			// Its own process group: the CLI starts helpers (a TypeScript language server through npx) that outlive it
 			// and kept running after every run (observed 2026-10-10), so the whole group is killed once it exits.
-			const child = spawn("cursor-agent", ["-p", "--trust", "--mode", "ask", "--output-format", "json"], { cwd: work, env, detached: true });
+			const child = spawn(bin, args, { cwd: work, env, detached: true });
 			let stdout = "";
 			let stderr = "";
 			let status: number | null = null;
@@ -143,13 +151,31 @@ export async function runCursorChild(prompt: string, timeoutMs = CODING_SKIN_CHI
 			child.stdin.end(prompt);
 		});
 		if (result.timedOut) return { kind: "cancelled", reason: "deadline" };
-		if (result.error) return { kind: "error", category: "transport", message: `cursor-agent-${result.error.message}` };
-		const child = cursorChildResult(result.status, result.stdout, result.stderr);
-		console.log(JSON.stringify({ event: "cursor-child", status: result.status, result: child.kind === "ok" ? "ok" : child }));
+		if (result.error) return { kind: "error", category: "transport", message: `${bin}-${result.error.message}` };
+		const child = grok ? grokChildResult(result.status, result.stdout, result.stderr)
+			: cursorChildResult(result.status, result.stdout, result.stderr);
+		console.log(JSON.stringify({ event: `${SKIN_ID}-child`, status: result.status, result: child.kind === "ok" ? "ok" : child }));
 		return child;
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
+}
+
+function grokChildResult(status: number | null, stdout: string, stderr: string): ChildResult {
+	if (status === 0) {
+		try {
+			const result = z.object({ text: z.string().trim().min(1), stopReason: z.literal("end_turn") }).parse(JSON.parse(stdout));
+			return { kind: "ok", text: result.text };
+		} catch { /* An incomplete response cannot supply memory extraction. */ }
+	}
+	const output = `${stdout}\n${stderr}`;
+	if (/not logged in|unauthenticated|authentication required/i.test(output)) {
+		return { kind: "error", category: "auth", message: "Grok login required or expired" };
+	}
+	if (/rate limit|usage limit|quota exceeded/i.test(output)) {
+		return { kind: "error", category: "exhausted", message: "Grok usage limit reached" };
+	}
+	return { kind: "error", category: "transport", message: `grok-invalid-result-${status ?? "signal"}` };
 }
 
 function promptFromMessages(value: unknown): { model: string; prompt: string } | undefined {
@@ -296,10 +322,11 @@ export async function runWorker(dependencies: WorkerDependencies = productionDep
 		await readSpoolNames();
 		const client = await dependencies.connect();
 		const principal = client.principal || userInfo().username;
-		await client.init({ principal, project: "global", session: "cursor-worker", host: { sessionId: "cursor-worker" } }, {
+		const session = `${SKIN_ID}-worker`;
+		await client.init({ principal, project: "global", session, host: { sessionId: session } }, {
 			skinId: SKIN_ID, model: { baseUrl: callback.baseUrl, credential, model: MODEL_ID },
 		});
-		await writeHostWorkerRecord(profileRoot());
+		await writeHostWorkerRecord(profileRoot(), SKIN_ID === "grok" ? workerArgs : undefined);
 		console.log(JSON.stringify({ event: "worker-registered" }));
 		while (true) {
 			const entries = await readSpoolEntries();

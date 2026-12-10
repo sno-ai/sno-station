@@ -4,6 +4,8 @@ import { isAbsolute, join } from "node:path";
 import { observeAgentEvent, renderAgentStatusLine } from "@snoai/memory/coding-skin";
 import { doctor } from "./doctor.js";
 import { correctCommand, getCommand, recallCommand, rememberCommand, undoCommand } from "./explicit.js";
+import { SKIN_ID } from "./constants.js";
+import { configureGrok, grokEvents, runGrokHook } from "./grok.js";
 import { afterAgentResponse, preCompact, sessionEnd, sessionStart, stop, userPromptSubmit } from "./hooks.js";
 import { installCursor, uninstallCursor } from "./install.js";
 import { runWorker } from "./worker.js";
@@ -41,9 +43,20 @@ function cursorHome(args: string[], required: boolean): string {
 	return home;
 }
 
+const [command = "", ...args] = process.argv.slice(SKIN_ID === "grok" ? 3 : 2);
+const grokHome = option(args, "--grok-home");
+const grokHook = SKIN_ID === "grok" && grokEvents.has(command);
+
 async function main(): Promise<number> {
-	const [command = "", ...args] = process.argv.slice(2);
-	if (command === "status-line") return renderAgentStatusLine("cursor", option(args, "--sno-original") ?? "W10=", await readStdinText());
+	if (command === "status-line") return renderAgentStatusLine(SKIN_ID, option(args, "--sno-original") ?? "W10=", await readStdinText());
+	if (grokHook) {
+		await runGrokHook(command, await readStdin());
+		return 0;
+	}
+	if ((grokHome || SKIN_ID === "grok") && ["install", "uninstall", "doctor"].includes(command)) {
+		process.stdout.write(`${await configureGrok(command, grokHome)}\n`);
+		return 0;
+	}
 	const hook = HOOKS[command];
 	if (hook) {
 		const input = await readStdin();
@@ -86,11 +99,14 @@ async function main(): Promise<number> {
 	return 2;
 }
 
-const command = process.argv[2] ?? "";
 main().then(code => {
 	process.exitCode = code;
-	if (command in HOOKS || command === "worker") process.stdout.write("", () => process.exit(code));
+	if (grokHook || command in HOOKS || command === "worker") process.stdout.write("", () => process.exit(code));
 }, error => {
+	if (grokHook) {
+		process.stderr.write(`${JSON.stringify({ event: command, reason: String(error), impact: "Grok hook did not finish" })}\n`, () => process.exit(0));
+		return;
+	}
 	if (command in HOOKS) {
 		// Unreadable hook input: Cursor still gets an empty answer and the conversation continues.
 		process.stderr.write(`${JSON.stringify({ event: command, reason: "invalid-input", impact: "hook did nothing" })}\n`);
