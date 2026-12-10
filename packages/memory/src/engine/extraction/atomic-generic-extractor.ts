@@ -177,12 +177,22 @@ function renderAtomicLaneContext(input: AtomicGenericExtractionInput): string {
 		else if (following.length > 0) following.pop();
 		else break;
 	}
+	let instructionIncluded = false;
+	const take = (value: unknown): string => {
+		const rendered = renderAtomicPromptData(value, locale, { includeInstruction: !instructionIncluded }).value;
+		instructionIncluded = true;
+		return rendered;
+	};
 	return [
 		`session_date_time: ${input.sessionDateTime ?? "unknown"}`,
-		atomicExtractionSkillReference("surrounding-context"),
-		`preceding_context: ${renderAtomicPromptData(preceding, locale).value}`,
-		`following_context: ${renderAtomicPromptData(following, locale).value}`,
-		`transcript:\n${renderAtomicPromptData(turns, locale).value}`,
+		...(preceding.length === 0 && following.length === 0
+			? []
+			: [
+					atomicExtractionSkillReference("surrounding-context"),
+					...(preceding.length === 0 ? [] : [`preceding_context: ${take(preceding)}`]),
+					...(following.length === 0 ? [] : [`following_context: ${take(following)}`]),
+				]),
+		`transcript:\n${take(turns)}`,
 	].join("\n\n");
 }
 
@@ -206,7 +216,7 @@ export function buildAtomicEnrichmentPrompt(
 		`relation_dictionary: ${JSON.stringify(relationDictionary.relations)}`,
 		`response_schema: ${JSON.stringify(ATOMIC_ENRICHMENT_RESPONSE_JSON_SCHEMA)}`,
 		renderAtomicLaneContext(input),
-		`facts:\n${renderAtomicPromptData(facts, input.locale ?? DEFAULT_LOCALE).value}`,
+		`facts:\n${renderAtomicPromptData(facts, input.locale ?? DEFAULT_LOCALE, { includeInstruction: false }).value}`,
 	].join("\n\n");
 }
 

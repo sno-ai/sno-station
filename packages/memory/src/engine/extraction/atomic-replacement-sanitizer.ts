@@ -287,10 +287,12 @@ export function numberAtomicTurns(
 export function renderAtomicPromptData(
 	value: unknown,
 	locale: Locale = DEFAULT_LOCALE,
+	{ includeInstruction = true }: { includeInstruction?: boolean } = {},
 ): AtomicSanitized<string> {
 	const sanitized = sanitizeAtomicPromptValue(value, locale);
+	const block = `<take>\n${JSON.stringify(sanitized.value)}\n</take>`;
 	return {
-		value: `${ATOMIC_DATA_INSTRUCTION}\n<take>\n${JSON.stringify(sanitized.value)}\n</take>`,
+		value: includeInstruction ? `${ATOMIC_DATA_INSTRUCTION}\n${block}` : block,
 		matched: sanitized.matched,
 	};
 }
