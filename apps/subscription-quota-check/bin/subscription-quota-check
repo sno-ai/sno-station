@@ -1120,7 +1120,7 @@ pick_candidate() {
 	case "$agent" in claude-code) cli=claude ;; cursor) cli=cursor-agent ;; esac
 	# Gemini runs the Antigravity CLI, or the Gemini CLI where agy is absent.
 	if [[ "$agent" == gemini ]] && command -v agy >/dev/null; then cli=agy; fi
-	if [[ "$agent" != opencode ]] && ! command -v "$cli" >/dev/null; then
+	if ! command -v "$cli" >/dev/null; then
 		printf '%s: agent %s command lookup failed: CLI not on PATH\n' "$PROG" "$agent" >&2
 		reason='unavailable'
 		detail="$cli command not found on PATH"

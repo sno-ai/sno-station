@@ -90,6 +90,13 @@ if [[ ${1:-} != openclaw ]]; then
   run --pick review --from grok
   check 'The picker offers the resolved OpenCode model' '[.chosen.agent,.chosen.provider,.chosen.model,.chosen.verdict]' \
     '["opencode","openai","fixture-model","go"]'
+  mkdir -p "$WORK/no-opencode"
+  for tool in awk bash cat codex date grep grok head jq mkfifo mktemp rm sleep sqlite3 timeout uname; do
+    ln -s "$(command -v "$tool")" "$WORK/no-opencode/$tool"
+  done
+  PATH="$WORK/no-opencode" run --pick review --from grok
+  check 'The picker skips OpenCode when its CLI is missing despite shared quota headroom' \
+    "[$RC,.chosen,.candidates,[.skipped[] | [.agent,.reason]]]" '[0,null,[],[["opencode","unavailable"]]]'
   STUB_CODEX_MODE=silent run --agent opencode
   check 'Failed Codex read leaves OpenCode quota unreadable' "[$RC,.vendor.state,.vendor.reason]" \
     '[3,"unreadable","Codex quota read failed"]'
