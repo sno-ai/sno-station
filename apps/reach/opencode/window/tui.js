@@ -9,7 +9,8 @@ const exec = promisify(execFile);
 export default {
   id: "sno-reach-window",
   setup(ctx) {
-    if (!process.env.TMUX_PANE) return;
+    const terminal = process.env.TMUX_PANE || (process.env.ORCA_TAB_ID && process.env.ORCA_TERMINAL_HANDLE);
+    if (!terminal) return;
     let previous;
     let logged;
     let running = false;
@@ -32,7 +33,7 @@ export default {
         if (logged === session) return;
         logged = session;
         const root = process.env.SNO_REACH_ROOT || join(homedir(), ".local/state/sno-reach");
-        const line = `reach opencode: update the session in pane ${process.env.TMUX_PANE} failed (${error.code || error.name})\n`;
+        const line = `reach opencode: update the session in terminal ${terminal} failed (${error.code || error.name})\n`;
         try { appendFileSync(join(root, "reach.log"), line); }
         catch { process.stderr.write(line); }
       } finally {
