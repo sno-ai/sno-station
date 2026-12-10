@@ -10,6 +10,7 @@ import { connect, type Mutation, type ScopeCtx } from "@snoai/memory/client";
 import {
 	CODING_SKIN_MANUAL_SESSION_ID,
 	CODING_SKIN_SESSION_QUERY,
+	isTemporaryDirectory,
 	loadedFilesAtStart,
 	observeAgentEvent,
 	snoProgramPath,
@@ -105,7 +106,7 @@ async function hook(action: string): Promise<string> {
 		const { recall } = config;
 		if (action === "stop") {
 			const { turn_id, prompt, last_assistant_message } = event;
-			if (config.capture.ambient && turn_id && last_assistant_message) {
+			if (config.capture.ambient && turn_id && last_assistant_message && !isTemporaryDirectory(event.cwd)) {
 				const at = Date.now();
 				await withOpenCodeModel(scope, config.modelCalls.E1[config.mode] === "host", async client => {
 					const signal = AbortSignal.timeout(100_000);

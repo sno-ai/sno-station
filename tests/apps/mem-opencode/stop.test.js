@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -12,8 +12,9 @@ import { writeSettingsFixture } from "../../packages/memory/fixtures/settings-fi
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../../../apps/mem-opencode/src/cli.ts", import.meta.url));
 
-it("commits a parked turn before closing the OpenCode model callback", async () => {
+async function stopTurn(temporary) {
 	const profile = await mkdtemp(join(tmpdir(), "sno-opencode-stop-"));
+	const argsPath = join(profile, "opencode-args.json");
 	let model;
 	let parked;
 	let committed;
@@ -52,6 +53,7 @@ it("commits a parked turn before closing the OpenCode model callback", async () 
 			memoryPackage: { path: profile },
 		});
 		await writeFile(join(profile, "opencode"), `#!${process.execPath}
+require("node:fs").writeFileSync(${JSON.stringify(argsPath)}, JSON.stringify(process.argv.slice(2)));
 console.log(JSON.stringify({ type: "text", part: { text: "Use UTC in logs." } }));
 `, { mode: 0o700 });
 		await new Promise(resolve => sidecar.listen(0, "127.0.0.1", resolve));
@@ -64,16 +66,32 @@ console.log(JSON.stringify({ type: "text", part: { text: "Use UTC in logs." } })
 			env: { PATH: profile + delimiter + process.env.PATH, HOME: profile, TMPDIR: profile, SNO_PROFILE_DIR: profile },
 		});
 		stop.child.stdin.end(JSON.stringify({
-			session_id: "ses_stop_capture", cwd: profile, turn_id: "msg_stop_capture",
+			session_id: "ses_stop_capture", cwd: temporary ? profile : process.cwd(), turn_id: "msg_stop_capture",
 			prompt: "Use UTC in logs.", last_assistant_message: "I will use UTC.",
 		}));
 		const { stdout } = await stop;
-		expect(stdout).toBe("{}\n");
-		expect(committed).toEqual({ turnId: "msg_stop_capture", memory: "Use UTC in logs." });
-		await expect(fetch(`${model.baseUrl}/chat/completions`)).rejects.toHaveProperty("cause.code", "ECONNREFUSED");
+		const args = committed ? JSON.parse(await readFile(argsPath, "utf8")) : [];
+		return { stdout, committed, args, modelUrl: model?.baseUrl };
 	} finally {
 		sidecar.closeAllConnections();
 		await new Promise(resolve => sidecar.close(resolve));
 		await rm(profile, { recursive: true, force: true });
 	}
+}
+
+it("commits a parked turn using the default OpenCode model in an archived session", async () => {
+	const { stdout, committed, args, modelUrl } = await stopTurn(false);
+	expect(stdout).toBe("{}\n");
+	expect(committed).toEqual({ turnId: "msg_stop_capture", memory: "Use UTC in logs." });
+	await expect(fetch(`${modelUrl}/chat/completions`)).rejects.toHaveProperty("cause.code", "ECONNREFUSED");
+	expect({
+		model: args.some(arg => arg === "-m" || arg === "--model" || arg.startsWith("--model=")),
+		archived: args.includes("--archived"),
+	}).toEqual({ model: false, archived: true });
+}, 7_000);
+
+it("stores no memory when an OpenCode turn ends in a temporary directory", async () => {
+	const { stdout, committed } = await stopTurn(true);
+	expect(stdout).toBe("{}\n");
+	expect(committed).toBeUndefined();
 }, 7_000);
