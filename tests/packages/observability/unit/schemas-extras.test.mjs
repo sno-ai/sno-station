@@ -70,7 +70,7 @@ describe("schemas — extras", () => {
 	});
 
 	it("AGENT_IDS is the strict closed enum from the API contract §2.1", () => {
-		assert.deepEqual([...AGENT_IDS].sort(), ["claude-code", "codex", "cursor", "gemini", "hermes", "openclaw"].sort());
+		assert.deepEqual([...AGENT_IDS].sort(), ["claude-code", "codex", "cursor", "gemini", "grok", "hermes", "openclaw", "opencode"]);
 		assert.equal(parseEventInput({
 			event_type: "session.start",
 			lane: "memory",

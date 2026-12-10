@@ -55,7 +55,7 @@ export class PluginObservability {
 	private readonly runtime: ObserveRuntime | undefined;
 	readonly logger: ObserveLogger | undefined;
 	private readonly pending = new Set<Promise<void>>();
-	readonly agentId: AgentId;
+	readonly agentId: PluginConfig["observe"]["agentId"];
 	readonly enabled: boolean;
 	readonly aggregator: CostAggregator = new CostAggregator();
 
@@ -177,7 +177,7 @@ export class PluginObservability {
 				kind,
 				component: {
 					"claude-code": "mem-claude", codex: "mem-codex", cursor: "mem-cursor", gemini: "mem-gemini",
-					openclaw: "mem-claw", hermes: "mem-hermes", opencode: "mem-opencode",
+					openclaw: "mem-claw", hermes: "mem-hermes", opencode: "mem-opencode", grok: "mem-cursor",
 				}[this.agentId],
 				context: kind.split(":", 1)[0] ?? kind,
 				message_hash: messageHash,

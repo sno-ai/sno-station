@@ -1,3 +1,5 @@
+import { AGENT_IDS } from "./types.js";
+
 export class SnoObserveError extends Error {
 	readonly code: string;
 
@@ -12,7 +14,7 @@ export class InvalidAgentIdError extends SnoObserveError {
 	constructor(agentId: string) {
 		super(
 			"invalid_agent_id",
-			`agent_id must be one of openclaw, hermes, claude-code, codex: ${agentId}`,
+			`agent_id must be one of ${AGENT_IDS.join(", ")}: ${agentId}`,
 		);
 	}
 }
