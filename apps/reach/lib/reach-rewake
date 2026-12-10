@@ -205,14 +205,62 @@ claim() {
     return "$rc"
 }
 
+resume_grok() {
+    local address="$1" card="$2" id="$3" action="$4" grok_path startup
+    if ! grok_path="$(command -v grok)"; then
+        log "$card" "wake Grok session $id for $address: grok not found on PATH; card remains in the inbox"
+        return 74
+    fi
+    [[ "$grok_path" == /* ]] || grok_path="$PWD/$grok_path"
+    # The separate session survives sno-reach's process group cleanup. Report
+    # startup only after Popen has confirmed that the Grok executable ran.
+    if ! IFS= read -r -t "$((deadline - SECONDS))" startup < <(
+        exec {cards_fd}<&-
+        exec env -u TMUX -u TMUX_PANE -u SNO_REACH_ADDR python3 -c '
+import os
+import subprocess
+import sys
+
+grok_path, log_path, card, address, session, cue = sys.argv[1:]
+try:
+    os.setsid()
+    grok = subprocess.Popen(
+        [grok_path, "-p", cue, "--resume", session], start_new_session=True,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+except OSError as error:
+    print(error, flush=True)
+    sys.exit(74)
+
+print("started", flush=True)
+sys.stdout.close()
+outcome = f"exit {grok.wait()}"
+with open(log_path, "a") as log:
+    log.write(f"reach rewake {card}: wake Grok session {session} for {address}: {outcome}\n")
+' "$grok_path" "$root/reach.log" "$card" "$address" "$id" "$action" </dev/null 2>/dev/null
+    ); then
+        startup='launcher did not report startup'
+    fi
+    if [[ "$startup" != started ]]; then
+        log "$card" "wake Grok session $id for $address: $startup; card remains in the inbox"
+        return 74
+    fi
+}
+
 resume_card() {
-    local address="$1" card="$2" id="$3" work="$4" record at action
-    record="$station/handoff/${session[$address]}.md"
-    if [[ ! -f "$record" ]]; then log "$record" "resume $card: session progress record is missing"; return 74; fi
-    at="$(date -u '+%Y-%m-%d %H:%M UTC')" || return 74
+    local address="$1" card="$2" id="$3" work="$4" harness="$5" record at action
+    if [[ "$harness" != grok ]]; then
+        record="$station/handoff/${session[$address]}.md"
+        if [[ ! -f "$record" ]]; then log "$record" "resume $card: session progress record is missing"; return 74; fi
+        at="$(date -u '+%Y-%m-%d %H:%M UTC')" || return 74
+    fi
     printf -v action 'First read the progress of Reach card %q (Message-ID %s) by running this exact command: `SNO_REACH_ROOT=%q SNO_REACH_ADDR=%q sno reach state --work %q`. Stop if it is final or someone else holds it. Check every outside action before repeating it. Ask the developer about any action you cannot confirm. Read the original card itself and continue its work. Reply on that card with --state completed or --state failed when the work ends. Resume try at %s.' \
         "$card" "$id" "$root" "$address" "$work" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-    run sno heartbeat --due-set "$record" "$at" "$action"
+    if [[ "$harness" == grok ]]; then
+        resume_grok "$address" "$card" "${session[$address]}" "$action"
+    else
+        run sno heartbeat --due-set "$record" "$at" "$action"
+    fi
 }
 
 linked_card_exists() {
@@ -280,9 +328,10 @@ for seat in "$root"/*@"$host"/seat.json; do
         [[ -z "$automatic" || "${automatic,,}" == no ]] || continue
         [[ "$no_reply" != true ]] || continue
         if [[ -z "$liveness" ]]; then
-            opencode_session=''
+            harness='' opencode_session=''
             if [[ -f "$maildir/reachable.json" ]]; then
-                opencode_session="$(jq -r 'select(.harness == "opencode") | .opencode_session // empty' "$maildir/reachable.json")" || failed=74
+                registration="$(jq -r 'if .harness == "opencode" then "opencode " + (.opencode_session // "") else .harness // "" end' "$maildir/reachable.json")" || failed=74
+                read -r harness opencode_session <<<"$registration"
             fi
             if ! liveness="$(seat_liveness "$address" "$opencode_session")"; then
                 log "$address" 'inspect seat liveness: process or terminal inventory failed'
@@ -359,8 +408,8 @@ for seat in "$root"/*@"$host"/seat.json; do
             ' >/dev/null <<<"$progress"; then continue; fi
         fi
         [[ "$liveness" == dead ]] || continue
-        if claim "$address" "$card" resume && ! resume_card "$address" "$card" "$id" "$work"; then
-            log "$card" "resume $address: due entry was not written"
+        if claim "$address" "$card" resume && ! resume_card "$address" "$card" "$id" "$work" "$harness"; then
+            if [[ "$harness" != grok ]]; then log "$card" "resume $address: due entry was not written"; fi
             failed=74
         fi
     done
