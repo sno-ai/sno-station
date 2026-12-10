@@ -29,6 +29,7 @@ nearest_agent() {
             codex | codex-*) printf 'codex\n'; return ;;
             cursor-agent) printf 'cursor\n'; return ;;
             grok) printf 'grok\n'; return ;;
+            opencode | opencode-pty) printf 'opencode\n'; return ;;
             hermes) printf 'hermes\n'; return ;;
             openclaw) printf 'openclaw\n'; return ;;
             agy) printf 'gemini\n'; return ;;

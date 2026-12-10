@@ -22,12 +22,23 @@ nearest="$(nearest_agent)"
 if [[ "$nearest" == grok || ( -z "$nearest" && -v GROK_AGENT ) ]]; then
     [[ "${GROK_AGENT_HOST_RUN_KIND:-}" == interactive ]] || exit 1
 fi
-if [[ -n "${SNO_REACH_ADDR:-}" ]]; then
+opencode=no
+if [[ "$nearest" == opencode || ( -z "$nearest" && ( -v OPENCODE || -v OPENCODE_SESSION_ID ) ) ]]; then
+    opencode=yes
+fi
+if [[ "$opencode" == no && -n "${SNO_REACH_ADDR:-}" ]]; then
     printf '%s\n' "$SNO_REACH_ADDR"
     exit 0
 fi
 shopt -s nullglob
 records=("$root"/*/reachable.json)
+if [[ "$opencode" == yes ]]; then
+    [[ -n "${OPENCODE_SESSION_ID:-}" ]] && (("${#records[@]}")) || exit 1
+    jq -ers --arg session "$OPENCODE_SESSION_ID" '
+        [.[] | select(.harness == "opencode" and .opencode_session == $session) | .address] |
+        select(length == 1) | .[0]' "${records[@]}" && exit 0
+    exit 1
+fi
 # A Codex conversation is its thread. Under the app-server the window variables name the window that
 # started it, so there they identify nothing.
 if [[ "$nearest" == codex ]]; then
