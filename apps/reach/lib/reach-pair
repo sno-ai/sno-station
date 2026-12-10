@@ -141,7 +141,9 @@ while IFS= read -r agent; do
         if ((rc != 0)) && [[ -s "$scratch/auth.err" ]]; then cat "$scratch/auth.err" >&2; fi
         continue
     fi
-    if [[ "$kind" == opencode ]]; then vendor="$provider"
+    # OpenCode often reaches a model through a reseller (github-copilot, openrouter); the model names the vendor.
+    if [[ "$kind" == opencode ]]; then
+        vendor="$(model_vendor "$provider" "${model#*/}")"; [[ -n "$vendor" ]] || vendor="$provider"
     else vendor="$(model_vendor "$provider" "$model")"; fi
     candidates+=("$agent"); kinds+=("$kind"); models+=("$model"); providers+=("$provider"); vendors+=("${vendor:-unknown}")
 done < <(jq -nr --arg order "$order" '$order | split(",")[] | gsub("^\\s+|\\s+$"; "")')
