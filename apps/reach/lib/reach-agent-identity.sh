@@ -16,7 +16,7 @@ read_processes() {
     done < <(ps -A -o pid= -o ppid= -o comm= 2>/dev/null)
 }
 
-# Prints claude-code, codex, cursor, gemini, hermes or openclaw for the nearest agent, or nothing.
+# Prints the harness of the nearest agent, or nothing.
 nearest_agent() {
     local pid=$$
     read_processes
@@ -28,6 +28,7 @@ nearest_agent() {
         case "${PROCESS_NAME[$pid]-}" in
             codex | codex-*) printf 'codex\n'; return ;;
             cursor-agent) printf 'cursor\n'; return ;;
+            grok) printf 'grok\n'; return ;;
             hermes) printf 'hermes\n'; return ;;
             openclaw) printf 'openclaw\n'; return ;;
             agy) printf 'gemini\n'; return ;;
