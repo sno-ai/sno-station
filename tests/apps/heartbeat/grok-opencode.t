@@ -15,7 +15,18 @@ cat >"$work/bin/grok" <<'EOF'
 #!/bin/bash
 set -eu
 if [[ ${1-} == --tool ]]; then shift; "$@"; exit; fi
+if [[ ${1-} == --hold ]]; then
+  shift
+  export GROK_HOLDER_PID=$$
+  printf '[{"session_id":"grok-held","pid":%s,"opened_at":1796911202}]\n' "$$" >"$GROK_HOME/active_sessions.json"
+  "$@"
+  exit
+fi
 if [[ ${1-} == -p && $# == 4 && $3 == --resume ]]; then
+  if [[ $4 == grok-held && -n ${GROK_HOLDER_PID:-} ]] && kill -0 "$GROK_HOLDER_PID" 2>/dev/null; then
+    printf "session '%s' is open in another grok process (pid %s); use --fork-session\n" "$4" "$GROK_HOLDER_PID" >&2
+    exit 1
+  fi
   printf '%s %s\n' "$4" "$2" >>"$work/resumed"
   exit 0
 fi
@@ -94,4 +105,13 @@ GROK_SESSION_ID=grok-original grok --tool claude "$SCRIPT" --interval 1s --label
   --max-ticks 1 -- echo nested >"$work/nested.arm"
 expect 'Nested Claude owns its own watch' "$work/nested.log" 'owner=claude-outside'
 absent 'Nested Claude does not prompt its parent Grok session' "$work/resumed" '[nested]'
+
+env -u TMUX -u TMUX_PANE GROK_SESSION_ID=grok-held GROK_AGENT_HOST_RUN_KIND=interactive \
+  grok --hold "$SCRIPT" --interval 1s --label held --log "$work/held.log" --max-ticks 2 -- echo held-progress >"$work/held.arm"
+expect 'Grok outside tmux tells the caller where ticks go' "$work/held.arm" "ticks only reach the log $work/held.log"
+absent 'Grok outside tmux does not promise conversation messages' "$work/held.arm" 'Ticks arrive in this conversation'
+absent 'Grok outside tmux does not promise a conversation ending' "$work/held.arm" 'an ending always arrives'
+expect 'The held session still records the second tick' "$work/held.log" '[held] tick=2 ok held-progress'
+expect 'The held session still records the ending' "$work/held.log" '[held] tick=2 STOPPED: reached --max-ticks 2'
+absent 'Heartbeat does not try to resume the held session' "$work/held.log" 'is open in another grok process'
 ((failures == 0))

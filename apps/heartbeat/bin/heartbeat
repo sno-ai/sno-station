@@ -167,11 +167,14 @@ gemini_conversation() {
 timed_runtime() {
   [[ -n ${GROK_SESSION_ID:-}${OPENCODE_SESSION_ID:-} ]] || return 0
   local nearest
-  nearest="$(ps -A -o pid=,ppid=,comm= | awk -v pid="$$" -v claude="${CLAUDE_PID:-}" '
-    { parent[$1]=$2; name[$1]=$3; sub(/^.*\//, "", name[$1]) }
+  nearest="$(ps -A -o pid=,ppid=,comm=,args= | awk -v pid="$$" -v claude="${CLAUDE_PID:-}" '
+    {
+      parent[$1]=$2; name[$1]=$3; sub(/^.*\//, "", name[$1])
+      gemini[$1]=(name[$1] ~ /^(node|MainThread)$/ && ($0 " ") ~ /(\/bin\/gemini |@google\/gemini-cli)/)
+    }
     END {
       for (p=pid; p in parent; p=parent[p]) {
-        if (p == claude || name[p] ~ /^(claude|codex(-.*)?|cursor-agent|agy|gemini|hermes|openclaw)$/) { print "other"; exit }
+        if (p == claude || gemini[p] || name[p] ~ /^(claude|codex(-.*)?|cursor-agent|agy|gemini|hermes|openclaw)$/) { print "other"; exit }
         if (name[p] == "grok") { print "grok"; exit }
         if (name[p] ~ /^opencode(-pty)?$/) { print "opencode"; exit }
       }
@@ -1014,23 +1017,33 @@ gemini_deliver() {
   rm -f -- "$err"
 }
 
-# Find the window by its current session, rather than typing into an inherited pane.
-# /clear leaves older rows for the same process. A live Grok in the pane must own the
-# newest row for the arming session, or the tick goes through headless resume.
-grok_pane() {
+# Find the current holder's pane, log to a file while the session is held without one,
+# or resume an unheld session. /clear leaves older rows for the same process.
+grok_route() {
   local pids panes
-  pids="$(jq -r --arg id "$timed_session" 'group_by(.pid)[] | max_by(.opened_at)
-    | select(.session_id == $id) | .pid' "${GROK_HOME:-$HOME/.grok}/active_sessions.json" 2>/dev/null)" || return 0
-  [[ -n $pids ]] || return 0
-  panes="$(tmux list-panes -a -F '#{pane_pid} #{pane_id}' 2>/dev/null)" || return 0
-  ps -A -o pid=,ppid=,comm=,args= | awk -v pids="$pids" -v panes="$panes" '
-    { parent[$1]=$2; if ($3 ~ /(^|\/)grok$/ && $0 !~ / (-p|--print|--prompt|--prompt-file)([ =]|$)/) interactive[$1]=1 }
+  if ! pids="$(jq -r --arg id "$timed_session" 'group_by(.pid)[] | max_by(.opened_at)
+    | select(.session_id == $id) | .pid' "${GROK_HOME:-$HOME/.grok}/active_sessions.json" 2>/dev/null)" || [[ -z $pids ]]; then
+    printf 'print'
+    return 0
+  fi
+  panes="$(tmux list-panes -a -F '#{pane_pid} #{pane_id}' 2>/dev/null)" || panes=''
+  ps -A -o pid=,ppid=,stat=,comm=,args= | awk -v pids="$pids" -v panes="$panes" '
+    {
+      parent[$1]=$2
+      if ($3 !~ /^Z/ && $4 ~ /(^|\/)grok$/)
+        interactive[$1]=($0 !~ / (-p|--print|--prompt|--prompt-file)([ =]|$)/)
+    }
     END {
       count=split(panes, rows, "\n")
       for (i=1; i<=count; i++) { split(rows[i], fields, " "); pane[fields[1]]=fields[2] }
       count=split(pids, ids, "\n")
-      for (i=1; i<=count; i++) if (ids[i] in interactive)
+      for (i=1; i<=count; i++) {
+        if (!(ids[i] in interactive)) continue
+        held=1
+        if (!interactive[ids[i]]) continue
         for (p=ids[i]; p in parent; p=parent[p]) if (p in pane) { print pane[p]; exit }
+      }
+      print (held ? "log" : "print")
     }'
 }
 
@@ -1038,7 +1051,8 @@ timed_name='' timed_route=''
 case "$timed_agent" in
   grok)
     timed_name=Grok
-    if [[ -n $(grok_pane) ]]; then timed_route=pane; else timed_route=print; fi
+    timed_route="$(grok_route)"
+    [[ $timed_route != %* ]] || timed_route=pane
     ;;
   opencode) timed_name=OpenCode; timed_route=api ;;
 esac
@@ -1145,7 +1159,10 @@ claimed=1
 # nothing, and heard nothing; the line telling it to attach a reader was in the skill, was read,
 # and was skipped. So the instruction is printed here instead, at the one moment it cannot be
 # skipped: in the output the agent reads immediately after arming.
-if [[ -n $timed_route ]]; then
+if [[ $timed_route == log ]]; then
+  printf 'heartbeat: armed from Grok conversation %s. The session is held without an interactive tmux pane, so ticks only reach the log %s while it stays held there.\n' \
+    "$timed_session" "$log_path"
+elif [[ -n $timed_route ]]; then
   printf 'heartbeat: armed from %s conversation %s. Ticks arrive in this conversation as messages (%s route); attach no reader.\n' \
     "$timed_name" "$timed_session" "$timed_route"
   [[ $timed_route == pane ]] ||
@@ -1206,8 +1223,11 @@ say() {
     || gemini_deliver "$line"
   [[ -n $route && $1 != started\ * ]] || return 0
   if [[ $timed_agent == grok ]]; then
-    pane="$(grok_pane)"
-    if [[ -n $pane ]]; then route=pane; else route=print; fi
+    route="$(grok_route)"
+    case "$route" in
+      %*) pane="$route"; route=pane ;;
+      log) return 0 ;;
+    esac
   fi
   [[ $route != pane && $tick -eq 1 && ( $1 == waiting || $1 == ok\ * || $1 == hook\ * ) ]] || timed_deliver "$line" "$route" "$pane"
 }

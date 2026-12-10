@@ -26,9 +26,10 @@ export HEARTBEAT_STATE="$work/state" SNO_PROFILE_DIR="$work/profile" SCRIPT work
 # tmux runs pane commands through the login shell, whose startup files can put the real agy and
 # gemini ahead of the fakes: panes use bash, an empty home, and the fakes by absolute path.
 export HOME="$work/home" SHELL=/bin/bash
+export GROK_HOME="$work/grok"
 mkdir -p "$HOME"
 unset HEARTBEAT_OWNER CLAUDECODE CURSOR_AGENT CURSOR_CONVERSATION_ID ANTIGRAVITY_CONVERSATION_ID GEMINI_CLI \
-  SNO_REACH_ADDR TMUX TMUX_PANE
+  GROK_SESSION_ID OPENCODE_SESSION_ID SNO_REACH_ADDR TMUX TMUX_PANE
 # Started from a Claude Code shell, a Gemini conversation inherits its session id.
 export CLAUDE_CODE_SESSION_ID=claude-session-outside
 conversation=9408b825-65ba-48fc-831c-8ca61fb6dbb0 cli_conversation=56119ee2-2770-4b7a-8916-c9c02f3291f1
@@ -56,7 +57,7 @@ EOF
 cat >"$work/bin/gemini" <<EOF
 #!/bin/bash
 if [[ "\${1-}" == -r ]]; then printf '%s\n' "\$*" >>"$work/gemini-calls"; exit 0; fi
-exec -a node bash -c 'source "\$1"; exit \$?' "\$0" "$work/gemini-session.sh" "\$@"
+exec -a node "$work/bin/MainThread" -c 'source "\$1"; exit \$?' "\$0" "$work/gemini-session.sh" "\$@"
 EOF
 # Arguments: <mode pane|print> <output file> <heartbeat arguments...>
 cat >"$work/gemini-session.sh" <<EOF
@@ -68,6 +69,7 @@ if [[ "\$mode" == print ]]; then "$SCRIPT" "\$@" >"\$out" 2>&1; exit; fi
 cat >"\$out"
 EOF
 chmod +x "$work/bin/agy" "$work/bin/gemini"
+cp "$(command -v bash)" "$work/bin/MainThread"
 export PATH="$work/bin:$PATH"
 tmux -L "$socket" -f /dev/null new-session -d -s shell "cat >'$work/shell.txt'"
 tmux -L "$socket" new-session -d -s agy "'$work/bin/agy' '$work/agy-pane.txt'"
@@ -121,6 +123,22 @@ gemini print "$work/cli-end.out" --interval 1s --label cli-end --log "$work/cli-
 expect 'gemini print: an ending inside the first interval still reaches the conversation' "$work/gemini-calls" '[cli-end] tick=1 STOPPED'
 if grep -q '\[cli-end\] tick=1 ok' "$work/gemini-calls"; then fail 'gemini print: the tick-1 line itself stays out' "$(cat "$work/gemini-calls")"
 else ok 'gemini print: the tick-1 line itself stays out'; fi
+
+cat >"$work/bin/grok" <<'EOF'
+#!/bin/bash
+[[ $1 == --tool ]] || exit 2
+shift
+"$@"
+exit $?
+EOF
+chmod +x "$work/bin/grok"
+: >"$work/gemini-calls"
+GROK_SESSION_ID=grok-parent grok --tool gemini print "$work/cli-nested.out" --interval 1s --label cli-nested \
+  --log "$work/cli-nested.log" --max-ticks 2 -- echo nested-gemini-tick
+expect 'Gemini under Grok owns the heartbeat' "$work/cli-nested.log" 'owner=56119ee2-2770-4b7a-8916-c9c02f3291f1'
+expect 'Gemini under Grok receives the second tick in its own session' "$work/gemini-calls" \
+  '-r 56119ee2-2770-4b7a-8916-c9c02f3291f1 --skip-trust -p '
+expect 'Gemini under Grok receives the nested tick' "$work/gemini-calls" '[cli-nested] tick=2 ok nested-gemini-tick'
 
 ((failures == 0)) || { printf 'heartbeat gemini: %d FAILED\n' "$failures"; exit 1; }
 printf 'heartbeat gemini: ALL PASS\n'
