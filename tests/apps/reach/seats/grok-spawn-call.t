@@ -122,3 +122,20 @@ until (( $(tmux -L "$SERVER" capture-pane -pt "$pane" | grep -Fc GROK-RING-RECEI
     sleep 0.05
 done
 pass 'rewake recognizes the live Grok pane from its real process name'
+
+# macOS ps prints the command name as the program's full path.
+mkdir "$WORK/macps"
+real_ps="$(command -v ps)"
+cat >"$WORK/macps/ps" <<SH
+#!/bin/bash
+"$real_ps" "\$@" | awk '\$3 == "grok" { \$3 = "/Users/dev/.grok/bin/grok" } 1'
+SH
+chmod +x "$WORK/macps/ps"
+id="rewake-grok-macos@$HOST"
+card "$id" "$SENDER" "$seat" decision grok-rewake-macos | reach send --as "$SENDER" --no-ring
+before="$(tmux -L "$SERVER" capture-pane -pt "$pane" | grep -Fc GROK-RING-RECEIVED)"
+PATH="$WORK/macps:$PATH" invoke rewake
+expect_rc 0
+jq -se --arg id "<$id>" 'any(.[]; .msg_id == $id and .outcome == "rang-unverified")' "$SNO_REACH_RING_LOG" >/dev/null ||
+    fail 'rewake did not ring when ps prints the full program path'
+pass 'rewake recognizes a live Grok whose command name is a full path'
