@@ -364,7 +364,7 @@ describe("Claude worker callback with an empty spool", () => {
 			return { kind: "ok", text: "child answer" };
 		};
 		await runWorker(fixture.deps);
-		expect(children).toEqual(["user: ANSWERED"]);
+		expect(children).toEqual(["ANSWERED"]);
 	}, 60_000);
 
 	// Calls at 0 (registration), 30 s, 150 s and 200 s: the worker exits exactly 2 minutes after the
@@ -373,7 +373,7 @@ describe("Claude worker callback with an empty spool", () => {
 		const fixture = callbackWorker([30_000, 150_000, 200_000]);
 		expect(await runWorker(fixture.deps)).toBe("drained");
 		expect(fixture.served).toEqual([0, 30_000, 150_000, 200_000].map(at => ({ at, status: 200, body: answer })));
-		expect(fixture.prompts).toEqual(["user: REGISTRATION_PROBE", "user: CALL_AT_30000", "user: CALL_AT_150000", "user: CALL_AT_200000"]);
+		expect(fixture.prompts).toEqual(["REGISTRATION_PROBE", "CALL_AT_30000", "CALL_AT_150000", "CALL_AT_200000"]);
 		expect(fixture.exitedAfter).toBe(200_000 + 2 * 60_000);
 		expect(existsSync(workerLockPath())).toBe(false);
 	}, 60_000);
@@ -454,6 +454,25 @@ describe("Claude child run", () => {
 	it("reports no token counts when the child gives none", async () => {
 		await stub({ is_error: false, result: "answer" });
 		expect(await runClaudeChild("p", bin, 20_000)).toEqual({ kind: "ok", text: "answer" });
+	});
+
+	it("passes system prompt, --disable-slash-commands, and --strict-mcp-config without flattening role prefixes", async () => {
+		const recordedPath = join(bin, "recorded.json");
+		await writeFile(join(bin, "claude"), `#!${process.execPath}
+const fs = require("node:fs");
+const stdin = fs.readFileSync(0, "utf8");
+fs.writeFileSync(${JSON.stringify(recordedPath)}, JSON.stringify({ argv: process.argv.slice(2), stdin }));
+console.log(JSON.stringify({ is_error: false, result: "ok" }));
+`);
+		await chmod(join(bin, "claude"), 0o700);
+		expect(await runClaudeChild("user body", bin, 20_000, "system rules")).toEqual({ kind: "ok", text: "ok" });
+		const recorded = JSON.parse(await readFile(recordedPath, "utf8")) as { argv: string[]; stdin: string };
+		expect(recorded.argv).toContain("--disable-slash-commands");
+		expect(recorded.argv).toContain("--strict-mcp-config");
+		const sysIdx = recorded.argv.indexOf("--system-prompt");
+		expect(sysIdx).toBeGreaterThan(-1);
+		expect(recorded.argv[sysIdx + 1]).toBe("system rules");
+		expect(recorded.stdin).toBe("user body");
 	});
 });
 

@@ -681,14 +681,14 @@ setTimeout(() => {
 			}
 			const first = observed[0];
 			expect(skin === "claude" ? first?.args : first?.args?.slice(0, -1)).toEqual(skin === "claude"
-				? ["-p", "--output-format", "json", "--max-turns", "1", "--setting-sources", "", "--settings", '{"disableAllHooks":true}', "--no-session-persistence", "--permission-mode", "dontAsk", "--tools", ""]
+				? ["-p", "--output-format", "json", "--max-turns", "1", "--setting-sources", "", "--settings", '{"disableAllHooks":true}', "--no-session-persistence", "--permission-mode", "dontAsk", "--tools", "", "--disable-slash-commands", "--strict-mcp-config", "--system-prompt", ""]
 				: ["exec", "--ephemeral", "--disable", "hooks", "-s", "read-only", "--skip-git-repo-check", "-C", join(root, `sno-mem-${skin}`, "child")]);
 			if (skin === "claude") {
 				expect(first?.cwd).toBe(join(root, "sno-mem-claude", "child"));
 				expect(first?.claudeCodeUnset).toBe(true);
 			}
 			expect(observed.filter(event => event.kind === "end").map(event => event.prompt).sort()).toEqual(
-				Array.from({ length: 6 }, (_, index) => `user: report ${index}`));
+				Array.from({ length: 6 }, (_, index) => (skin === "claude" ? `report ${index}` : `user: report ${index}`)));
 			let active = 0; let peak = 0;
 			for (const event of observed) {
 				active += event.kind === "start" ? 1 : -1;
