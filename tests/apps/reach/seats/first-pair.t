@@ -18,6 +18,13 @@ if kind=='agy' and '-p' in args:print(json.dumps({'status':'SUCCESS' if signed e
 if kind=='grok' and '-p' in args:
  assert args==['-p','[sno-oneshot] Reply OK','--output-format','json'],args
  print(json.dumps({'text':'OK','stopReason':'end_turn'} if signed else {'type':'error','message':'Not signed in'}));sys.exit(0 if signed else 3)
+if kind=='opencode' and args[:1]==['run']:
+ assert args==['run','--standalone','--format','json','-m',entry.get('model','openai/gpt-6.1-sol'),'[sno-oneshot] Reply OK'],args
+ print(json.dumps({'type':'text','part':{'type':'text','text':'OK'}} if signed else {'type':'error'}));sys.exit(0 if signed else 3)
+if kind=='opencode' and args[:3]==['api','POST','/api/session']:
+ data=json.loads(args[4])
+ assert data['model']=={'providerID':'anthropic','id':'claude-sonnet-4-5'},data
+ print(json.dumps({'data':data}));sys.exit(0)
 if args[:2]==['fallback','list']:print('Primary: gpt-fixture (provider: openai-codex)');sys.exit(0)
 if args[:2]==['auth','status']:print('openai-codex: logged '+('in' if signed else 'out'));sys.exit(0)
 if args[:3]==['models','status','--json']:print(json.dumps({'defaultModel':'anthropic/claude-fixture','auth':{'oauth':{'profiles':[{'provider':'anthropic','status':'ok'}] if signed else []},'missingProviders':[] if signed else ['anthropic']}}));sys.exit(0)
@@ -25,6 +32,7 @@ if args[:3]==['agents','list','--json']:print('[{"id":"main","isDefault":true}]'
 subprocess.run(['stty','-echo'],check=True);seat=os.environ['SNO_REACH_ADDR'];state=pathlib.Path(os.environ['SNO_REACH_ROOT']);reach=os.environ['PAIR_REACH']
 with (root/'launches.jsonl').open('a') as f:f.write(json.dumps({'seat':seat,'kind':kind,'args':args})+'\\n')
 print('connected | idle' if kind=='openclaw' else 'READY fake pair actor',flush=True)
+if kind=='opencode':print(args[args.index('--prompt')+1],flush=True)
 for line in sys.stdin:
  m=re.search(r'REACH-RECEIPT-[0-9]+-[0-9]+-[0-9]+',line)
  if m:print(m.group(),flush=True)
@@ -49,8 +57,9 @@ for line in sys.stdin:
 '''
 for kind in ['claude','codex','cursor-agent','agy','hermes','openclaw']:
  p=commands/kind;p.write_text(actor);p.chmod(0o755)
-(commands/'grok.py').write_text(actor)
-(commands/'grok').write_text('#!/bin/bash\npython3 "$0.py" "$@"\n');(commands/'grok').chmod(0o755)
+for kind in ['grok','opencode']:
+ (commands/(kind+'.py')).write_text(actor)
+ (commands/kind).write_text('#!/bin/bash\npython3 "$0.py" "$@"\n');(commands/kind).chmod(0o755)
 socket='reach-pair-fixture-'+str(os.getpid())
 (commands/'tmux').write_text('#!/usr/bin/env python3\n'+f'''import os,pathlib,subprocess,sys
 root=pathlib.Path(os.environ['PAIR_FIXTURE']);args=sys.argv[1:]
@@ -68,6 +77,9 @@ def run_case(name,config,order,expected,fail=False,selection=None):
  if sys.argv[2:] and name not in sys.argv[2:]:return
  home=proof/name;home.mkdir();(home/'.config/sno').mkdir(parents=True)
  (home/'.config/sno/models.toml').write_text('[models]\nhandoff_order="'+order+'"\n')
+ if model:=config.get('opencode',{}).get('model'):
+  (home/'.config/opencode').mkdir()
+  (home/'.config/opencode/opencode.json').write_text(json.dumps({'model':model}))
  (proof/'config.json').write_text(json.dumps(config));(proof/'spawns').unlink(missing_ok=True)
  (proof/'launches.jsonl').unlink(missing_ok=True)
  if fail:(proof/'fail-second').touch()
@@ -110,4 +122,7 @@ run_case('gemini-signed-out',{'agy':{'signed':False}},'gemini',[])
 run_case('grok-xai',{'grok':{'signed':True},'claude':{'signed':True}},'grok,claude-code',['grok','claude'],
          selection='Agents use grok (xai) and claude-code (anthropic).')
 run_case('grok-signed-out',{'grok':{'signed':False}},'grok',[])
+run_case('opencode-anthropic',{'opencode':{'signed':True,'model':'anthropic/claude-sonnet-4-5'},'codex':{'signed':True}},
+         'opencode,codex',['opencode','codex'],selection='Agents use opencode (anthropic) and codex (openai).')
+run_case('opencode-signed-out',{'opencode':{'signed':False}},'opencode',[])
 PY

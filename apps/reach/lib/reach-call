@@ -552,8 +552,11 @@ if [[ -n "$seat_json" && -f "$seat_json" ]]; then
 	transcript_path="$(jq -r '.transcript // empty' "$seat_json")"
 	transcript_since="$(jq -r '.spawned_at // 0' "$seat_json")"
 fi
-if [[ -n "${record:-}" && "$(jq -r .harness "$record")" == grok ]]; then
-	transcript_kind=grok transcript_path=grok-session
+if [[ -n "${record:-}" ]]; then
+	case "$(jq -r .harness "$record")" in
+		grok) transcript_kind=grok transcript_path=grok-session ;;
+		opencode) transcript_kind=opencode transcript_path="$(jq -r '.opencode_session // empty' "$record")" ;;
+	esac
 fi
 transcript_files() {
 	# A shared cwd can have multiple live sessions; only this call's receipt selects one.
@@ -622,7 +625,7 @@ transcript_text() { # <file> <byte offset>: assistant text appended after the of
 }
 # Capture each existing file's read position before sending, including fast replies.
 declare -A transcript_offsets=()
-if [[ "$have_text" == true && -n "$transcript_path" && "$transcript_kind" != hermes && "$transcript_kind" != openclaw ]]; then
+if [[ "$have_text" == true && -n "$transcript_path" && "$transcript_kind" != hermes && "$transcript_kind" != openclaw && "$transcript_kind" != opencode ]]; then
 	while IFS= read -r file; do
 		[[ -n "$file" && -f "$file" ]] || continue
 		transcript_offsets["$file"]="$(stat -c %s -- "$file")"
@@ -643,6 +646,27 @@ fi
 transcript_export_reply() {
 	local cwd session_id session_ids candidate exported='' error temporary file export_dir parse_failed=false
 	local -a command=()
+	if [[ "$transcript_kind" == opencode ]]; then
+		local remaining=$(( timeout_secs - ($(date +%s) - started) ))
+		((remaining > 0)) || return 1
+		# Search backwards from the receipt's user message to its first idle marker.
+		# Any newer turn is outside that span even if it finished before we polled.
+		timeout --foreground -k 1 "$((remaining < 3 ? remaining : 3))" \
+			opencode api GET "/api/session/$transcript_path/message" |
+			jq -er --arg receipt "$delivery_receipt" '
+				.data | select(type == "array") | reverse |
+				[limit(1; to_entries[] | select(.value.type == "user" and
+					(.value.text // "" | contains($receipt))) | .key)][0] as $start |
+				if $start == null then "" else .[$start + 1:] |
+					[limit(1; to_entries[] | select(.value.type == "idle") | .key)][0] as $end |
+					if $end == null or .[$end].outcome != "succeeded" then "" else
+						.[:$end] | map(select(.type == "assistant") |
+							[.content[]? | select(.type == "text") | .text | strings] |
+							join("\n") | select(length > 0)) | last // ""
+					end
+				end'
+		return
+	fi
 	cwd="$(jq -r '.cwd' "$seat_json")"
 	file="$transcript_work/export.jsonl"
 	error="$transcript_work/stderr"
@@ -729,8 +753,11 @@ transcript_wait() {
 	local file='' offset=0 text='' after nudge_at receipt_seen=false
 	nudge_at=$(( started + poll_secs * 2 ))
 	while :; do
-		if [[ "$transcript_kind" == hermes || "$transcript_kind" == openclaw ]]; then
+		if [[ "$transcript_kind" == hermes || "$transcript_kind" == openclaw || "$transcript_kind" == opencode ]]; then
 			if ! text="$(transcript_export_reply)"; then
+				if [[ "$transcript_kind" == opencode ]]; then
+					printf 'reach: could not read OpenCode session %s; verifying the reply on the screen\n' "$transcript_path" >&2
+				fi
 				transcript_path=""
 				return 0
 			fi

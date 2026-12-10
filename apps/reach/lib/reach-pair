@@ -25,7 +25,7 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/reach-pair.XXXXXXXX")"
 trap 'rm -rf -- "$scratch"' EXIT
 
 # Same configured order and model/provider vocabulary as subscription-quota-check.
-order='claude-code,codex,cursor,gemini,grok,hermes,openclaw'
+order='claude-code,codex,cursor,gemini,grok,hermes,openclaw,opencode'
 config="${XDG_CONFIG_HOME:-$HOME/.config}/sno/models.toml"
 if [[ -f "$config" ]]; then
     configured="$(awk '
@@ -64,7 +64,7 @@ model_vendor() {
 candidates=() kinds=() models=() providers=() vendors=()
 while IFS= read -r agent; do
     kind="$agent" model='' provider='' login=unknown status='' rc=0
-    case "$agent" in claude-code) kind=claude ;; codex|cursor|gemini|grok|hermes|openclaw) ;; *) continue ;; esac
+    case "$agent" in claude-code) kind=claude ;; codex|cursor|gemini|grok|hermes|openclaw|opencode) ;; *) continue ;; esac
     cli="$kind"; [[ "$kind" != cursor ]] || cli=cursor-agent
     # Gemini runs the Antigravity CLI, or the Gemini CLI where agy is absent.
     if [[ "$kind" == gemini ]] && command -v agy >/dev/null; then cli=agy; fi
@@ -110,6 +110,13 @@ while IFS= read -r agent; do
             provider=xai
             status="$(timeout --foreground --kill-after=2 30 grok -p '[sno-oneshot] Reply OK' --output-format json 2>"$scratch/auth.err")" || rc=$?
             if ((rc == 0)) && jq -e '.text | strings | length > 0' <<<"$status" >/dev/null 2>&1; then login=yes; fi ;;
+        opencode)
+            model="$(jq -r '.model | strings | select(test("^[^/]+/.+$"))' \
+                "${XDG_CONFIG_HOME:-$HOME/.config}/opencode/opencode.json" 2>/dev/null)" || model=''
+            model="${model:-openai/gpt-6.1-sol}"
+            provider="${model%%/*}"
+            status="$(timeout --foreground --kill-after=2 30 opencode run --standalone --format json -m "$model" '[sno-oneshot] Reply OK' 2>"$scratch/auth.err")" || rc=$?
+            if ((rc == 0)) && jq -se 'any(.[]; .type == "text" and (.part.text | strings | length > 0))' <<<"$status" >/dev/null 2>&1; then login=yes; fi ;;
         hermes)
             status="$(timeout --foreground 15 hermes fallback list 2>"$scratch/auth.err")" || rc=$?
             read -r model provider < <(awk '/Primary:/ {p=$4; sub(/\)$/, "", p); print $2, p; exit}' <<<"$status") || true
@@ -134,7 +141,8 @@ while IFS= read -r agent; do
         if ((rc != 0)) && [[ -s "$scratch/auth.err" ]]; then cat "$scratch/auth.err" >&2; fi
         continue
     fi
-    vendor="$(model_vendor "$provider" "$model")"
+    if [[ "$kind" == opencode ]]; then vendor="$provider"
+    else vendor="$(model_vendor "$provider" "$model")"; fi
     candidates+=("$agent"); kinds+=("$kind"); models+=("$model"); providers+=("$provider"); vendors+=("${vendor:-unknown}")
 done < <(jq -nr --arg order "$order" '$order | split(",")[] | gsub("^\\s+|\\s+$"; "")')
 ((${#candidates[@]})) || { printf 'reach: pair selection: no usable signed-in agent found; no agents started\n' >&2; exit 3; }
