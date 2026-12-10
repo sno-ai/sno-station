@@ -170,17 +170,24 @@ export class MemoryContractRuntime implements MemoryContract {
 		return { degraded: false, principal: scope.principal, skinId: registration.skinId };
 	}
 
+	private async emitPromptSubmit(prompt: string, scope: ScopeCtx): Promise<boolean> {
+		const promptHash = this.services.observability.hashText(prompt);
+		if (promptHash === undefined) return false;
+		await this.services.observability.emit({
+			eventType: "prompt.submit",
+			sessionUuid: scope.host?.observeSessionUuid,
+			payload: { prompt_hash: promptHash, byte_len: Buffer.byteLength(prompt, "utf8") },
+		});
+		return true;
+	}
+
 	/** Host-side facts the skin reports for its observe session: a user prompt, or one host model call. */
 	async hostEvent(hostEvent: HostEvent, scope: ScopeCtx): Promise<ContractOutputs["hostEvent"]> {
 		const input = parseInput("hostEvent", { scope, event: hostEvent });
 		const sessionUuid = input.scope.host?.observeSessionUuid;
 		const event = input.event;
 		if (event.kind === "prompt") {
-			const promptHash = this.services.observability.hashText(event.prompt);
-			if (promptHash === undefined) return { degraded: false, accepted: false };
-			await this.services.observability.emit({ eventType: "prompt.submit", sessionUuid,
-				payload: { prompt_hash: promptHash, byte_len: Buffer.byteLength(event.prompt, "utf8") } });
-			return { degraded: false, accepted: true };
+			return { degraded: false, accepted: await this.emitPromptSubmit(event.prompt, input.scope) };
 		}
 		if (event.kind === "llm") {
 			await this.services.observability.emit({ eventType: "llm.call", sessionUuid, payload: {
@@ -325,6 +332,9 @@ export class MemoryContractRuntime implements MemoryContract {
 
 	async getRecall(query: string, scope: ScopeCtx, options: RecallOptions, signal?: AbortSignal): Promise<ContractOutputs["getRecall"]> {
 		const input = parseInput("getRecall", { query, scope, options });
+		if (input.options.observePrompt) {
+			await this.emitPromptSubmit(input.query, input.scope);
+		}
 		const context = await this.toolContext(input.scope);
 		signal?.throwIfAborted();
 		const recallId = randomUUID();

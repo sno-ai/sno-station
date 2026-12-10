@@ -421,6 +421,7 @@ Scope requires nonblank `principal`, `project`, `session`. `host.observeSessionU
 | options.loadedFiles[].path | string | yes | - | - | - |
 | options.loadedFiles[].sha256 | string | yes | - | - | - |
 | options.loadedFiles[].bytes | integer | yes | - | - | {"minimum":0,"maximum":9007199254740991} |
+| options.observePrompt | boolean | no | - | - | - |
 | options.maxChars | integer | no | - | - | {"minimum":0,"maximum":9007199254740991} |
 | options.limit | integer | no | - | - | {"minimum":-9007199254740991,"maximum":9007199254740991} |
 | options.minScore | number | no | - | - | - |

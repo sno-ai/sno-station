@@ -366,9 +366,22 @@ export class MemoryRuntimePool {
 			return { degraded: false, turnId: capture.turn.turnId, committed: false, accepted: true };
 		}
 		if (method === "getRecall" && !this.modelReady) {
+			const parsed = parseInput("getRecall", raw);
 			const cause = this.modelPreparationError ?? "model-preparing";
-			if (parseInput("getRecall", raw).options.source === "manual") {
+			if (parsed.options.source === "manual") {
 				return { degraded: true, reason: "engine-failed", error: cause, recallId: "", contextText: "" };
+			}
+			if (parsed.options.observePrompt) {
+				let entry = this.skins.get(skinId);
+				if (!entry) {
+					await this.register(parsed.scope, { skinId });
+					entry = this.skins.get(skinId);
+				}
+				if (entry) {
+					const uuid = await this.observeSessionFor(entry, parsed.scope);
+					const scope: ScopeCtx = { ...parsed.scope, host: { ...parsed.scope.host, observeSessionUuid: uuid } };
+					await entry.runtime.hostEvent({ kind: "prompt", prompt: parsed.query }, scope);
+				}
 			}
 			return { degraded: false, recallId: "", contextText: "", memoryIds: [], unavailable: cause };
 		}
