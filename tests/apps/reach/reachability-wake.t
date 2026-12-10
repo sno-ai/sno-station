@@ -1276,14 +1276,17 @@ ORCA
 }
 
 case_orca_detached_draft() {
+    local layout="${1:-detached}"
     local root="$test_root/orca-detached-draft"
     local recipient=worker.composer@${HOST} sender=sender.composer@${HOST}
-    local fake_orca="$root/fake-orca" draft
+    local fake_orca="$root/fake-orca" draft outcome=rang-unverified
+    [[ "$layout" != bordered ]] || outcome=rang
     mkdir -p "$root"
     init_address "$root" "$recipient"
     cat >"$fake_orca" <<'ORCA'
 #!/usr/bin/env python3
 import json, os, pathlib, sys
+import textwrap
 args = sys.argv[1:]
 root = pathlib.Path(os.environ['ORCA_PROOF'])
 result = {}
@@ -1302,9 +1305,15 @@ elif args[:2] == ['terminal', 'send']:
         (root / 'submitted').write_text(current)
         path.write_text('')
 elif args[:2] == ['terminal', 'read']:
-    # Real Orca screen output removes the composer from tail and returns it separately.
-    result = {'terminal': {'source': 'screen', 'tail': ['Codex', '›', 'status'],
-                           'draft': (root / 'draft').read_text().replace(' ', '\n')}}
+    draft = (root / 'draft').read_text()
+    if os.environ['ORCA_LAYOUT'] == 'bordered':
+        lines = textwrap.wrap(draft, 90) or ['']
+        tail = ['     ❯ Previous prompt', '  ╭──╮', f'  │ ❯ {lines[0]:90} │']
+        tail += [f'  │   {line:90} │' for line in lines[1:]]
+        result = {'terminal': {'source': 'screen', 'tail': tail + ['  ╰──╯', '  Enter:send']}}
+    else:
+        result = {'terminal': {'source': 'screen', 'tail': ['Codex', '›', 'status'],
+                               'draft': draft.replace(' ', '\n')}}
 else:
     sys.exit(2)
 print(json.dumps({'ok': True, 'result': result}))
@@ -1316,11 +1325,11 @@ ORCA
     for draft in '' 'keep my draft' $'保留我的草稿\n第二行'; do
         printf '%s' "$draft" >"$root/draft"
         rm -f "$root/submitted"
-        ORCA_PROOF="$root" ORCA_CLI_COMMAND="$fake_orca" SNO_REACH_ROOT="$root" \
+        ORCA_LAYOUT="$layout" ORCA_PROOF="$root" ORCA_CLI_COMMAND="$fake_orca" SNO_REACH_ROOT="$root" \
             "$repo_root/lib/reach-ring" doorbell --to "$recipient" --from "$sender" \
             --msg-id '<orca-composer@'"${HOST}"'>' >"$root/out" 2>"$root/err"
         if [[ -z "$draft" ]]; then
-            assert_contains "$(<"$root/out")" 'outcome=rang-unverified' 'empty composer is rung'
+            assert_contains "$(<"$root/out")" "outcome=$outcome" 'empty composer is rung'
             [[ -s "$root/submitted" ]] || fail 'empty composer wake was never submitted'
             assert_contains "$(<"$root/submitted")" "Read Message-ID <orca-composer@${HOST}> now." \
                 'submitted wake retains the complete mail reference'
@@ -1331,7 +1340,7 @@ ORCA
             assert_eq "$draft" "$(<"$root/draft")" 'only the wake is erased, preserving the draft'
         fi
     done
-    printf 'ok - Orca separate composer wakes an empty box and preserves real drafts\n'
+    printf 'ok - Orca %s composer wakes an empty box and preserves real drafts\n' "$layout"
 }
 
 case_four_report_incident() {
@@ -2248,6 +2257,7 @@ case "$mode" in
     doorbell-measurement) case_doorbell_measurement ;;
     orca-person-draft) case_orca_person_draft ;;
     orca-detached-draft) case_orca_detached_draft ;;
+    orca-grok-draft) case_orca_detached_draft bordered ;;
     confirmation) case_confirmation ;;
     retry-bound) case_retry_bound ;;
     supervisor) case_supervisor_resolution ;;
