@@ -87,7 +87,7 @@ export const CODING_SKIN_GEMINI_CLI_HOOKS = {
 
 export const CODING_SKIN_MODEL_COMMANDS = ["recall", "get", "remember", "correct"] as const;
 
-export type CodingSkinHarness = "claude" | "codex" | "cursor" | "gemini" | "grok";
+export type CodingSkinHarness = "claude" | "codex" | "cursor" | "gemini" | "grok" | "opencode";
 
 export async function writeHostWorkerRecord(profile: string, args?: string[]): Promise<void> {
 	const directory = join(profile, "station");

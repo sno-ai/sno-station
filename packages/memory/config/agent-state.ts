@@ -11,12 +11,12 @@ import { isAgentText } from "./session-activity";
 
 const execute = promisify(execFile);
 const WAITING_SUFFIX = ".waiting";
-export type AgentHarness = "claude" | "codex" | "cursor" | "gemini" | "grok" | "hermes" | "openclaw" | "unknown";
+export type AgentHarness = "claude" | "codex" | "cursor" | "gemini" | "grok" | "hermes" | "openclaw" | "opencode" | "unknown";
 export interface AgentObservation {
 	harness: AgentHarness; sessionId: string; at: string; event: string; input: Record<string, unknown>;
 	pid?: number; processStart?: string; reachAddress?: string; cwd?: string;
 }
-const harnessSchema: z.ZodType<AgentHarness> = z.enum(["claude", "codex", "cursor", "gemini", "grok", "hermes", "openclaw", "unknown"]);
+const harnessSchema: z.ZodType<AgentHarness> = z.enum(["claude", "codex", "cursor", "gemini", "grok", "hermes", "openclaw", "opencode", "unknown"]);
 const observationSchema: z.ZodType<AgentObservation> = z.object({
 	harness: harnessSchema, sessionId: z.string().min(1), at: z.iso.datetime({ offset: true }), event: z.string(),
 	input: z.record(z.string(), z.unknown()), pid: z.number().int().positive().optional(),
@@ -78,6 +78,8 @@ export async function agentProcessIdentity(pid: number): Promise<{ pid: number; 
 }
 
 async function observedProcess(harness: AgentHarness, input: Record<string, unknown>): Promise<{ pid: number; processStart: string } | undefined> {
+	// OpenCode hooks run under a service shared by all sessions.
+	if (harness === "opencode") return undefined;
 	// Match installed executable paths, never a shell parent or a process-name substring.
 	const paths = (process.env.PATH ?? "").split(":");
 	const commands = harness === "cursor" ? ["cursor-agent"] : harness === "gemini" ? ["agy"] : [harness];
@@ -243,7 +245,7 @@ export async function observeAgentEvent(harness: AgentHarness, event: string, ra
 		const history = agent && (event === "post-tool-use" || (needsSeat && !process.env.SNO_REACH_ADDR)) ? await hookHistory(target) : [];
 		const reachAddress = needsSeat ? await hookSeat(history, target, harness, sessionId) :
 			// Gemini's hook passes the seat its conversation record resolved.
-			input.agent_id === undefined && (!grokHook(harness) || process.env.GROK_AGENT_HOST_RUN_KIND === "interactive")
+			harness !== "opencode" && input.agent_id === undefined && (!grokHook(harness) || process.env.GROK_AGENT_HOST_RUN_KIND === "interactive")
 				? process.env.SNO_REACH_ADDR || text(input.reach_addr) || undefined : undefined;
 		if (event === "stop" && agent && reachAddress && (!grokHook(harness) || input.reason === "end_turn")) pickup = pickupSeat(reachAddress);
 		let cwd = text(input.cwd);
@@ -532,7 +534,7 @@ async function readAgentFile(path: string, now: number, errors: AgentOperationEr
 	return row;
 }
 
-async function readSeats(root: string, entries: string[], rows: AgentRow[], errors: AgentOperationError[]): Promise<void> {
+async function readSeats(root: string, entries: string[], rows: AgentRow[], errors: AgentOperationError[], recent: boolean): Promise<void> {
 	for (const address of entries) {
 		if (address.startsWith("developer.human@") || address.startsWith("station.notices@")) continue;
 		const path = join(root, address, "seat.json");
@@ -540,12 +542,22 @@ async function readSeats(root: string, entries: string[], rows: AgentRow[], erro
 			const seat = record(JSON.parse(await readFile(path, "utf8")));
 			if (rows.some(row => row.reachAddress === address)) continue;
 			let runtime = text(seat.runtime);
-			if (!runtime) {
-				try { runtime = text(record(JSON.parse(await readFile(join(root, address, "reachable.json"), "utf8"))).harness); }
+			let registration: Record<string, unknown> = {};
+			if (!runtime || runtime === "opencode") {
+				try {
+					registration = record(JSON.parse(await readFile(join(root, address, "reachable.json"), "utf8")));
+					runtime ||= text(registration.harness);
+				}
 				catch (error) { if (!absent(error)) errors.push(failure("read Reach harness", address, error, "harness unknown")); }
 			}
+			const sessionId = runtime === "opencode" ? text(registration.opencode_session) : text(seat.session_id);
+			// The window plugin updates this registration when the seat switches sessions.
+			const observed = runtime === "opencode" && sessionId
+				? rows.find(row => row.harness === "opencode" && row.sessionId === sessionId) : undefined;
+			if (observed) { observed.reachAddress = address; continue; }
+			if (recent) continue;
 			const parsed = harnessSchema.safeParse(runtime === "cursor-agent" ? "cursor" : runtime === "agy" ? "gemini" : runtime === "claude-code" ? "claude" : runtime);
-			const row = emptyAgent(parsed.success ? parsed.data : "unknown", text(seat.session_id) || "unknown");
+			const row = emptyAgent(parsed.success ? parsed.data : "unknown", sessionId || "unknown");
 			row.reachAddress = address; row.missingReasons.push(row.harness === "openclaw" ? "OpenClaw state capture unsupported" : "Reach seat has no captured events");
 			rows.push(row);
 		} catch (error) { if (!absent(error)) errors.push(failure("read Reach seat", path, error, "seat observations unknown")); }
@@ -633,7 +645,9 @@ async function readReachStatus(root: string, view: AgentView, now: number, recen
 	try {
 		const seats = (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name);
 		// A redraw skips idle event files, so a seat placeholder would count every idle seat as unknown.
-		if (!recent) await readSeats(root, seats, view.agents, view.errors);
+		if (!recent || view.agents.some(row => row.harness === "opencode")) {
+			await readSeats(root, seats, view.agents, view.errors, recent);
+		}
 		const host = hostname().toLowerCase();
 		for await (const card of mailboxCards(join(root, `developer.human@${host}`), view)) {
 			// A local approval is counted from its session's own wait; once that session no longer waits, nobody is left to approve.
@@ -670,8 +684,8 @@ async function readSeatStatus(root: string, view: AgentView, now: number): Promi
 		if (rows.some(row => row.process === "present" || row.process === "detached")) continue;
 		const registration = join(root, holder, "reachable.json");
 		const registered = await readReachFile("inspect Reach registration", registration, view, () => stat(registration));
-		// Codex hooks under the shared app-server record no process, so a quiet registered Codex seat may just be idle.
-		if (registered && rows.every(row => row.harness === "codex" && row.process === "unknown")) continue;
+		// Shared server hooks record no window process, so a registered seat may just be idle.
+		if (registered && rows.every(row => (row.harness === "codex" || row.harness === "opencode") && row.process === "unknown")) continue;
 		const latest = rows.map(row => row.lastEvent === "unknown" ? "" : row.lastEvent.at).sort().at(-1) || "unknown";
 		const age = agoSeconds(now, latest);
 		const exited = !registered && rows.every(row => row.process === "exited");
@@ -942,7 +956,7 @@ export function renderAgentScreen(view: AgentView, selected: number, size: { col
 		cell("↑/↓ select · Enter result · Space refresh · r quota · q exit", width)].map(line => line.trimEnd()).join("\n");
 }
 
-const HARNESS_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", cursor: "Cursor", gemini: "Gemini", grok: "Grok", hermes: "Hermes", openclaw: "OpenClaw" };
+const HARNESS_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", cursor: "Cursor", gemini: "Gemini", grok: "Grok", hermes: "Hermes", openclaw: "OpenClaw", opencode: "OpenCode" };
 
 /** The sentence a reply ends on, whitespace folded; a period inside a file name or version is not a sentence end. */
 function finalSentence(value: string): string {

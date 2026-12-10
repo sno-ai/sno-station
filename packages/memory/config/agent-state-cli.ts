@@ -118,8 +118,8 @@ async function agentStateMain(args: string[]): Promise<number> {
 		return 0;
 	}
 	if (args.includes("--help")) { process.stdout.write("sno squad [global --json] · local squad observations\n"); return 0; }
-	// Gemini CLI (GEMINI_CLI) and agy (ANTIGRAVITY_CONVERSATION_ID) run commands in a terminal; the screen waits for keys nobody presses there.
-	const agentShell = Boolean(process.env.GEMINI_CLI || process.env.ANTIGRAVITY_CONVERSATION_ID || process.env.GROK_SESSION_ID);
+	// Agent tool shells can have a terminal, but the interactive screen waits for keys nobody presses there.
+	const agentShell = Boolean(process.env.GEMINI_CLI || process.env.ANTIGRAVITY_CONVERSATION_ID || process.env.GROK_SESSION_ID || process.env.OPENCODE_SESSION_ID);
 	if (!args.includes("--json") && !args.includes("--compact") && process.stdout.isTTY && process.stdin.isTTY && !agentShell) return screen();
 	const view = await readAgentView(args.includes("--json") ? {} : args.includes("--compact") ? { recent: true } : PERSON_VIEW);
 	if (args.includes("--json")) process.stdout.write(`${JSON.stringify(view)}\n`);
