@@ -16,7 +16,6 @@ import {
 import { z } from "zod";
 
 const exec = promisify(execFile);
-const model = "openai/gpt-6.1-sol";
 const messagesSchema = z.object({ messages: z.array(z.object({ role: z.enum(["system", "user"]), content: z.string() })) });
 const responseEvent = z.object({ type: z.literal("text"), part: z.object({ text: z.string() }) });
 
@@ -28,7 +27,7 @@ async function answer(request: IncomingMessage, response: ServerResponse, creden
 	const timeout = Number.isFinite(deadline) ? Math.min(60_000, deadline - Date.now()) : 60_000;
 	if (timeout <= 0) { response.writeHead(504).end(); return; }
 	const prompt = messages.map(message => `${message.role}: ${message.content}`).join("\n\n");
-	const args = ["run", "--standalone", "-m", model, "--format", "json", `[sno-oneshot] ${prompt}`];
+	const args = ["run", "--standalone", "--archived", "--format", "json", `[sno-oneshot] ${prompt}`];
 	const child = exec("opencode", args, { cwd, timeout, killSignal: "SIGKILL", maxBuffer: CODING_SKIN_CHILD_MAX_BUFFER_BYTES });
 	// OpenCode appends non-terminal stdin to the prompt. This child receives its entire prompt in args.
 	child.child.stdin?.end();
@@ -64,7 +63,7 @@ export async function withOpenCodeModel<T>(scope: ScopeCtx, needsHost: boolean, 
 		const address = server.address();
 		if (!address || typeof address === "string") throw new Error("model callback could not listen");
 		const baseUrl = `http://${HOST_MODEL_CALLBACK_HOST}:${address.port}/v1`;
-		await client.init(scope, { skinId: "opencode", model: { baseUrl, credential, model } });
+		await client.init(scope, { skinId: "opencode", model: { baseUrl, credential, model: "opencode-default" } });
 		return await run(client);
 	} finally {
 		server.close();

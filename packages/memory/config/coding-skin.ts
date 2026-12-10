@@ -1,5 +1,7 @@
+import { realpathSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve, sep } from "node:path";
 export { loadedFilesAtStart } from "./loaded-files";
 
 export { observeAgentEvent, readAgentView, compactAgentView, statusLines, markAgentResultSeen, agentProcessIdentity,
@@ -88,6 +90,18 @@ export const CODING_SKIN_GEMINI_CLI_HOOKS = {
 export const CODING_SKIN_MODEL_COMMANDS = ["recall", "get", "remember", "correct"] as const;
 
 export type CodingSkinHarness = "claude" | "codex" | "cursor" | "gemini" | "grok" | "opencode";
+
+/** A session under the system temporary directory is a throwaway run (a script's or test's agent call); it is never memory. */
+export function isTemporaryDirectory(dir: string): boolean {
+	const real = (path: string): string => {
+		try { return realpathSync(path); } catch { return resolve(path); }
+	};
+	const target = real(dir);
+	return [tmpdir(), "/tmp", "/var/tmp"].some((root) => {
+		const base = real(root);
+		return target === base || target.startsWith(base.endsWith(sep) ? base : `${base}${sep}`);
+	});
+}
 
 export async function writeHostWorkerRecord(profile: string, args?: string[]): Promise<void> {
 	const directory = join(profile, "station");
