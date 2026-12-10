@@ -95,3 +95,36 @@ it("reads an agy conversation by its conversationId and names agy and Gemini CLI
 		await rm(home, { recursive: true, force: true });
 	}
 });
+
+it("joins an OpenCode seat only to the session the window currently holds", async () => {
+	const home = await mkdtemp(join(tmpdir(), "sno-opencode-observation-"));
+	vi.stubEnv("SNO_PROFILE_DIR", home);
+	vi.stubEnv("SNO_REACH_ADDR", "executor.launcher@localhost");
+	try {
+		const reach = await stubReach(home);
+		const seat = join(reach, "executor.code@localhost");
+		await mkdir(seat);
+		await writeFile(join(seat, "seat.json"), JSON.stringify({ address: "executor.code@localhost", name: "OpenCode", role: "executor" }));
+		await writeFile(join(seat, "reachable.json"), JSON.stringify({
+			address: "executor.code@localhost", by: "executor.code@localhost", channel: "tmux",
+			claimed_at: "2026-12-10T06:10:00Z", refreshed_at: "2026-12-10T06:11:00Z",
+			handle: "tmux-example:opencode", identity: { kind: "tmux-pane", value: "%2" },
+			harness: "opencode", opencode_session: "ses_current",
+		}));
+		await observeAgentEvent("opencode", "user-prompt-submit", { session_id: "ses_previous", cwd: home, prompt: "Inspect the older task" });
+		const current = { session_id: "ses_current", cwd: home };
+		await observeAgentEvent("opencode", "user-prompt-submit", { ...current, prompt: "Check the new task" });
+		await observeAgentEvent("opencode", "stop", { ...current, last_assistant_message: "The new task is finished." });
+		for (const recent of [false, true]) {
+			const view = await readAgentView({ profileDir: home, reachRoot: reach, recent, reachProgram: resolve("apps/reach/lib/reach-agent-view") });
+			expect(view.agents.map(({ harness, sessionId, reachAddress, finalReply, process }) =>
+				({ harness, sessionId, reachAddress, finalReply, process }))).toEqual([
+				{ harness: "opencode", sessionId: "ses_previous", reachAddress: "unknown", finalReply: "unknown", process: "unknown" },
+				{ harness: "opencode", sessionId: "ses_current", reachAddress: "executor.code@localhost", finalReply: "The new task is finished.", process: "unknown" },
+			]);
+		}
+	} finally {
+		vi.unstubAllEnvs();
+		await rm(home, { recursive: true, force: true });
+	}
+});
