@@ -42,25 +42,84 @@ check() {
 printf 'TAP version 13\n'
 if [[ ${1:-} != openclaw ]]; then
   run --agent grok
-  check 'Grok reads the plan window and reset' "[$RC,.agent,.provider,.model_vendor,.vendor.verdict,.vendor.tightest_window.used_pct,.vendor.tightest_window.resets_at]" \
-    '[0,"grok","xai","xai","go",24,"2026-12-15T17:13:57Z"]'
+  check 'Grok reads the plan window and reset without selecting a model' "[$RC,.agent,.model,.provider,.model_vendor,.vendor.verdict,.vendor.tightest_window.used_pct,.vendor.tightest_window.resets_at]" \
+    '[0,"grok",null,"xai","xai","go",24,"2026-12-15T17:13:57Z"]'
   GROK_TEST_USED=100 run --agent grok
   check 'An exhausted Grok plan is blocked even with paid overage enabled' "[$RC,.vendor.state,.vendor.verdict,.vendor.tightest_window.used_pct]" \
     '[1,"blocked","wait",100]'
   GROK_TEST_STATUS=unsupported run --agent grok
   check 'An unreadable Grok plan stays unknown' "[$RC,.vendor.state,.vendor.verdict]" '[3,"unreadable","unknown"]'
   run --agent opencode
-  check 'OpenCode has no known quota read' "[$RC,.agent,.vendor.state,.vendor.verdict,.vendor.reason]" \
-    '[3,"opencode","unreadable","unknown","quota unreadable"]'
+  check 'OpenCode reports that no default model was found' "[$RC,.agent,.reason]" \
+    '[3,"opencode","OpenCode default model not found"]'
   printf '[models]\nhandoff_order="opencode,grok"\n' >"$XDG_CONFIG_HOME/sno/models.toml"
   run --pick review --from codex
-  check 'Grok is a different-vendor candidate and OpenCode is skipped with its quota reason' \
-    '[.chosen.agent,.chosen.vendor,.chosen.verdict,.skipped[0].agent,.skipped[0].verdict,.skipped[0].reason]' \
-    '["grok","xai","go","opencode","unknown","quota unreadable"]'
+  check 'The picker skips OpenCode when it has no default model' \
+    '[.chosen.agent,.chosen.vendor,.chosen.verdict,.skipped[0].agent,.skipped[0].reason]' \
+    '["grok","xai","go","opencode","OpenCode default model not found"]'
+  export CODEX_HOME="$WORK/codex"
+  mkdir -p "$CODEX_HOME" "$XDG_CONFIG_HOME/opencode" "$XDG_DATA_HOME/opencode" "$XDG_STATE_HOME/opencode"
+  printf '{"model":"openai/fixture-model"}\n' >"$XDG_CONFIG_HOME/opencode/opencode.json"
+  printf '{"recent":[{"providerID":"acme","modelID":"judge-1"}]}\n' >"$XDG_STATE_HOME/opencode/model.json"
+  codex_claim="$(printf '{"email":"same@example.invalid","name":"fixture"}' | base64 | tr -d '=\n')"
+  jq -n --arg jwt "e30.$codex_claim.fixture" '{tokens:{id_token:$jwt}}' >"$CODEX_HOME/auth.json"
+  db="$XDG_DATA_HOME/opencode/opencode.db"
+  sqlite3 "$db" 'CREATE TABLE credential (integration_id TEXT, value TEXT);'
+  run --agent opencode
+  check 'OpenAI model without the OpenCode login has unreadable quota' \
+    "[$RC,.model,.provider,.vendor.state,.vendor.reason]" \
+    '[3,"fixture-model","openai","unreadable","no OpenAI login in OpenCode"]'
+  sqlite3 "$db" "INSERT INTO credential VALUES ('openai','{\"type\":\"oauth\",\"methodID\":\"chatgpt-token-sharing\",\"access\":\"fixture\",\"expires\":1999999999000,\"metadata\":{\"email\":\"same@example.invalid\"}}');"
+  run --agent opencode
+  check 'Configured OpenAI model and matching accounts expose Codex headroom as OpenCode quota' \
+    "[$RC,.model,.provider,.vendor.vendor,.vendor.state,.vendor.verdict,.vendor.tightest_window.used_pct,.vendor.buckets[0].primary.window_minutes]" \
+    '[0,"fixture-model","openai","opencode","ok","go",10,10080]'
+  printf '[models]\nhandoff_order="opencode"\n' >"$XDG_CONFIG_HOME/sno/models.toml"
+  run --pick review --from grok
+  check 'The picker offers the resolved OpenCode model' '[.chosen.agent,.chosen.provider,.chosen.model,.chosen.verdict]' \
+    '["opencode","openai","fixture-model","go"]'
+  STUB_CODEX_MODE=silent run --agent opencode
+  check 'Failed Codex read leaves OpenCode quota unreadable' "[$RC,.vendor.state,.vendor.reason]" \
+    '[3,"unreadable","Codex quota read failed"]'
+  STUB_CODEX_MODE=silent run --agent codex
+  check 'Failed direct Codex read still exits unreadable' "[$RC,.vendor.state,.vendor.verdict]" \
+    '[3,"unreadable","unknown"]'
+  sqlite3 "$db" "UPDATE credential SET value=json_set(value,'$.metadata.email','other@example.invalid');"
+  run --agent opencode
+  check 'Different login emails cannot share quota' "[$RC,.vendor.state,.vendor.reason]" \
+    '[3,"unreadable","OpenCode is not using the same account as Codex"]'
+  printf '[models]\nhandoff_order="opencode,grok"\n' >"$XDG_CONFIG_HOME/sno/models.toml"
   GROK_TEST_USED=100 run --pick handoff --from codex
   check 'Picker never selects Grok paid overage or unreadable OpenCode quota' \
     '[.chosen,[.skipped[].reason]]' '[null,["quota unreadable","no-quota"]]'
+  mkdir -p "$WORK/project/.opencode"
+  printf '{/* project default */\n"model":"acme/project-judge",\n"other":"// a quoted value",\n}\n' >"$WORK/project/.opencode/opencode.jsonc"
+  pushd "$WORK/project" >/dev/null
+  run --agent opencode
+  check 'Project JSONC model overrides the global one' '[.provider,.model]' '["acme","project-judge"]'
+  popd >/dev/null
+  rm "$XDG_CONFIG_HOME/opencode/opencode.json"
+  run --agent opencode
+  check 'Without model config, OpenCode resolves the recent model and rejects non-OpenAI quota' \
+    "[$RC,.provider,.model,.vendor.state,.vendor.reason]" \
+    '[3,"acme","judge-1","unreadable","OpenCode model is not openai/…"]'
+  sqlite3 "$db" <<'SQL'
+CREATE TABLE session_v2 (parent_id TEXT, time_archived INTEGER, time_updated INTEGER, model TEXT);
+INSERT INTO session_v2 VALUES
+  (NULL,NULL,1,'{"providerID":"acme","id":"older"}'),
+  (NULL,NULL,2,'{"providerID":"acme","id":"active"}'),
+  (NULL,3,3,'{"providerID":"acme","id":"archived"}'),
+  ('parent',NULL,4,'{"providerID":"acme","id":"child"}');
+SQL
+  run --agent opencode
+  check 'Latest unarchived top-level session wins over the model picker history' \
+    '[.provider,.model]' '["acme","active"]'
   rm "$XDG_CONFIG_HOME/sno/models.toml"
+fi
+if [[ ${1:-} == opencode ]]; then
+  printf '1..%s\nagent quota selftest: %s passed, %s failed\n' "$((passed+failed))" "$passed" "$failed"
+  ((failed==0))
+  exit
 fi
 if [[ "${1:-}" == openclaw ]]; then
   printf '{"session_key":"agent:research:reach-test-claw"}\n' >"$SNO_REACH_STATE_ROOT/test-claw/transcript.json"

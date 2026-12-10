@@ -111,11 +111,14 @@ while IFS= read -r agent; do
             status="$(timeout --foreground --kill-after=2 30 grok -p '[sno-oneshot] Reply OK' --output-format json 2>"$scratch/auth.err")" || rc=$?
             if ((rc == 0)) && jq -e '.text | strings | length > 0' <<<"$status" >/dev/null 2>&1; then login=yes; fi ;;
         opencode)
-            model="$(jq -r '.model | strings | select(test("^[^/]+/.+$"))' \
-                "${XDG_CONFIG_HOME:-$HOME/.config}/opencode/opencode.json" 2>/dev/null)" || model=''
-            model="${model:-openai/gpt-6.1-sol}"
+            status="$(timeout --foreground --kill-after=2 75 sno subscription-quota-check --agent opencode --json --quiet 2>"$scratch/auth.err")" || true
+            if ! model="$(jq -er '[.provider,.model] | select(all(.[]; type == "string" and length > 0)) | join("/")' <<<"$status" 2>/dev/null)"; then
+                reason="$(jq -er '.reason // empty' <<<"$status" 2>/dev/null)" || reason='could not resolve the default model'
+                printf 'reach: pair selection opencode: %s; not selected\n' "$reason" >&2
+                continue
+            fi
             provider="${model%%/*}"
-            status="$(timeout --foreground --kill-after=2 30 opencode run --standalone --format json -m "$model" '[sno-oneshot] Reply OK' 2>"$scratch/auth.err")" || rc=$?
+            status="$(timeout --foreground --kill-after=2 30 opencode run --standalone --archived --format json -m "$model" '[sno-oneshot] Reply OK' 2>"$scratch/auth.err")" || rc=$?
             if ((rc == 0)) && jq -se 'any(.[]; .type == "text" and (.part.text | strings | length > 0))' <<<"$status" >/dev/null 2>&1; then login=yes; fi ;;
         hermes)
             status="$(timeout --foreground 15 hermes fallback list 2>"$scratch/auth.err")" || rc=$?
