@@ -9,12 +9,15 @@ print('evidence:',proof,flush=True)
 commands=proof/'commands';commands.mkdir(); real_tmux=subprocess.check_output(['which','tmux'],text=True).strip()
 actor='''#!/usr/bin/env python3
 import email,json,os,pathlib,re,subprocess,sys,time
-kind=pathlib.Path(sys.argv[0]).name; root=pathlib.Path(os.environ['PAIR_FIXTURE']);config=json.loads((root/'config.json').read_text());args=sys.argv[1:]
+kind=pathlib.Path(sys.argv[0]).stem; root=pathlib.Path(os.environ['PAIR_FIXTURE']);config=json.loads((root/'config.json').read_text());args=sys.argv[1:]
 entry=config.get(kind,{});signed=entry.get('signed',False)
 if args[:2]==['auth','status'] and kind=='claude':print(json.dumps({'loggedIn':signed}));sys.exit(0)
 if args[:2]==['login','status']:print('Logged in using ChatGPT' if signed else 'Not logged in');sys.exit(0 if signed else 1)
 if args[:1]==['status'] and kind=='cursor-agent':print(json.dumps({'isAuthenticated':signed}));sys.exit(0)
 if kind=='agy' and '-p' in args:print(json.dumps({'status':'SUCCESS' if signed else 'ERROR'}));sys.exit(0 if signed else 3)
+if kind=='grok' and '-p' in args:
+ assert args==['-p','[sno-oneshot] Reply OK','--output-format','json'],args
+ print(json.dumps({'text':'OK','stopReason':'end_turn'} if signed else {'type':'error','message':'Not signed in'}));sys.exit(0 if signed else 3)
 if args[:2]==['fallback','list']:print('Primary: gpt-fixture (provider: openai-codex)');sys.exit(0)
 if args[:2]==['auth','status']:print('openai-codex: logged '+('in' if signed else 'out'));sys.exit(0)
 if args[:3]==['models','status','--json']:print(json.dumps({'defaultModel':'anthropic/claude-fixture','auth':{'oauth':{'profiles':[{'provider':'anthropic','status':'ok'}] if signed else []},'missingProviders':[] if signed else ['anthropic']}}));sys.exit(0)
@@ -46,6 +49,8 @@ for line in sys.stdin:
 '''
 for kind in ['claude','codex','cursor-agent','agy','hermes','openclaw']:
  p=commands/kind;p.write_text(actor);p.chmod(0o755)
+(commands/'grok.py').write_text(actor)
+(commands/'grok').write_text('#!/bin/bash\npython3 "$0.py" "$@"\n');(commands/'grok').chmod(0o755)
 socket='reach-pair-fixture-'+str(os.getpid())
 (commands/'tmux').write_text('#!/usr/bin/env python3\n'+f'''import os,pathlib,subprocess,sys
 root=pathlib.Path(os.environ['PAIR_FIXTURE']);args=sys.argv[1:]
@@ -59,7 +64,7 @@ base|={'PATH':str(commands)+':'+os.environ['PATH'],'PAIR_FIXTURE':str(proof),'PA
 subprocess.run([real_tmux,'-L',socket,'-f','/dev/null','new-session','-d','-s','fixture','cat'],check=True,env=base)
 atexit.register(lambda:subprocess.run([real_tmux,'-L',socket,'kill-server'],capture_output=True))
 
-def run_case(name,config,order,expected,fail=False):
+def run_case(name,config,order,expected,fail=False,selection=None):
  if sys.argv[2:] and name not in sys.argv[2:]:return
  home=proof/name;home.mkdir();(home/'.config/sno').mkdir(parents=True)
  (home/'.config/sno/models.toml').write_text('[models]\nhandoff_order="'+order+'"\n')
@@ -75,6 +80,7 @@ def run_case(name,config,order,expected,fail=False):
   assert not (proof/'launches.jsonl').exists();assert 'no usable signed-in' in r.stderr
  else:
   assert r.returncode==(1 if fail else 0),(name,r.returncode,r.stdout,r.stderr)
+  if selection:assert selection in r.stdout,(name,r.stdout)
   rows=[json.loads(s) for s in (proof/'launches.jsonl').read_text().splitlines()]
   assert [x['kind'] for x in rows]==expected,(name,rows)
   seats=[p for p in (home/'state').iterdir() if p.name.startswith('executor.')]
@@ -88,7 +94,7 @@ def run_case(name,config,order,expected,fail=False):
    view=subprocess.run([str(app/'lib/reach-agent-view')],env=env,capture_output=True,text=True,timeout=20)
    items=[json.loads(line) for line in view.stdout.splitlines() if line.strip()]
    assert not [x for x in items if 'handoff_to' in x],(name,items)
-   assert {x['recipient'] for x in items if x['recipient'].startswith('executor.')}=={p.name for p in seats},(name,items)
+   assert {x['recipient'] for x in items if x.get('recipient','').startswith('executor.')}=={p.name for p in seats},(name,items)
  print('PASS',name,'elapsed',round(time.monotonic()-start,2),flush=True)
 run_case('unknown-first',{'cursor-agent':{'signed':True},'claude':{'signed':True},'codex':{'signed':True}},'cursor,claude-code,codex',['claude','codex'])
 run_case('two-vendors',{'claude':{'signed':True},'codex':{'signed':True}},'claude-code,codex',['claude','codex'])
@@ -101,4 +107,7 @@ run_case('openclaw-provider',{'openclaw':{'signed':True}},'openclaw',['openclaw'
 run_case('cursor-unknown-vendor',{'cursor-agent':{'signed':True}},'cursor',['cursor-agent','cursor-agent'])
 run_case('gemini-agy',{'agy':{'signed':True}},'gemini',['agy','agy'])
 run_case('gemini-signed-out',{'agy':{'signed':False}},'gemini',[])
+run_case('grok-xai',{'grok':{'signed':True},'claude':{'signed':True}},'grok,claude-code',['grok','claude'],
+         selection='Agents use grok (xai) and claude-code (anthropic).')
+run_case('grok-signed-out',{'grok':{'signed':False}},'grok',[])
 PY

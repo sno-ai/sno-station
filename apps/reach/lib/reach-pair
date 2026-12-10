@@ -25,7 +25,7 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/reach-pair.XXXXXXXX")"
 trap 'rm -rf -- "$scratch"' EXIT
 
 # Same configured order and model/provider vocabulary as subscription-quota-check.
-order='claude-code,codex,cursor,gemini,hermes,openclaw'
+order='claude-code,codex,cursor,gemini,grok,hermes,openclaw'
 config="${XDG_CONFIG_HOME:-$HOME/.config}/sno/models.toml"
 if [[ -f "$config" ]]; then
     configured="$(awk '
@@ -64,7 +64,7 @@ model_vendor() {
 candidates=() kinds=() models=() providers=() vendors=()
 while IFS= read -r agent; do
     kind="$agent" model='' provider='' login=unknown status='' rc=0
-    case "$agent" in claude-code) kind=claude ;; codex|cursor|gemini|hermes|openclaw) ;; *) continue ;; esac
+    case "$agent" in claude-code) kind=claude ;; codex|cursor|gemini|grok|hermes|openclaw) ;; *) continue ;; esac
     cli="$kind"; [[ "$kind" != cursor ]] || cli=cursor-agent
     # Gemini runs the Antigravity CLI, or the Gemini CLI where agy is absent.
     if [[ "$kind" == gemini ]] && command -v agy >/dev/null; then cli=agy; fi
@@ -106,6 +106,10 @@ while IFS= read -r agent; do
                 status="$(timeout --foreground 30 gemini -p "[sno-oneshot] Reply OK" -o json 2>"$scratch/auth.err")" || rc=$?
                 if ((rc == 0)) && jq -e '.response | strings | length > 0' <<<"$status" >/dev/null 2>&1; then login=yes; fi
             fi ;;
+        grok)
+            provider=xai
+            status="$(timeout --foreground --kill-after=2 30 grok -p '[sno-oneshot] Reply OK' --output-format json 2>"$scratch/auth.err")" || rc=$?
+            if ((rc == 0)) && jq -e '.text | strings | length > 0' <<<"$status" >/dev/null 2>&1; then login=yes; fi ;;
         hermes)
             status="$(timeout --foreground 15 hermes fallback list 2>"$scratch/auth.err")" || rc=$?
             read -r model provider < <(awk '/Primary:/ {p=$4; sub(/\)$/, "", p); print $2, p; exit}' <<<"$status") || true

@@ -552,6 +552,9 @@ if [[ -n "$seat_json" && -f "$seat_json" ]]; then
 	transcript_path="$(jq -r '.transcript // empty' "$seat_json")"
 	transcript_since="$(jq -r '.spawned_at // 0' "$seat_json")"
 fi
+if [[ -n "${record:-}" && "$(jq -r .harness "$record")" == grok ]]; then
+	transcript_kind=grok transcript_path=grok-session
+fi
 transcript_files() {
 	# A shared cwd can have multiple live sessions; only this call's receipt selects one.
 	if [[ "$transcript_path" == codex-rollout ]]; then
@@ -573,6 +576,30 @@ transcript_files() {
 		[[ -d "$conversations" ]] || return 0
 		find "$conversations" -maxdepth 1 -name '*.json' -exec jq -r --arg seat "$(jq -r '.address' "$record")" \
 			'select(.reach_addr == $seat) | .transcript_path | strings' {} + 2>/dev/null
+	elif [[ "$transcript_path" == grok-session ]]; then
+		local home="${GROK_HOME:-$HOME/.grok}" pane_pid grok_pid id
+		pane_pid="$(tmux display-message -pt "$terminal" '#{pane_pid}' 2>/dev/null)" || return 0
+		grok_pid="$(ps -A -o pid= -o ppid= -o comm= | awk -v pane="$pane_pid" '
+			{ parent[$1]=$2; if ($3 == "grok") grok[$1]=1 }
+			END {
+				for (pid in grok) {
+					depth=0
+					for (p=pid; p in parent; p=parent[p]) {
+						if (p == pane) {
+							if (nearest == "" || depth < distance) { nearest=pid; distance=depth }
+							break
+						}
+						depth++
+					}
+				}
+				print nearest
+			}')"
+		[[ -n "$grok_pid" ]] || return 0
+		# /clear keeps older entries for this pid. Find the file by id without guessing its slug (F1, F3).
+		id="$(jq -r --argjson pid "$grok_pid" '[.[] | select(.pid == $pid)] | sort_by(.opened_at) |
+			last | .session_id | strings' "$home/active_sessions.json" 2>/dev/null)" || return 0
+		[[ -n "$id" ]] || return 0
+		find "$home/agent-host/projects" -path "*/agent-transcripts/$id/$id.jsonl" -type f 2>/dev/null
 	else
 		printf '%s\n' "$transcript_path"
 	fi
@@ -584,6 +611,11 @@ transcript_text() { # <file> <byte offset>: assistant text appended after the of
 		claude) jq -r 'select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text' 2>/dev/null ;;
 		codex) jq -r 'select(.type == "response_item" and .payload.type == "message" and .payload.role == "assistant") | .payload.content[]? | .text // empty' 2>/dev/null ;;
 		cursor) jq -r 'select(.role == "assistant") | .message.content[]? | select(.type == "text") | .text' 2>/dev/null ;;
+		grok) jq -nr --arg receipt "$delivery_receipt" '
+			reduce (inputs | select(.role == "assistant") |
+				[.message.content[]? | select(.type == "text") | .text | strings] | join("\n") | select(length > 0)) as $text
+				(null; if ($text | contains($receipt)) then $text
+				elif . != null then $receipt + "\n" + $text else null end) // empty' 2>/dev/null ;;
 		agy) jq -r 'select(.type == "PLANNER_RESPONSE" and .source == "MODEL") | .content | strings' 2>/dev/null ;;
 		gemini) jq -r 'select(.type == "gemini") | .content | strings' 2>/dev/null ;;
 	esac; } || true
@@ -601,6 +633,9 @@ if [[ "$have_text" == true && -n "$transcript_path" && "$transcript_kind" != her
 	# Without Sno's Gemini hooks no record names the seat; its screen is then the only evidence.
 	if [[ "$transcript_path" == gemini-conversation && -z "$(transcript_files)" ]]; then
 		printf 'reach: no Gemini conversation record names seat %s; verifying the reply on the screen\n' "$(jq -r '.address' "$record")" >&2
+		transcript_path=""
+	elif [[ "$transcript_kind" == grok && ${#transcript_offsets[@]} == 0 ]]; then
+		printf 'reach: no Grok transcript found for pane %s; verifying the reply on the screen\n' "$terminal" >&2
 		transcript_path=""
 	fi
 fi
@@ -715,6 +750,10 @@ transcript_wait() {
 			if [[ "$text" == *"$delivery_receipt"* ]]; then
 				receipt_seen=true
 				after="${text#*"$delivery_receipt"}"
+				if [[ "$transcript_kind" == grok ]]; then
+					after="${after#$'\n'}"
+					[[ -n "${after//[[:space:]]/}" ]] || continue
+				fi
 				if [[ -z "$expect" ]] || printf '%s' "$after" | grep -Eq -- "$expect"; then
 					report true "transcript-matched" "transcript:$(stat -c %s -- "$file")" 0 "$after"
 					exit 0
