@@ -205,6 +205,22 @@ claim() {
     return "$rc"
 }
 
+# Same held-session rule as heartbeat's grok_route, without pane routing.
+grok_session_held() {
+    local pids
+    if ! pids="$(run jq -r --arg id "$1" 'group_by(.pid)[] | max_by(.opened_at)
+      | select(.session_id == $id) | .pid' "${GROK_HOME:-$HOME/.grok}/active_sessions.json" 2>/dev/null)" || [[ -z "$pids" ]]; then
+        return 1
+    fi
+    run ps -A -o pid=,ppid=,stat=,comm=,args= | awk -v pids="$pids" '
+        $3 !~ /^Z/ && $4 ~ /(^|\/)grok$/ { live[$1]=1 }
+        END {
+            split(pids, ids, "\n")
+            for (i in ids) if (ids[i] in live) exit 0
+            exit 1
+        }'
+}
+
 resume_grok() {
     local address="$1" card="$2" id="$3" action="$4" grok_path startup
     if ! grok_path="$(command -v grok)"; then
@@ -308,7 +324,7 @@ for seat in "$root"/*@"$host"/seat.json; do
     maildir="${seat%/*}" address="${maildir##*/}"
     exec {cards_fd}< <(run find "$maildir/new" "$maildir/cur" -maxdepth 1 -type f -newermt "$since" -print0)
     scan_pid=$!
-    liveness=''
+    liveness='' grok_resume_pending=yes
     while ((SECONDS < deadline)) && IFS= read -r -d '' card <&"$cards_fd"; do
         if ! headers="$(mhdr "$card")"; then log "$card" 'read headers: mhdr failed'; failed=74; continue; fi
         id='' work='' type='' state='' refs='' parent='' automatic='' no_reply=''
@@ -408,7 +424,16 @@ for seat in "$root"/*@"$host"/seat.json; do
             ' >/dev/null <<<"$progress"; then continue; fi
         fi
         [[ "$liveness" == dead ]] || continue
-        if claim "$address" "$card" resume && ! resume_card "$address" "$card" "$id" "$work" "$harness"; then
+        if [[ "$harness" == grok ]]; then
+            [[ "$grok_resume_pending" == yes ]] || continue
+            if grok_session_held "${session[$address]}"; then
+                grok_resume_pending=no
+                continue
+            fi
+        fi
+        if claim "$address" "$card" resume; then
+            grok_resume_pending=no
+            if resume_card "$address" "$card" "$id" "$work" "$harness"; then continue; fi
             if [[ "$harness" != grok ]]; then log "$card" "resume $address: due entry was not written"; fi
             failed=74
         fi
