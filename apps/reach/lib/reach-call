@@ -580,7 +580,7 @@ transcript_files() {
 		local home="${GROK_HOME:-$HOME/.grok}" pane_pid grok_pid id
 		pane_pid="$(tmux display-message -pt "$terminal" '#{pane_pid}' 2>/dev/null)" || return 0
 		grok_pid="$(ps -A -o pid= -o ppid= -o comm= | awk -v pane="$pane_pid" '
-			{ parent[$1]=$2; if ($3 == "grok") grok[$1]=1 }
+			{ parent[$1]=$2; if ($NF ~ /(^|\/)grok$/) grok[$1]=1 }
 			END {
 				for (pid in grok) {
 					depth=0
@@ -595,7 +595,7 @@ transcript_files() {
 				print nearest
 			}')"
 		[[ -n "$grok_pid" ]] || return 0
-		# /clear keeps older entries for this pid. Find the file by id without guessing its slug (F1, F3).
+		# /clear leaves older rows for the same pid; the transcript folder name is not derived from cwd, so find it by id.
 		id="$(jq -r --argjson pid "$grok_pid" '[.[] | select(.pid == $pid)] | sort_by(.opened_at) |
 			last | .session_id | strings' "$home/active_sessions.json" 2>/dev/null)" || return 0
 		[[ -n "$id" ]] || return 0
