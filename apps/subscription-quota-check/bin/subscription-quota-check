@@ -51,7 +51,8 @@ Usage:
 Options:
   --vendor <v>   Which vendor to read. Default: both. cursor and google (Gemini) are read
                  only when named.
-  --agent <id>   Read claude-code, codex, cursor, gemini, hermes, or openclaw; always JSON.
+  --agent <id>   Read claude-code, codex, cursor, gemini, grok, opencode, hermes, or openclaw;
+                 always JSON. OpenCode quota is currently unreadable.
   --seat <addr>  Reach seat whose current session supplies the model and provider;
                  with --vendor cursor, its surface also supplies the login; with
                  --vendor google, its runtime (agy or gemini).
@@ -90,7 +91,7 @@ Notes:
   This reads the credentials the two CLIs own. It does not measure accounts behind
   OPENAI_BASE_URL or on another machine.
   Picker order: [models] handoff_order in ${XDG_CONFIG_HOME:-~/.config}/sno/models.toml,
-  default "claude-code,codex,cursor,gemini,hermes,openclaw".
+  default "claude-code,codex,cursor,gemini,grok,opencode,hermes,openclaw".
 EOF
 	if [[ -n "${OPENAI_BASE_URL:-}" ]]; then
 		printf '%s\n' '  OPENAI_BASE_URL is configured; its account quota is not measured here.'
@@ -765,7 +766,7 @@ declare -A QUOTA_CACHE=()
 OPENCLAW_USAGE='' OPENCLAW_USAGE_FAILED=0
 agent_command() {
 	local agent="$1" key out no_usage rc=0 seconds=30; shift
-	[[ "$agent" != openclaw ]] || seconds=90
+	case "$agent" in grok) seconds=20 ;; openclaw) seconds=90 ;; esac
 	printf -v key '%q ' "$@"
 	out="$(timeout -k 2 "$seconds" "$@" 2>"$SCRATCH/command.err")" || rc=$?
 	if ((rc != 0)); then
@@ -821,6 +822,8 @@ current_model() {
 		raw="$MODEL"
 		[[ -n "$raw" || -z "$SEAT" ]] || raw="$(gemini_seat_record "$SEAT" | jq -r '.model // ""')" || raw=''
 		model_record "$raw" google; return ;;
+	grok) model_record "$MODEL" xai; return ;;
+	opencode) model_record "$MODEL"; return ;;
 	esac
 	if [[ -z "$SEAT" ]]; then
 		[[ -n "$MODEL" ]] || return 1
@@ -865,9 +868,18 @@ PY
 }
 
 usage_windows() {
-	local agent="$1" provider="$2"
+	local agent="$1" provider="$2" command
+	case "$agent" in
+		grok) command='grok usage --json' ;;
+		hermes) command="hermes usage --provider $provider --json" ;;
+		openclaw) command='openclaw status --usage --json' ;;
+	esac
 	jq -ce --arg agent "$agent" --arg provider "$provider" --argjson now "$(now_epoch)" --argjson short "$SHORT_ONLY_REMAINING_PCT" '
-		if $agent=="hermes" then
+		if $agent=="grok" then
+			if .status=="ok" and (.usedPercent | type)=="number" and .usedPercent>=0 then
+				[{limit_id:(.period // "subscription"),used_pct:.usedPercent,resets_at:.resetsAt}]
+			else error("expected Grok plan usage") end
+		elif $agent=="hermes" then
 			.windows | if type!="array" then error("expected windows") else
 				map({limit_id:.label,used_pct:.used_percent,resets_at}) end
 		else
@@ -884,8 +896,7 @@ usage_windows() {
 				$w | .used_pct |= round | .seconds_to_reset=(if .resets_at==null then null else
 					((.resets_at | sub("\\.[0-9]+";"") | sub("\\+00:00$";"Z") | fromdateiso8601)-$now) end) end)}' 2>"$SCRATCH/command.err" || {
 		printf '%s: agent %s command %s failed parsing usage: %s\n' "$PROG" "$agent" \
-			"$([[ "$agent" == hermes ]] && printf 'hermes usage --provider %s --json' "$provider" || printf 'openclaw status --usage --json')" \
-			"$(cat "$SCRATCH/command.err")" >&2
+			"$command" "$(cat "$SCRATCH/command.err")" >&2
 		return 1
 	}
 }
@@ -902,6 +913,11 @@ agent_quota() {
 	claude-code) QUOTA="$(claude_probe)" ;;
 	cursor) QUOTA="$(cursor_probe "$seat" "$model")" ;;
 	gemini) QUOTA="$(gemini_probe "$seat" "$model")" ;;
+	grok)
+		raw="$(agent_command grok grok usage --json)" || return 1
+		QUOTA="$(usage_windows "$agent" "$provider" <<<"$raw")" || return 1
+		;;
+	opencode) QUOTA='{"state":"unreadable","verdict":"unknown","reason":"quota unreadable"}' ;;
 	hermes)
 		raw="$(agent_command hermes hermes usage --provider "$provider" --json)" || return 1
 		[[ "$raw" != 'No account usage available'* ]] || raw='{"windows":[]}'
@@ -920,7 +936,7 @@ agent_quota() {
 	esac
 	if [[ "$(jq -r '.state' <<<"$QUOTA")" == unreadable || "$(jq -r '.state' <<<"$QUOTA")" == needs_auth ]]; then
 		printf '%s: agent %s command %s failed: %s\n' "$PROG" "$agent" \
-			"$(case "$agent" in codex) printf 'codex app-server account/rateLimits/read' ;; cursor) printf 'Cursor GetCurrentPeriodUsage' ;; gemini) printf 'Gemini quota read' ;; *) printf 'claude get_usage' ;; esac)" \
+			"$(case "$agent" in codex) printf 'codex app-server account/rateLimits/read' ;; cursor) printf 'Cursor GetCurrentPeriodUsage' ;; gemini) printf 'Gemini quota read' ;; opencode) printf 'OpenCode quota read' ;; *) printf 'claude get_usage' ;; esac)" \
 			"$(jq -r '.reason' <<<"$QUOTA")" >&2
 	fi
 	QUOTA_CACHE[$key]="$QUOTA"
@@ -958,6 +974,8 @@ agent_models() {
 	claude-code) model_record '' anthropic ;;
 	codex) model_record '' openai ;;
 	gemini) model_record '' google ;;
+	grok) model_record '' xai ;;
+	opencode) model_record '' ;;
 	cursor)
 		if [[ "$FROM" == cursor ]]; then
 			seat="$SEAT"
@@ -992,7 +1010,8 @@ agent_models() {
 }
 
 handoff_order() {
-	local file="${XDG_CONFIG_HOME:-$HOME/.config}/sno/models.toml" value='claude-code,codex,cursor,gemini,hermes,openclaw'
+	local file="${XDG_CONFIG_HOME:-$HOME/.config}/sno/models.toml" default='claude-code,codex,cursor,gemini,grok,opencode,hermes,openclaw' value
+	value="$default"
 	if [[ -f "$file" ]]; then
 		value="$(awk '
 			/^[[:space:]]*\[/ { models=($0 ~ /^[[:space:]]*\[models\][[:space:]]*(#.*)?$/); next }
@@ -1003,7 +1022,7 @@ handoff_order() {
 				if (!end || substr(value,end+1)!~/^[[:space:]]*(#.*)?$/) exit 2
 				print substr(value,1,end-1); exit
 			}' "$file")" || die "cannot read quoted handoff_order from $file"
-		value="${value:-claude-code,codex,cursor,gemini,hermes,openclaw}"
+		value="${value:-$default}"
 	fi
 	jq -cn --arg value "$value" '$value | split(",") | map(gsub("^\\s+|\\s+$";""))'
 }
@@ -1016,7 +1035,7 @@ pick_candidate() {
 	case "$agent" in claude-code) cli=claude ;; cursor) cli=cursor-agent ;; esac
 	# Gemini runs the Antigravity CLI, or the Gemini CLI where agy is absent.
 	if [[ "$agent" == gemini ]] && command -v agy >/dev/null; then cli=agy; fi
-	if ! command -v "$cli" >/dev/null; then
+	if [[ "$agent" != opencode ]] && ! command -v "$cli" >/dev/null; then
 		printf '%s: agent %s command lookup failed: CLI not on PATH\n' "$PROG" "$agent" >&2
 		reason='unavailable'
 		detail="$cli command not found on PATH"
@@ -1041,13 +1060,17 @@ pick_candidate() {
 		if [[ "$verdict" == unknown || "$verdict" == needs_auth ]]; then
 			reason='unavailable'
 			[[ "$agent" != cursor ]] || detail="$(jq -r '.reason // "Cursor quota unreadable"' <<<"$QUOTA")"
+			[[ "$agent" != opencode ]] || reason="$(jq -r '.reason' <<<"$QUOTA")"
 		elif [[ "$vendor" == "$FROM_VENDOR" ]]; then reason='same-vendor'
 		elif [[ "$verdict" == wait || "$verdict" == owner_action ]]; then reason='no-quota'
 		fi
 	fi
 	if [[ -n "$reason" ]]; then
-		jq -cn --argjson entry "$entry" --arg agent "$agent" --arg vendor "$vendor" --arg reason "$reason" --arg detail "$detail" \
-			'$entry+{agent:$agent,vendor:$vendor,reason:$reason} + (if $agent=="cursor" and $detail!="" then {detail:$detail} else {} end)' >>"$SCRATCH/skipped"
+		jq -cn --argjson entry "$entry" --arg agent "$agent" --arg vendor "$vendor" --arg reason "$reason" \
+			--arg detail "$detail" --arg verdict "$verdict" \
+			'$entry+{agent:$agent,vendor:$vendor,reason:$reason}
+			 + (if $agent=="cursor" and $detail!="" then {detail:$detail}
+			    elif $agent=="opencode" then {verdict:$verdict} else {} end)' >>"$SCRATCH/skipped"
 	else
 		jq -cn --argjson entry "$entry" --arg agent "$agent" --arg vendor "$vendor" \
 			--argjson in_place "$in_place" --arg verdict "$verdict" \
@@ -1068,11 +1091,11 @@ agent_pick() {
 	from_json="$(jq -c '{agent,model,provider,vendor:.model_vendor,verdict:.vendor.verdict}' <<<"$sender")"
 	order="$(handoff_order)"
 	while IFS= read -r agent; do
-		case "$agent" in claude-code | codex | cursor | gemini | hermes | openclaw) ;;
+		case "$agent" in claude-code | codex | cursor | gemini | grok | opencode | hermes | openclaw) ;;
 		*) printf '%s: unknown agent in handoff_order ignored: %s\n' "$PROG" "$agent" >&2 ;;
 		esac
 	done < <(jq -r '.[]' <<<"$order")
-	order="$(jq -c 'map(select(.=="claude-code" or .=="codex" or .=="cursor" or .=="gemini" or .=="hermes" or .=="openclaw"))' <<<"$order")"
+	order="$(jq -c 'map(select(.=="claude-code" or .=="codex" or .=="cursor" or .=="gemini" or .=="grok" or .=="opencode" or .=="hermes" or .=="openclaw"))' <<<"$order")"
 	: >"$SCRATCH/candidates"; : >"$SCRATCH/skipped"
 	# Load each model list once; sender's list also serves its review position.
 	local -A lists=()
@@ -1191,7 +1214,7 @@ if [[ -n "$AGENT" || -n "$PICK" ]]; then
 	[[ "$VENDOR_SET" == 0 && "$FORMAT" != human ]] || die "--agent/--pick use JSON and cannot be combined with --vendor/--human"
 	[[ -z "$AGENT" || -z "$PICK" ]] || die "choose --agent or --pick"
 	for id in "$AGENT" "$FROM"; do
-		case "$id" in '' | claude-code | codex | cursor | gemini | hermes | openclaw) ;;
+		case "$id" in '' | claude-code | codex | cursor | gemini | grok | opencode | hermes | openclaw) ;;
 		*) die "unknown agent: $id" ;;
 		esac
 	done
