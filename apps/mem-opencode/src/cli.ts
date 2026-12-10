@@ -108,10 +108,16 @@ async function hook(action: string): Promise<string> {
 			if (config.capture.ambient && turn_id && last_assistant_message) {
 				const at = Date.now();
 				await withOpenCodeModel(scope, config.modelCalls.E1[config.mode] === "host", async client => {
-					const result = await client.capture({ turnId: turn_id, rewindEpoch: 0, messages: [
+					const signal = AbortSignal.timeout(100_000);
+					const capture = () => client.capture({ turnId: turn_id, rewindEpoch: 0, messages: [
 						{ role: "user", content: prompt, at },
 						{ role: "assistant", content: last_assistant_message, at },
-					] }, scope, AbortSignal.timeout(100_000));
+					] }, scope, signal);
+					let result = await capture();
+					while (!result.degraded && result.accepted && !result.committed) {
+						await sleep(450, undefined, { signal });
+						result = await capture();
+					}
 					if (result.degraded) throw new Error(result.error ?? result.reason);
 					if (!result.committed && !result.accepted && !result.skipped && !result.partial) {
 						throw new Error("capture did not complete");
