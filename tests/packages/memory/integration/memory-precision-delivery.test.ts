@@ -603,3 +603,33 @@ it.each([
 		.toEqual([{ file: "A.md", verdict }, { file: "B.md", verdict: "not-said" }]);
 	expect.soft(store.getLoadedFileJudgments(pending)).toEqual([]);
 });
+
+it("sends loaded instruction files as raw blocks without JSON double-escaping while keeping judgment behavior", async () => {
+	const memory = await row("Sign off commits with git commit -s.", "rule");
+	const multiline = [
+		"# Rules",
+		'- Always run "git commit -s" before pushing.',
+		'- Escape paths like "src\\engine\\rules.ts" carefully.',
+		"- Keep each PR focused on one change.",
+	].join("\n") + "\n";
+	const files = await loadedPair(multiline);
+	const quote = '- Always run "git commit -s" before pushing.';
+	const llm = await scriptedModel([found(memory.id, "said", quote), { verdict: "covered" }, { verdict: "covered" }]);
+	expect.soft(await judgeNightlyLoadedFiles(store, llm, dirname(database.dbPath))).toBe(3);
+	expect(modelPrompts).toHaveLength(3);
+	const findPrompt = modelPrompts[0]!;
+	const oldPayload = JSON.stringify({
+		files: [
+			{ path: files[0].path, text: multiline },
+			{ path: files[1].path, text: "Use the project formatter. Keep source files in the project directory." },
+		],
+		rows: [{ id: memory.id, text: memory.text }],
+	});
+	const actualPayload = findPrompt.slice(findPrompt.indexOf("\n") + 1);
+	expect.soft(findPrompt).toContain(`<file path=${files[0].path}>\n${multiline}</file>`);
+	expect.soft(findPrompt).not.toContain('\\"git commit -s\\"');
+	expect.soft(Buffer.byteLength(JSON.stringify(actualPayload))).toBeLessThan(Buffer.byteLength(JSON.stringify(oldPayload)));
+	expect.soft(modelPrompts[1]).toContain(`Rule: ${quote}\nMemory: ${memory.text}`);
+	expect.soft(modelPrompts[1]).not.toContain('\\"git commit -s\\"');
+	expect.soft(storedVerdicts(memory.id)).toEqual([{ file: "A.md", verdict: "said" }, { file: "B.md", verdict: "not-said" }]);
+});
