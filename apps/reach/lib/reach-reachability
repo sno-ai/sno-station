@@ -56,12 +56,14 @@ validate_record() {
     [[ -f "$record" && ! -L "$record" ]] ||
         die 65 "reachability record is unsafe: $record"
     jq -e --arg address "$ADDRESS" '
-        ((del(.harness) | keys) == ["address", "by", "channel", "claimed_at", "handle", "identity", "refreshed_at"] and
+        ((del(.harness, .opencode_session) | keys) == ["address", "by", "channel", "claimed_at", "handle", "identity", "refreshed_at"] and
           (.identity | keys == ["kind", "value"]) and
           (.identity.kind | type == "string" and length > 0) and
           (.identity.value | type == "string" and length > 0) or
          (del(.harness) | keys) == ["address", "by", "channel", "claimed_at", "handle", "refreshed_at"]) and
         .address == $address and
+        (if has("opencode_session") then .harness == "opencode" and .channel == "tmux" and
+            (.opencode_session | test("^ses_[a-zA-Z0-9_-]+$")) else true end) and
         (if .channel == "acp" then
             .identity.kind == "acp-session" and
             (.handle | test("^acp-[a-zA-Z0-9][a-zA-Z0-9_-]*:/[^:\\r\\n]*:[^:[:space:]]+$")) and
@@ -99,6 +101,7 @@ publish_record() {
         --arg identity_kind "$IDENTITY_KIND" \
         --arg identity "$IDENTITY" \
         --arg harness "$HARNESS" \
+        --arg opencode_session "$OPENCODE_SESSION" \
         --arg host "$BY_HOST" \
         --argjson claimed_at "$claimed_at" \
         --argjson refreshed_at "$refreshed_at" \
@@ -107,7 +110,8 @@ publish_record() {
           identity:{kind:$identity_kind, value:$identity},
           claimed_at:$claimed_at, refreshed_at:$refreshed_at,
           by:{pid:$pid, host:$host}} +
-          (if $harness == "" then {} else {harness:$harness} end)' >"$temporary" ||
+          (if $harness == "" then {} else {harness:$harness} end) +
+          (if $opencode_session == "" then {} else {opencode_session:$opencode_session} end)' >"$temporary" ||
         die 74 'could not render the reachability record'
     chmod 0600 "$temporary" || die 74 'could not protect the reachability record'
     validate_record "$temporary"
@@ -129,6 +133,7 @@ parse_common() {
     IDENTITY_KIND=''
     IDENTITY=''
     HARNESS=''
+    OPENCODE_SESSION=''
     EXPECTED_SHA256=''
     CURRENT_IDENTITY_KIND=''
     CURRENT_IDENTITY=''
@@ -169,6 +174,12 @@ parse_common() {
             --harness)
                 (($# >= 2)) || die 64 '--harness needs a value'
                 HARNESS="$2"
+                shift 2
+                ;;
+            --opencode-session)
+                (($# >= 2)) || die 64 '--opencode-session needs a value'
+                [[ -z "$OPENCODE_SESSION" && "$2" =~ ^ses_[a-zA-Z0-9_-]+$ ]] || die 64 'expected one OpenCode session id'
+                OPENCODE_SESSION="$2"
                 shift 2
                 ;;
             --identity)

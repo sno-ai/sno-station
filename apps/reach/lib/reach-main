@@ -1159,8 +1159,9 @@ observe_harness() {
 
 caller_harness() {
     local nearest="${1-}"
-    if [[ -v GROK_AGENT ]] && (($# == 0)); then nearest="$(nearest_agent)"; fi
+    if [[ -v GROK_AGENT || -v OPENCODE || -v OPENCODE_SESSION_ID ]] && (($# == 0)); then nearest="$(nearest_agent)"; fi
     if [[ -n "$nearest" ]]; then printf '%s\n' "$nearest"
+    elif [[ -v OPENCODE || -v OPENCODE_SESSION_ID ]]; then printf 'opencode\n'
     elif [[ -v GROK_AGENT ]]; then printf 'grok\n'
     elif [[ -v ANTIGRAVITY_AGENT || -v GEMINI_CLI ]]; then printf 'gemini\n'
     elif [[ -v CURSOR_AGENT ]]; then printf 'cursor\n'
@@ -1221,30 +1222,56 @@ run_terminal_info() {
 
 run_register() {
     local root channel='' handle='' pane session server identity kind harness recorded nearest
+    local opencode_session='' rebind=no
+    local -a session_args=()
+    if [[ $# == 1 && "$1" == --help ]]; then
+        printf '%s\n' 'usage: sno reach register [--as <address>] [--channel <channel> --handle <handle>]' \
+            '       sno reach register --opencode-session <session-id>  (refresh the OpenCode seat in this tmux pane)'
+        return
+    fi
     CALLER=''
     while (($#)); do
         case "$1" in
             --as) (($# >= 2)) || usage; [[ -z "$CALLER" ]] || die 64 'duplicate --as'; [[ -n "$2" ]] || die 64 '--as must not be blank'; CALLER="$2"; shift 2 ;;
             --channel) (($# >= 2)) || usage; [[ -z "$channel" ]] || die 64 'duplicate --channel'; channel="$2"; shift 2 ;;
             --handle) (($# >= 2)) || usage; [[ -z "$handle" ]] || die 64 'duplicate --handle'; [[ -n "$2" ]] || die 64 '--handle must not be blank'; handle="$2"; shift 2 ;;
+            --opencode-session) (($# >= 2)) || usage; [[ -z "$opencode_session" && -n "$2" ]] || die 64 'expected one OpenCode session id'; opencode_session="$2"; shift 2 ;;
             *) die 64 "unknown register option: $1" ;;
         esac
     done
+    root="$(mailbox_root)"
+    if [[ -n "$opencode_session" ]]; then
+        [[ -z "$CALLER$channel$handle" ]] || die 64 '--opencode-session uses the seat in the current pane'
+        [[ -n "${TMUX_PANE:-}" ]] || die 64 '--opencode-session requires a tmux pane'
+        handle="$TMUX_PANE" channel=tmux rebind=yes
+        CALLER="$(timeout --foreground 5 tmux show-options -pqv -t "$handle" @sno_reach_address)" ||
+            die 65 "could not read seat from tmux pane $handle"
+        [[ -n "$CALLER" ]] || return 0
+        root="$(timeout --foreground 5 tmux show-options -pv -t "$handle" @sno_reach_root)"
+    fi
     [[ -n "$CALLER" ]] || CALLER="$(printenv SNO_REACH_ADDR || true)"
     validate_address "$CALLER"
-    root="$(mailbox_root)"
     require_safe_caller_dir "$root" "$CALLER" >/dev/null
     # Spawn names the new agent; otherwise the nearest agent decides, because CLAUDECODE and
     # CURSOR_AGENT are inherited by every agent a conversation starts.
     read_processes
     nearest="$(nearest_agent)"
-    if [[ -n "${SNO_REACH_HARNESS:-}" ]]; then
+    if [[ "$rebind" == yes ]]; then
+        harness=opencode
+    elif [[ -n "${SNO_REACH_HARNESS:-}" ]]; then
         harness="$SNO_REACH_HARNESS"
     elif [[ -n "$nearest" ]]; then
         harness="$nearest"
     else
         harness="$(caller_harness "$nearest")"
-        if recorded="$(observe_harness "$root" "$CALLER" "$harness")"; then harness="$recorded"; fi
+        if [[ "$harness" != opencode ]] && recorded="$(observe_harness "$root" "$CALLER" "$harness")"; then harness="$recorded"; fi
+    fi
+    if [[ "$harness" == opencode ]]; then
+        [[ "$channel" == tmux ]] || { channel=tmux; handle="${TMUX_PANE:-}"; }
+        [[ -n "$handle" ]] || die 65 'OpenCode has no tmux pane to register'
+        opencode_session="${opencode_session:-${OPENCODE_SESSION_ID:-}}"
+        [[ "$opencode_session" =~ ^ses_[a-zA-Z0-9_-]+$ ]] || die 65 'OpenCode registration requires an OpenCode session id'
+        session_args+=(--opencode-session "$opencode_session")
     fi
     # Grok's tool shells also export Cursor's variables, including CURSOR_CONVERSATION_ID.
     if [[ "$harness" == grok && ( -z "$channel" || "$channel" == cursor-ide ) ]]; then
@@ -1272,8 +1299,14 @@ run_register() {
             server="$(printf '%s\t%s\n' "$(tmux display-message -pt "$pane" '#{socket_path}')" "$(tmux display-message -pt "$pane" '#{pid}')" | sha256sum | cut -d ' ' -f1)"
             handle="tmux-$server:$session"
             identity="$pane" kind=tmux-pane
-            timeout --foreground 5 tmux set-option -pt "$pane" @sno_reach_address "$CALLER"
-            timeout --foreground 5 tmux set-option -pt "$pane" @sno_reach_root "$root"
+            if [[ "$rebind" == yes ]]; then
+                jq -e --arg handle "$handle" 'select(.channel == "tmux" and .handle == $handle and .harness == "opencode")' \
+                    "$root/$CALLER/reachable.json" >/dev/null || return 0
+                session_args+=(--if-current-identity-kind "$kind" --if-current-identity "$pane")
+            else
+                timeout --foreground 5 tmux set-option -pt "$pane" @sno_reach_address "$CALLER"
+                timeout --foreground 5 tmux set-option -pt "$pane" @sno_reach_root "$root"
+            fi
             ;;
         acp)
             [[ "$handle" =~ ^acp-([a-zA-Z0-9][a-zA-Z0-9_-]*):(/[^:[:cntrl:]]*):([^:[:space:]]+)$ ]] || die 64 'ACP handle must be acp-agent:/absolute/cwd:session'
@@ -1292,7 +1325,7 @@ run_register() {
             ;;
         *) identity="$handle" kind="$channel" ;;
     esac
-    "$REACHABILITY" register --root "$root" --as "$CALLER" --channel "$channel" --handle "$handle" --identity-kind "$kind" --identity "$identity" --harness "$harness"
+    "$REACHABILITY" register --root "$root" --as "$CALLER" --channel "$channel" --handle "$handle" --identity-kind "$kind" --identity "$identity" --harness "$harness" "${session_args[@]}"
     observe_append "$root" reach.register "--agent=$harness" "--harness=$harness" --action=register
 }
 
@@ -4396,7 +4429,7 @@ run_spawn() {
     [[ ! -e "$root/$CALLER/reachable.json" && ! -L "$root/$CALLER/reachable.json" ]] || die 65 "seat already registered: $CALLER"
     cwd="$(realpath -e -- "$cwd")" || die 65 '--cwd must exist'
     [[ -d "$cwd" && "$cwd" != *:* && "$cwd" != *[$'\r\n']* ]] || die 65 'invalid spawn directory'
-    [[ "$kind" != grok && -z "$model$provider" ]] || window=yes
+    [[ "$kind" != grok && "$kind" != opencode && -z "$model$provider" ]] || window=yes
     if [[ "$window" == no && -n "$adapter" ]]; then
         require_tools acpx timeout flock
     elif [[ "$kind" == cursor ]]; then require_tools tmux cursor-agent
