@@ -18,6 +18,16 @@ export STUB_CODEX_PAYLOAD="$STUB_FIXTURES/codex-go.json" STUB_CLAUDE_PAYLOAD="$W
 sed -e 's/FIVE_RESET/2026-10-15T00:00:00.000000+00:00/g' -e 's/WEEK_RESET/2026-10-20T00:00:00.000000+00:00/g' "$STUB_FIXTURES/claude-go.json" >"$STUB_CLAUDE_PAYLOAD"
 sed -e 's/RESET_LATER/1792000000/g' "$STUB_FIXTURES/codex-go.json" >"$WORK/codex.json"
 export STUB_CODEX_PAYLOAD="$WORK/codex.json"
+mkdir -p "$WORK/bin"
+export PATH="$WORK/bin:$PATH" XDG_DATA_HOME="$WORK/data" XDG_STATE_HOME="$WORK/state" GROK_HOME="$WORK/grok"
+cat >"$WORK/bin/grok" <<'EOF'
+#!/bin/bash
+[[ $# == 2 && $1 == usage && $2 == --json ]] || exit 2
+printf '{"status":"%s","plan":"Premium","period":"weekly","usedPercent":%s,"resetsAt":"2026-12-15T17:13:57Z","payAsYouGo":{"mode":"limited","usedCents":0,"limitCents":500}}\n' \
+  "${GROK_TEST_STATUS:-ok}" "${GROK_TEST_USED:-23.7}"
+EOF
+printf '#!/bin/bash\nprintf "unexpected OpenCode quota call\\n" >&2\nexit 2\n' >"$WORK/bin/opencode"
+chmod +x "$WORK/bin/grok" "$WORK/bin/opencode"
 passed=0 failed=0 OUT='' RC=0
 run() { RC=0; OUT="$("$PROBE" "$@" 2>"$WORK/error")" || RC=$?; }
 check() {
@@ -30,6 +40,28 @@ check() {
   fi
 }
 printf 'TAP version 13\n'
+if [[ ${1:-} != openclaw ]]; then
+  run --agent grok
+  check 'Grok reads the plan window and reset' "[$RC,.agent,.provider,.model_vendor,.vendor.verdict,.vendor.tightest_window.used_pct,.vendor.tightest_window.resets_at]" \
+    '[0,"grok","xai","xai","go",24,"2026-12-15T17:13:57Z"]'
+  GROK_TEST_USED=100 run --agent grok
+  check 'An exhausted Grok plan is blocked even with paid overage enabled' "[$RC,.vendor.state,.vendor.verdict,.vendor.tightest_window.used_pct]" \
+    '[1,"blocked","wait",100]'
+  GROK_TEST_STATUS=unsupported run --agent grok
+  check 'An unreadable Grok plan stays unknown' "[$RC,.vendor.state,.vendor.verdict]" '[3,"unreadable","unknown"]'
+  run --agent opencode
+  check 'OpenCode has no known quota read' "[$RC,.agent,.vendor.state,.vendor.verdict,.vendor.reason]" \
+    '[3,"opencode","unreadable","unknown","quota unreadable"]'
+  printf '[models]\nhandoff_order="opencode,grok"\n' >"$XDG_CONFIG_HOME/sno/models.toml"
+  run --pick review --from codex
+  check 'Grok is a different-vendor candidate and OpenCode is skipped with its quota reason' \
+    '[.chosen.agent,.chosen.vendor,.chosen.verdict,.skipped[0].agent,.skipped[0].verdict,.skipped[0].reason]' \
+    '["grok","xai","go","opencode","unknown","quota unreadable"]'
+  GROK_TEST_USED=100 run --pick handoff --from codex
+  check 'Picker never selects Grok paid overage or unreadable OpenCode quota' \
+    '[.chosen,[.skipped[].reason]]' '[null,["quota unreadable","no-quota"]]'
+  rm "$XDG_CONFIG_HOME/sno/models.toml"
+fi
 if [[ "${1:-}" == openclaw ]]; then
   printf '{"session_key":"agent:research:reach-test-claw"}\n' >"$SNO_REACH_STATE_ROOT/test-claw/transcript.json"
   run --agent openclaw --seat test-claw
@@ -115,7 +147,7 @@ for pair in 'openai/gpt-5.6-terra openai' 'openai-codex/gpt-5.6-terra openai' 'c
 done
 rm "$HERMES_HOME/logs/agent.log"
 run --pick handoff --from hermes --seat test-hermes --json
-check 'Default agent order' '.order' '["claude-code","codex","cursor","gemini","hermes","openclaw"]'
+check 'Default agent order' '.order' '["claude-code","codex","cursor","gemini","grok","opencode","hermes","openclaw"]'
 check 'In-place candidates come before other agents' '.candidates[:3] | map([.agent,.model,.provider,.vendor,.in_place,.verdict])' '[["hermes","qwen3.8-27b-reason","local-reason","local:local-reason",true,"unread"],["hermes","claude-sonnet-5","anthropic","anthropic",true,"short_only"],["claude-code",null,"anthropic","anthropic",false,"go"]]'
 check 'Unread quota can win' '[.chosen.model,.chosen.verdict]' '["qwen3.8-27b-reason","unread"]'
 check 'Unread local model is not skipped' '[.skipped[] | select(.provider=="local-reason")]' '[]'
