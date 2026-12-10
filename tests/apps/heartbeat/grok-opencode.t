@@ -106,7 +106,7 @@ GROK_SESSION_ID=grok-original grok --tool claude "$SCRIPT" --interval 1s --label
 expect 'Nested Claude owns its own watch' "$work/nested.log" 'owner=claude-outside'
 absent 'Nested Claude does not prompt its parent Grok session' "$work/resumed" '[nested]'
 
-env -u TMUX -u TMUX_PANE GROK_SESSION_ID=grok-held GROK_AGENT_HOST_RUN_KIND=interactive \
+env -u TMUX -u TMUX_PANE TMUX_TMPDIR="$work" GROK_SESSION_ID=grok-held GROK_AGENT_HOST_RUN_KIND=interactive \
   grok --hold "$SCRIPT" --interval 1s --label held --log "$work/held.log" --max-ticks 2 -- echo held-progress >"$work/held.arm"
 expect 'Grok outside tmux tells the caller where ticks go' "$work/held.arm" "ticks only reach the log $work/held.log"
 absent 'Grok outside tmux does not promise conversation messages' "$work/held.arm" 'Ticks arrive in this conversation'
