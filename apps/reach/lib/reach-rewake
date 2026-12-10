@@ -2,6 +2,8 @@
 set -Eeuo pipefail
 
 lib="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=reach-tmux.sh
+source "$lib/reach-tmux.sh"
 root="${SNO_REACH_ROOT:-$HOME/.local/state/sno-reach}"
 station="${SNO_PROFILE_DIR:-$HOME/.sno}/station"
 export SNO_REACH_ROOT="$root" PATH="$lib/../vendor/bin:$PATH"
@@ -112,34 +114,44 @@ done
 # have no PID, check whether the registered window still hosts an agent.
 seat_liveness() {
     local address="$1" record="$root/$1/reachable.json" registration channel identity pane pid inventory orca
-    if [[ -n "${live[$address]:-}" ]]; then printf 'live\n'; return; fi
-    if [[ "$inventory_incomplete" == yes || -z "${check_window[$address]:-}" || -n "${uncertain[$address]:-}" ]]; then
+    local opencode_session="$2" handle window_handle inactive=dead
+    if [[ -n "$opencode_session" ]]; then
+        inactive=opencode-detached
+    elif [[ -n "${live[$address]:-}" ]]; then printf 'live\n'; return
+    elif [[ "$inventory_incomplete" == yes || -z "${check_window[$address]:-}" || -n "${uncertain[$address]:-}" ]]; then
         printf 'unknown\n'; return
     fi
     if [[ ! -e "$record" ]]; then printf 'dead\n'; return; fi
-    registration="$(jq -er '[.channel, .identity.value] | select(all(type == "string" and length > 0)) | @tsv' "$record")" || return 74
-    IFS=$'\t' read -r channel identity <<<"$registration"
+    registration="$(jq -er '[.channel, .identity.value, .handle] | select(all(type == "string" and length > 0)) | @tsv' "$record")" || return 74
+    IFS=$'\t' read -r channel identity handle <<<"$registration"
     case "$channel" in
         tmux)
             if pane="$(run tmux display-message -p -t "$identity" '#{pane_dead} #{pane_pid}' 2>&1)"; then
-                if [[ -z "$pane" || "$pane" == '1 '* ]]; then printf 'dead\n'; return; fi
+                if [[ -z "$pane" || "$pane" == '1 '* ]]; then printf '%s\n' "$inactive"; return; fi
+                if [[ -n "$opencode_session" ]]; then
+                    window_handle="$(run tmux display-message -pt "$identity" '#S')" || return 74
+                    if [[ "$handle" != "$(tmux_record_handle "$identity" "$window_handle")" ]]; then
+                        printf '%s\n' "$inactive"; return
+                    fi
+                fi
                 pid="${pane#* }"
                 inventory="$(ps -eo pid=,ppid=,comm=,args=)" || return 74
-                awk -v pane="$pid" '
+                awk -v pane="$pid" -v inactive="$inactive" '
                     # macOS ps prints the command name as the full program path.
                     {parent[$1]=$2; name=$3; sub(/.*\//, "", name)
-                     runtime[$1]=(name ~ /^(codex|claude|cursor-agent|hermes|openclaw|agy|grok)(-|$)/ ||
+                     runtime[$1]=(inactive == "opencode-detached" ? name == "opencode" :
+                        name ~ /^(codex|claude|cursor-agent|hermes|openclaw|agy|grok|opencode)(-|$)/ ||
                         $0 ~ /\/cursor-agent\/versions\/[^ ]+\/index\.js/ ||
                         $0 ~ /(\/bin\/gemini( |$)|@google\/gemini-cli)/)}
                     END {
                         for (pid in runtime) if (runtime[pid])
                             for (p=pid; p in parent && p != parent[p]; p=parent[p])
                                 if (p == pane) {print "live"; exit}
-                        print "dead"
+                        print inactive
                     }' <<<"$inventory"
             else
                 case "$pane" in
-                    *"can't find pane"*|*"no server running"*|*"No such file or directory"*) printf 'dead\n' ;;
+                    *"can't find pane"*|*"no server running"*|*"No such file or directory"*) printf '%s\n' "$inactive" ;;
                     *) log "$record" "inspect tmux pane $identity: $pane"; return 74 ;;
                 esac
             fi
@@ -248,9 +260,15 @@ for seat in "$root"/*@"$host"/seat.json; do
         done <<<"$headers"
         [[ -z "$automatic" || "${automatic,,}" == no ]] || continue
         [[ "$no_reply" != true ]] || continue
-        if [[ -z "$liveness" ]] && ! liveness="$(seat_liveness "$address")"; then
-            log "$address" 'inspect seat liveness: process or terminal inventory failed'
-            liveness=unknown failed=74
+        if [[ -z "$liveness" ]]; then
+            opencode_session=''
+            if [[ -f "$maildir/reachable.json" ]]; then
+                opencode_session="$(jq -r 'select(.harness == "opencode") | .opencode_session // empty' "$maildir/reachable.json")" || failed=74
+            fi
+            if ! liveness="$(seat_liveness "$address" "$opencode_session")"; then
+                log "$address" 'inspect seat liveness: process or terminal inventory failed'
+                liveness=unknown failed=74
+            fi
         fi
 
         rc=0
@@ -286,7 +304,16 @@ for seat in "$root"/*@"$host"/seat.json; do
                     failed=74
                 fi
             fi
-            [[ "$liveness" != live ]] || {
+            if [[ "$liveness" == opencode-detached ]]; then
+                if claim "$address" "$card" ring; then
+                    body="$(jq -nc --arg text "REACH-RING Guide: $lib/../guide/agent-reach.md. State: $root. Seat: $address. Read Message-ID $id now." '{text:$text}')"
+                    if ! run timeout --foreground -k 1 10 opencode api POST "/api/session/$opencode_session/prompt" -d "$body" >/dev/null; then
+                        log "$card" "wake OpenCode session $opencode_session for $address: prompt failed; card remains in the inbox"
+                        failed=74
+                    fi
+                fi
+                continue
+            elif [[ "$liveness" == live ]]; then
                 if claim "$address" "$card" ring; then
                     from="$(maddr -a -h from: "$card")" || from=''
                     rc=0
@@ -297,7 +324,7 @@ for seat in "$root"/*@"$host"/seat.json; do
                     fi
                 fi
                 continue
-            }
+            fi
         else
             # Accepted tasks are outside ordinary pickup eligibility. Reuse the
             # progress projection to distinguish an unfinished holder from final mail.

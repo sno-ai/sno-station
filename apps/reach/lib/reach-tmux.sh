@@ -1,5 +1,24 @@
 #!/usr/bin/env bash
 # Sourced library: preserve the caller's shell options.
+tmux_server_id() {
+    local pane="$1"
+    local socket pid
+
+    socket="$(tmux display-message -pt "$pane" '#{socket_path}' 2>/dev/null)" || return 1
+    pid="$(tmux display-message -pt "$pane" '#{pid}' 2>/dev/null)" || return 1
+    [[ -n "$socket" && "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+    printf '%s\t%s\n' "$socket" "$pid" | sha256sum | awk '{print $1}'
+}
+
+tmux_record_handle() {
+    local pane="$1"
+    local session="$2"
+    local server_id
+
+    server_id="$(tmux_server_id "$pane")" || return 1
+    printf 'tmux-%s:%s\n' "$server_id" "$session"
+}
+
 wait_openclaw_idle() {
     local pane="$1" budget="${2:-60}" deadline screen
     ((budget <= 60)) || budget=60

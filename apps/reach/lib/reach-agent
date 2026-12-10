@@ -37,5 +37,6 @@ case "$kind" in
         [[ -z "$model" ]] || model_args=(--model "$model")
         exec gemini --skip-trust --approval-mode yolo "${model_args[@]}" -i "$context" ;;
     grok) exec grok --trust --always-approve "$context" ;;
+    opencode) exec opencode --auto --session "$SNO_REACH_SESSION_ID" --prompt "$context" ;;
     *) exec "$kind" "$context" ;;
 esac

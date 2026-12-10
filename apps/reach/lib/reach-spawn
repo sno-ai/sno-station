@@ -7,7 +7,7 @@ kind="${1:?agent required}"
 register_env=(-u SNO_REACH_HARNESS -u CLAUDE_PID)
 case "$kind" in
     claude) register_env+=(SNO_REACH_HARNESS=claude-code) ;;
-    codex|hermes|openclaw|cursor|gemini|grok) register_env+=("SNO_REACH_HARNESS=$kind") ;;
+    codex|hermes|openclaw|cursor|gemini|grok|opencode) register_env+=("SNO_REACH_HARNESS=$kind") ;;
 esac
 # The program the seat runs. Gemini runs the Antigravity CLI, or the Gemini CLI where agy is absent.
 runtime="$kind"
@@ -109,6 +109,25 @@ else
     fi
     runtime_env=()
     [[ "$kind" != grok ]] || runtime_env=(-e "GROK_HOME=${GROK_HOME:-$HOME/.grok}")
+    if [[ "$kind" == opencode ]]; then
+        session_id="ses_${session_id//-/}"
+        register_env+=("OPENCODE_SESSION_ID=$session_id")
+        if [[ -n "$model" ]]; then
+            # OpenCode 2.5.1's window has no --model flag. Set the model on its
+            # still-empty session before the window sends the first prompt.
+            [[ "$model" == ?*/?* ]] || { printf 'reach: OpenCode --model needs provider/model\n' >&2; exit 64; }
+            model_name="${model#*/}"
+            body="$(jq -nc --arg session "$session_id" --arg cwd "$cwd" --arg provider "${model%%/*}" --arg name "$model_name" '
+                ($name | split("#")) as [$id, $variant] |
+                {id:$session,location:{directory:$cwd},model:({providerID:$provider,id:$id} +
+                    if $variant then {variant:$variant} else {} end)}')"
+            reply="$(timeout --foreground -k 2 10 opencode api POST /api/session -d "$body")" &&
+                jq -e --arg id "$session_id" '.data.id == $id' <<<"$reply" >/dev/null || {
+                printf 'reach: could not create OpenCode session %s with model %s; no window started\n' "$session_id" "$model" >&2
+                exit 74
+            }
+        fi
+    fi
     handle="$(timeout --foreground 10 tmux 9>&- new-session -d -P -F '#{pane_id}' -s "$session" -c "$cwd" \
         -e "SNO_REACH_ROOT=$root" -e "SNO_REACH_ADDR=$address" -e "SNO_REACH_GUIDE=$guide" \
         -e "SNO_REACH_SESSION_ID=$session_id" "${runtime_env[@]}" \
@@ -116,6 +135,19 @@ else
     created=yes
     [[ "$handle" =~ ^%[0-9]+$ ]] || { printf 'reach: tmux returned invalid pane\n' >&2; exit 65; }
     env "${register_env[@]}" "$release/lib/reach-main" register --as "$address" --channel tmux --handle "$handle" 9>&- >&2
+    if [[ "$kind" == opencode ]]; then
+        # --prompt fills the composer. Submit once the window has loaded that text
+        # and the first turn's tools can already resolve the registered seat.
+        deadline=$((SECONDS + 15))
+        until timeout --foreground 2 tmux capture-pane -pt "$handle" | grep -F -- "${context##* }" >/dev/null; do
+            ((SECONDS < deadline)) || {
+                printf 'reach: OpenCode pane %s did not display the startup prompt\n' "$handle" >&2
+                exit 75
+            }
+            sleep 0.2
+        done
+        timeout --foreground 3 tmux send-keys -t "$handle" Enter
+    fi
     # Resolve once at spawn; tmux refreshes only run the local state reader.
     if npm_root="$(npm root -g 9>&-)"; then
         if [[ ! -w "$npm_root" && -z "${npm_config_prefix:-}${NPM_CONFIG_PREFIX:-}" ]]; then
