@@ -87,6 +87,9 @@ def run_case(name,config,order,expected,fail=False,selection=None):
    (state/'model.json').write_text(json.dumps({'recent':[{'providerID':provider,'modelID':model_id}]}))
   else:
    (home/'.config/opencode').mkdir()
+   if config['opencode'].get('object_model'):
+    provider,model_id=model.split('/',1)
+    model={'providerID':provider,'model':model_id}
    (home/'.config/opencode/opencode.json').write_text(json.dumps({'model':model}))
  (proof/'config.json').write_text(json.dumps(config));(proof/'spawns').unlink(missing_ok=True)
  (proof/'launches.jsonl').unlink(missing_ok=True)
@@ -131,7 +134,7 @@ run_case('gemini-signed-out',{'agy':{'signed':False}},'gemini',[])
 run_case('grok-xai',{'grok':{'signed':True},'claude':{'signed':True}},'grok,claude-code',['grok','claude'],
          selection='Agents use grok (xai) and claude-code (anthropic).')
 run_case('grok-signed-out',{'grok':{'signed':False}},'grok',[])
-run_case('opencode-anthropic',{'opencode':{'signed':True,'model':'anthropic/judge-1'},'codex':{'signed':True}},
+run_case('opencode-anthropic',{'opencode':{'signed':True,'model':'anthropic/judge-1','object_model':True},'codex':{'signed':True}},
          'opencode,codex',['opencode','codex'],selection='Agents use opencode (anthropic) and codex (openai).')
 run_case('opencode-reseller',{'opencode':{'signed':True,'model':'acme/claude-fixture'},'claude':{'signed':True}},
          'opencode,claude-code',['opencode','opencode'],
