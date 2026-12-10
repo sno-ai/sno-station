@@ -11,12 +11,12 @@ import { isAgentText } from "./session-activity";
 
 const execute = promisify(execFile);
 const WAITING_SUFFIX = ".waiting";
-export type AgentHarness = "claude" | "codex" | "cursor" | "gemini" | "hermes" | "openclaw" | "unknown";
+export type AgentHarness = "claude" | "codex" | "cursor" | "gemini" | "grok" | "hermes" | "openclaw" | "unknown";
 export interface AgentObservation {
 	harness: AgentHarness; sessionId: string; at: string; event: string; input: Record<string, unknown>;
 	pid?: number; processStart?: string; reachAddress?: string; cwd?: string;
 }
-const harnessSchema: z.ZodType<AgentHarness> = z.enum(["claude", "codex", "cursor", "gemini", "hermes", "openclaw", "unknown"]);
+const harnessSchema: z.ZodType<AgentHarness> = z.enum(["claude", "codex", "cursor", "gemini", "grok", "hermes", "openclaw", "unknown"]);
 const observationSchema: z.ZodType<AgentObservation> = z.object({
 	harness: harnessSchema, sessionId: z.string().min(1), at: z.iso.datetime({ offset: true }), event: z.string(),
 	input: z.record(z.string(), z.unknown()), pid: z.number().int().positive().optional(),
@@ -87,7 +87,7 @@ async function observedProcess(harness: AgentHarness, input: Record<string, unkn
 			try { binaries.push(await realpath(join(path, command))); } catch (error) { if (!absent(error)) throw error; }
 		}
 	}
-	const supplied = Number(input.agent_pid ?? process.env.CLAUDE_CODE_PID ?? process.env.CODEX_PID);
+	const supplied = Number(input.agent_pid ?? (harness === "grok" ? undefined : process.env.CLAUDE_CODE_PID ?? process.env.CODEX_PID));
 	let pid = process.ppid;
 	while (pid > 1) {
 		const stat = await readFile(`/proc/${pid}/stat`, "utf8");
@@ -150,7 +150,12 @@ async function hookHistory(target: string): Promise<AgentObservation[]> {
 	}
 }
 
+function grokHook(harness: AgentHarness): boolean {
+	return harness === "grok" || (harness === "claude" && Boolean(process.env.GROK_HOOK_EVENT));
+}
+
 async function hookSeat(history: AgentObservation[], target: string, harness: AgentHarness, sessionId: string): Promise<string | undefined> {
+	if (grokHook(harness) && process.env.GROK_AGENT_HOST_RUN_KIND !== "interactive") return undefined;
 	const cached = process.env.SNO_REACH_ADDR || history.findLast(item => item.reachAddress)?.reachAddress;
 	if (cached) return cached;
 	try {
@@ -228,7 +233,7 @@ export async function observeAgentEvent(harness: AgentHarness, event: string, ra
 			return;
 		}
 		if (event === "notify" && thread && thread !== sessionId) return;
-		const agent = (harness === "claude" || harness === "codex") && input.agent_id === undefined;
+		const agent = (harness === "claude" || harness === "codex" || harness === "grok") && input.agent_id === undefined;
 		target = eventFile(profileDir(), harness, sessionId);
 		const identity = observedProcess(harness, input).catch(error => {
 			logHookFailure("inspect agent process", target, error, "process observation unknown");
@@ -238,8 +243,9 @@ export async function observeAgentEvent(harness: AgentHarness, event: string, ra
 		const history = agent && (event === "post-tool-use" || (needsSeat && !process.env.SNO_REACH_ADDR)) ? await hookHistory(target) : [];
 		const reachAddress = needsSeat ? await hookSeat(history, target, harness, sessionId) :
 			// Gemini's hook passes the seat its conversation record resolved.
-			input.agent_id === undefined ? process.env.SNO_REACH_ADDR || text(input.reach_addr) || undefined : undefined;
-		if (event === "stop" && agent && reachAddress) pickup = pickupSeat(reachAddress);
+			input.agent_id === undefined && (!grokHook(harness) || process.env.GROK_AGENT_HOST_RUN_KIND === "interactive")
+				? process.env.SNO_REACH_ADDR || text(input.reach_addr) || undefined : undefined;
+		if (event === "stop" && agent && reachAddress && !(grokHook(harness) && input.reason === "shutdown")) pickup = pickupSeat(reachAddress);
 		let cwd = text(input.cwd);
 		if (!cwd && harness === "cursor" && Array.isArray(input.workspace_roots)) cwd = text(input.workspace_roots[0]);
 		const observation: AgentObservation = {
@@ -936,7 +942,7 @@ export function renderAgentScreen(view: AgentView, selected: number, size: { col
 		cell("↑/↓ select · Enter result · Space refresh · r quota · q exit", width)].map(line => line.trimEnd()).join("\n");
 }
 
-const HARNESS_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", cursor: "Cursor", gemini: "Gemini", hermes: "Hermes", openclaw: "OpenClaw" };
+const HARNESS_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", cursor: "Cursor", gemini: "Gemini", grok: "Grok", hermes: "Hermes", openclaw: "OpenClaw" };
 
 /** The sentence a reply ends on, whitespace folded; a period inside a file name or version is not a sentence end. */
 function finalSentence(value: string): string {
