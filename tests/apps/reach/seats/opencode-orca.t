@@ -31,6 +31,11 @@ set -Eeuo pipefail
 case "$*" in
     'api GET /api/session/ses_new/message')
         cue="$(jq -er .text "$FIXTURE/call.json")"
+        if [[ -f "$FIXTURE/unfinished" ]]; then
+            sleep 2.25
+            jq -n --arg cue "$cue" '{data:[{type:"user",text:$cue}]}'
+            exit
+        fi
         receipt="$(grep -oE 'REACH-RECEIPT-[0-9]+-[0-9]+-[0-9]+' <<<"$cue")"
         jq -n --arg cue "$cue" --arg answer "$receipt"$'\nORCA-API-ANSWER' \
             '{data:[{type:"idle",outcome:"succeeded"},{type:"assistant",content:[{type:"text",text:$answer}]},{type:"user",text:$cue}]}' ;;
@@ -76,6 +81,23 @@ expect_rc 0
 has "$WORK/out" ORCA-API-ANSWER
 pass 'Orca call reads the OpenCode answer from the session API'
 
+if [[ "${1:-}" != rewake ]]; then
+    touch "$WORK/unfinished"
+    invoke call "$RECEIVER" 'Wait for an unfinished turn' --timeout 8 --every 1
+    expect_rc 4
+    has "$WORK/err" 'the transcripts showed no reply to this send within 8s'
+    pass 'Orca call reports a timeout when the OpenCode turn never finishes'
+fi
+[[ "${1:-}" != timeout ]] || exit 0
+
+ln -s "$(command -v sleep)" "$WORK/opencode"
+printf -v pane_command 'exec env ORCA_TERMINAL_HANDLE=term_open %q 60' "$WORK/opencode"
+TEST_TMUX="$(tmux -L "$SERVER" -f /dev/null new-session -d -P -F '#{socket_path},#{pid},0' "$pane_command")"
+deadline=$((SECONDS + 5))
+until [[ "$(tmux -L "$SERVER" display-message -p '#{pane_current_command}')" == opencode ]]; do
+    ((SECONDS < deadline)) || fail 'the foreground OpenCode fixture did not start'
+    sleep 0.05
+done
 reach rewake
 id="orca-rewake@$HOST"
 card "$id" "$SENDER" "$RECEIVER" decision orca-rewake | reach send --as "$SENDER" --no-ring
@@ -83,6 +105,7 @@ invoke rewake
 expect_rc 0
 has "$WORK/submitted" "Message-ID <$id>"
 [[ ! -e "$WORK/wake.json" ]]
+tmux -L "$SERVER" kill-server
 
 touch "$WORK/closed"
 id="orca-detached@$HOST"
@@ -91,3 +114,12 @@ invoke rewake
 expect_rc 0
 has "$WORK/wake.json" "Message-ID <$id>"
 pass 'rewake rings a live Orca window and uses the API after it closes'
+
+rm -- "$WORK/closed" "$WORK/composer" "$WORK/submitted" "$WORK/wake.json"
+id="orca-shell@$HOST"
+card "$id" "$SENDER" "$RECEIVER" decision orca-shell | reach send --as "$SENDER" --no-ring
+invoke rewake
+expect_rc 0
+[[ ! -e "$WORK/composer" && ! -e "$WORK/submitted" ]] || fail 'rewake typed into an idle shell'
+has "$WORK/wake.json" "Message-ID <$id>"
+pass 'rewake uses the OpenCode API when the Orca terminal is open at a shell'
