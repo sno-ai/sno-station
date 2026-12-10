@@ -770,6 +770,7 @@ transcript_wait() {
 		if [[ "$transcript_kind" == hermes || "$transcript_kind" == openclaw || "$transcript_kind" == opencode ]]; then
 			if ! text="$(transcript_export_reply)"; then
 				if [[ -n "$orca_session" ]]; then
+					(( $(date +%s) - started < timeout_secs )) || break
 					printf 'reach: could not read OpenCode session %s\n' "$orca_session" >&2
 					exit "$EXIT_UNRELIABLE"
 				elif [[ "$transcript_kind" == opencode ]]; then
