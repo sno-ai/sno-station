@@ -44,25 +44,6 @@ orca_json() {
     jq -e 'select(.ok == true) | .result' <<<"$output" 2>/dev/null
 }
 
-tmux_server_id() {
-    local pane="$1"
-    local socket pid
-
-    socket="$(tmux display-message -pt "$pane" '#{socket_path}' 2>/dev/null)" || return 1
-    pid="$(tmux display-message -pt "$pane" '#{pid}' 2>/dev/null)" || return 1
-    [[ -n "$socket" && "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
-    printf '%s\t%s\n' "$socket" "$pid" | sha256sum | awk '{print $1}'
-}
-
-tmux_record_handle() {
-    local pane="$1"
-    local session="$2"
-    local server_id
-
-    server_id="$(tmux_server_id "$pane")" || return 1
-    printf 'tmux-%s:%s\n' "$server_id" "$session"
-}
-
 append_measurement() {
     local root="$1" recipient="$2" sender="$3" message_id="$4"
     local outcome="$5" detail="${6:-}"
@@ -724,7 +705,10 @@ ring_tmux() {
     local target line nonce deadline lock_fd expect_ack runtime
     runtime="$(jq -r '.runtime // empty' "$root/$recipient/seat.json")"
     if [[ -z "$runtime" || "$runtime" == unbound ]]; then
-        [[ "$(jq -r .harness "$record")" != grok ]] || runtime=grok
+        case "$(jq -r .harness "$record")" in
+            grok) runtime=grok ;;
+            opencode) runtime=opencode ;;
+        esac
     fi
 
     target="$(jq -er '
