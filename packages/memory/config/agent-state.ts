@@ -245,7 +245,7 @@ export async function observeAgentEvent(harness: AgentHarness, event: string, ra
 			// Gemini's hook passes the seat its conversation record resolved.
 			input.agent_id === undefined && (!grokHook(harness) || process.env.GROK_AGENT_HOST_RUN_KIND === "interactive")
 				? process.env.SNO_REACH_ADDR || text(input.reach_addr) || undefined : undefined;
-		if (event === "stop" && agent && reachAddress && !(grokHook(harness) && input.reason === "shutdown")) pickup = pickupSeat(reachAddress);
+		if (event === "stop" && agent && reachAddress && (!grokHook(harness) || input.reason === "end_turn")) pickup = pickupSeat(reachAddress);
 		let cwd = text(input.cwd);
 		if (!cwd && harness === "cursor" && Array.isArray(input.workspace_roots)) cwd = text(input.workspace_roots[0]);
 		const observation: AgentObservation = {

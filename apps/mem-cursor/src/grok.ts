@@ -1,11 +1,11 @@
 import { homedir } from "node:os";
 import { readFile, rm } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { CODING_SKIN_HOOKS, codingSkinHookCommand, observeAgentEvent, shellQuote, snoProgramPath } from "@snoai/memory/coding-skin";
+import { CODING_SKIN_HOOKS, codingSkinHookCommand, observeAgentEvent, snoProgramPath } from "@snoai/memory/coding-skin";
 import { z } from "zod";
 import { writeJsonAtomic } from "./files.js";
 import { captureTranscript } from "./hooks.js";
-import { workspaceRoot } from "./scope.js";
+import { isTemporaryDirectory, workspaceRoot } from "./scope.js";
 import { markSessionEnded } from "./session-state.js";
 import { readCaptureSettings } from "./settings.js";
 import { startWorkerDetached } from "./worker.js";
@@ -20,7 +20,7 @@ const hooks = {
 
 export const grokEvents = new Set<string>(Object.values(hooks).map(hook => hook.subcommand));
 
-const inputSchema = z.object({
+const inputSchema = z.looseObject({
 	sessionId: z.string().optional(), session_id: z.string().optional(), cwd: z.string(),
 	transcriptPath: z.string().optional(), transcript_path: z.string().optional(),
 	lastAssistantMessage: z.string().optional(), last_assistant_message: z.string().optional(),
@@ -52,7 +52,7 @@ export async function runGrokHook(event: string, raw: unknown): Promise<void> {
 async function captureGrok(event: string, sessionId: string | undefined, transcript: string | undefined, cwd: string, reason: string | undefined): Promise<void> {
 	const ended = event === "session-end";
 	if ((!ended && (event !== "stop" || reason !== "end_turn")) || !sessionId || !readCaptureSettings().ambient) return;
-	const spooled = transcript && !ended ? await captureTranscript(
+	const spooled = transcript && !ended && !isTemporaryDirectory(cwd) ? await captureTranscript(
 		{ conversation_id: sessionId, transcript_path: transcript }, await workspaceRoot(cwd), "stop", true,
 	) : 0;
 	if (ended) await markSessionEnded(sessionId);
@@ -77,14 +77,8 @@ export async function configureGrok(action: string, home?: string): Promise<stri
 	}
 	const sno = snoProgramPath(process.env["SNO_EXECUTABLE"] ?? "");
 	if (!sno || !isAbsolute(sno)) throw new Error("SNO_EXECUTABLE must be the absolute path of sno; run sno setup");
-	const command = (value: string, timeout: number) => ({ type: "command", command: value, timeout });
 	const entries = Object.fromEntries(Object.entries(hooks).map(([event, hook]) => [event, [{
-		hooks: [
-			command(codingSkinHookCommand(sno, hook.subcommand, "grok"), hook.timeout),
-			...(event === "SessionStart" || event === "UserPromptSubmit"
-				? [command(`${shellQuote(sno)} rem-reflect recall --agent grok${event === "UserPromptSubmit" ? " --first-message" : ""}`, 5)]
-				: []),
-		],
+		hooks: [{ type: "command", command: codingSkinHookCommand(sno, hook.subcommand, "grok"), timeout: hook.timeout }],
 	}]]));
 	const settings = { hooks: entries };
 	if (current !== `${JSON.stringify(settings, null, 2)}\n`) await writeJsonAtomic(path, settings);
