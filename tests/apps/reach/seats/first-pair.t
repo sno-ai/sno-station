@@ -23,7 +23,8 @@ if kind=='opencode' and args[:1]==['run']:
  print(json.dumps({'type':'text','part':{'type':'text','text':'OK'}} if signed else {'type':'error'}));sys.exit(0 if signed else 3)
 if kind=='opencode' and args[:3]==['api','POST','/api/session']:
  data=json.loads(args[4])
- assert data['model']=={'providerID':'anthropic','id':'claude-sonnet-4-5'},data
+ provider,model=entry['model'].split('/',1)
+ assert data['model']=={'providerID':provider,'id':model},data
  print(json.dumps({'data':data}));sys.exit(0)
 if args[:2]==['fallback','list']:print('Primary: gpt-fixture (provider: openai-codex)');sys.exit(0)
 if args[:2]==['auth','status']:print('openai-codex: logged '+('in' if signed else 'out'));sys.exit(0)
@@ -124,5 +125,8 @@ run_case('grok-xai',{'grok':{'signed':True},'claude':{'signed':True}},'grok,clau
 run_case('grok-signed-out',{'grok':{'signed':False}},'grok',[])
 run_case('opencode-anthropic',{'opencode':{'signed':True,'model':'anthropic/claude-sonnet-4-5'},'codex':{'signed':True}},
          'opencode,codex',['opencode','codex'],selection='Agents use opencode (anthropic) and codex (openai).')
+run_case('opencode-reseller',{'opencode':{'signed':True,'model':'github-copilot/claude-sonnet-4-5'},'claude':{'signed':True}},
+         'opencode,claude-code',['opencode','opencode'],
+         selection='Both agents use opencode (anthropic). They implement and review together; this pair has no cross-vendor review.')
 run_case('opencode-signed-out',{'opencode':{'signed':False}},'opencode',[])
 PY
