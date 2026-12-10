@@ -34,6 +34,7 @@ export type RecallOptions = {
 	source?: "auto" | "manual" | "native";
 	injectionPhase?: "session-start" | "prompt" | "first-prompt";
 	loadedFiles?: Array<{ path: string; sha256: string; bytes: number }>;
+	observePrompt?: boolean;
 	maxChars?: number;
 	limit?: number;
 	minScore?: number;
@@ -128,6 +129,7 @@ export const recallOptionsSchema: z.ZodType<RecallOptions, unknown> = z.object({
 	loadedFiles: z.array(z.object({
 		path: z.string(), sha256: z.string(), bytes: z.number().int().nonnegative(),
 	})).optional(),
+	observePrompt: z.boolean().optional(),
 	maxChars: z.number().int().nonnegative().optional(),
 	limit: z.number().int().optional(), minScore: z.number().finite().optional(),
 	category: category.optional(), includeMetadata: z.boolean().optional(),
