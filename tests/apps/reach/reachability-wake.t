@@ -1280,7 +1280,11 @@ case_orca_detached_draft() {
     local root="$test_root/orca-detached-draft"
     local recipient=worker.composer@${HOST} sender=sender.composer@${HOST}
     local fake_orca="$root/fake-orca" draft outcome=rang-unverified
-    [[ "$layout" != bordered ]] || outcome=rang
+    local -a drafts=('' 'keep my draft' $'保留我的草稿\n第二行')
+    if [[ "$layout" == bordered ]]; then
+        outcome=rang
+        drafts+=($'unfinished draft\n❯ ')
+    fi
     mkdir -p "$root"
     init_address "$root" "$recipient"
     cat >"$fake_orca" <<'ORCA'
@@ -1307,7 +1311,7 @@ elif args[:2] == ['terminal', 'send']:
 elif args[:2] == ['terminal', 'read']:
     draft = (root / 'draft').read_text()
     if os.environ['ORCA_LAYOUT'] == 'bordered':
-        lines = textwrap.wrap(draft, 90) or ['']
+        lines = [row for line in draft.split('\n') for row in (textwrap.wrap(line, 90) or [''])]
         tail = ['     ❯ Previous prompt', '  ╭──╮', f'  │ ❯ {lines[0]:90} │']
         tail += [f'  │   {line:90} │' for line in lines[1:]]
         result = {'terminal': {'source': 'screen', 'tail': tail + ['  ╰──╯', '  Enter:send']}}
@@ -1322,7 +1326,7 @@ ORCA
     SNO_REACH_ROOT="$root" "$repo_root/lib/reach-reachability" register \
         --root "$root" --as "$recipient" --channel orca --handle term-composer \
         --identity-kind orca-tab --identity tab-composer --pid "$$" --host fixture-host >/dev/null
-    for draft in '' 'keep my draft' $'保留我的草稿\n第二行'; do
+    for draft in "${drafts[@]}"; do
         printf '%s' "$draft" >"$root/draft"
         rm -f "$root/submitted"
         ORCA_LAYOUT="$layout" ORCA_PROOF="$root" ORCA_CLI_COMMAND="$fake_orca" SNO_REACH_ROOT="$root" \

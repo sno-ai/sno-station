@@ -289,9 +289,12 @@ orca_box_holds_only() {
         exit 0 unless defined $at;
         (my $rest = $ENV{CUE}) =~ s/[\s\x{A0}]+//g;
         if ($rows[$at] =~ /^[\s\x{A0}]*\x{2502}/) {
+            my $box_row = qr/^[\s\x{A0}]*\x{2502}(.*)\x{2502}[\s\x{A0}]*$/;
+            # A prompt glyph in a continuation row is part of the draft.
+            --$at while $at > 0 && $rows[$at - 1] =~ $box_row;
             my $draft = q{};
             for my $i ($at .. $#rows) {
-                last unless $rows[$i] =~ /^[\s\x{A0}]*\x{2502}(.*)\x{2502}[\s\x{A0}]*$/;
+                last unless $rows[$i] =~ $box_row;
                 $draft .= $1;
             }
             $draft =~ s/[\s\x{A0}]+//g;
