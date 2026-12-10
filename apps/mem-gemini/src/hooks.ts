@@ -144,7 +144,14 @@ async function recall(
 	const client = await withinDeadline(connectMemory(), remaining());
 	if (isDegradedConnection(client)) return { text: "", delivered: false, items: 0, reason: client.error ?? client.reason };
 	await withinDeadline(beforeRecall?.(client) ?? Promise.resolve(), remaining());
-	const ask = () => withinDeadline(client.getRecall(query, hookScope(project, conversationId, boundary), options), remaining());
+	const retryOptions = { ...options };
+	delete retryOptions.observePrompt;
+	let first = true;
+	const ask = () => {
+		const opts = first ? options : retryOptions;
+		first = false;
+		return withinDeadline(client.getRecall(query, hookScope(project, conversationId, boundary), opts), remaining());
+	};
 	let recalled = await ask();
 	// A sidecar this hook has just started answers "model-preparing" until its embedding model loads; print mode has no
 	// later prompt, so the brief waits for it within the hook's budget.
@@ -227,13 +234,14 @@ export async function userPromptSubmit(raw: unknown): Promise<string> {
 		// injection record in the sidecar so the brief's items can come back.
 		const owed = state.briefOwed;
 		const loadedFiles = loadedFilesAtStart("gemini", record.cwd, project);
+		const observeInRecall = event.prompt.trim().length > 0;
 		const result = await recall(event.conversationId, project,
 			owed ? hookBudgetMs(event.runtime, hook) - (performance.now() - started) : Math.min(settings.prompt.timeoutMs, hookBudgetMs(event.runtime, hook)),
 			event.prompt, owed ? "reset" : undefined,
 			owed
-				? { source: "auto", injectionPhase: "first-prompt", loadedFiles }
-				: { source: "auto", injectionPhase: "prompt", loadedFiles, limit: settings.prompt.limit, minScore: settings.prompt.minScore, maxChars: settings.prompt.maxChars },
-			client => reportPrompt(client, hookScope(project, event.conversationId), event.prompt));
+				? { source: "auto", injectionPhase: "first-prompt", loadedFiles, ...(observeInRecall ? { observePrompt: true } : {}) }
+				: { source: "auto", injectionPhase: "prompt", loadedFiles, limit: settings.prompt.limit, minScore: settings.prompt.minScore, maxChars: settings.prompt.maxChars, ...(observeInRecall ? { observePrompt: true } : {}) },
+			observeInRecall ? undefined : client => reportPrompt(client, hookScope(project, event.conversationId), event.prompt));
 		let text = "";
 		await changeSession(event.conversationId, current => {
 			text = injectable(event.runtime, current, result.text);

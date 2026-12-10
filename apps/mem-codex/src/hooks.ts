@@ -148,12 +148,21 @@ export async function userPromptSubmit(raw: unknown): Promise<string> {
 			await writeSession(state);
 			return emptyEnvelope("UserPromptSubmit");
 		}
-		await withinDeadline(reportPrompt(client, hookScope(project, input.session_id), input.prompt),
-			Math.max(1, recall.prompt.timeoutMs - (performance.now() - started)));
-		if (!recall.auto) return emptyEnvelope("UserPromptSubmit");
+		const scope = hookScope(project, input.session_id);
+		const observeInRecall = recall.auto && input.prompt.trim().length > 0;
+		if (!observeInRecall) {
+			await withinDeadline(reportPrompt(client, scope, input.prompt),
+				Math.max(1, recall.prompt.timeoutMs - (performance.now() - started)));
+			if (!recall.auto) return emptyEnvelope("UserPromptSubmit");
+		}
 		recordLookup(state, "UserPromptSubmit");
 		const recalled = await withinDeadline(
-			client.getRecall(input.prompt, hookScope(project, input.session_id), { source: "auto", injectionPhase: "prompt", loadedFiles: loadedFilesAtStart("codex", input.cwd, project), limit: recall.prompt.limit, minScore: recall.prompt.minScore, maxChars: recall.prompt.maxChars }),
+			client.getRecall(input.prompt, scope, {
+				source: "auto", injectionPhase: "prompt",
+				loadedFiles: loadedFilesAtStart("codex", input.cwd, project),
+				limit: recall.prompt.limit, minScore: recall.prompt.minScore, maxChars: recall.prompt.maxChars,
+				...(observeInRecall ? { observePrompt: true } : {}),
+			}),
 			Math.max(1, recall.prompt.timeoutMs - (performance.now() - started)),
 		);
 		if (recalled.degraded) recordDegraded(state, "UserPromptSubmit", recalled.error ?? recalled.reason);
