@@ -26,6 +26,12 @@ describe("session.activity schema", () => {
 		assert.equal(parseEventInput(event({ harness: "codex" })).payload.harness, "codex");
 	});
 
+	it("attributes OpenCode activity to OpenCode", () => {
+		const parsed = parseEventInput({ ...event({ harness: "opencode" }), agent_id: "opencode" });
+		assert.equal(parsed.agentId, "opencode");
+		assert.equal(parsed.payload.harness, "opencode");
+	});
+
 	it("refuses text, a session id, a missing field, a negative or fractional count, and an unknown harness", () => {
 		for (const extra of [{ session_uuid: "018f7d0c-fd8b-7ccf-9b9b-0a2ea938ad0d" }, { text: "hello" }, { prompt: "x" }]) {
 			assert.throws(() => parseEventInput(event(extra)), InvalidEventPayloadError);
