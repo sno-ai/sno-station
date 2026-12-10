@@ -126,7 +126,7 @@ seat_liveness() {
                 pid="${pane#* }"
                 inventory="$(ps -eo pid=,ppid=,comm=,args=)" || return 74
                 awk -v pane="$pid" '
-                    {parent[$1]=$2; runtime[$1]=($3 ~ /^(codex|claude|cursor-agent|hermes|openclaw|agy)(-|$)/ ||
+                    {parent[$1]=$2; runtime[$1]=($3 ~ /^(codex|claude|cursor-agent|hermes|openclaw|agy|grok)(-|$)/ ||
                         $0 ~ /\/cursor-agent\/versions\/[^ ]+\/index\.js/ ||
                         $0 ~ /(\/bin\/gemini( |$)|@google\/gemini-cli)/)}
                     END {

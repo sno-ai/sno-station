@@ -723,6 +723,9 @@ ring_tmux() {
     local root="$1" recipient="$2" sender="$3" message_id="$4" record="$5"
     local target line nonce deadline lock_fd expect_ack runtime
     runtime="$(jq -r '.runtime // empty' "$root/$recipient/seat.json")"
+    if [[ -z "$runtime" || "$runtime" == unbound ]]; then
+        [[ "$(jq -r .harness "$record")" != grok ]] || runtime=grok
+    fi
 
     target="$(jq -er '
         .identity.value |
