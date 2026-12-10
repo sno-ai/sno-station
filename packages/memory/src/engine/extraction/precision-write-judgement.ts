@@ -78,10 +78,15 @@ export async function precisionCandidates(store: MemoryStore, text: string, proj
 
 export async function judgePrecisionRelations(complete: PrecisionComplete,
 	facts: Array<{ fact: PrecisionFact; rows: MemoryEntry[] }>): Promise<{ facts: unknown[]; proposer?: HostIdentity }> {
+	const seen = new Set<string>();
 	const completion = await complete({ callId: "E21", maxTokens: Math.max(512, facts.length * 8 * 96),
 		prompt: WRITE_JUDGEMENT_PROMPT + "\n" + JSON.stringify({ facts: facts.map(({ fact, rows }) => ({ ...fact,
-			rows: rows.map(row => ({ id: row.id, text: row.text,
-				by: JSON.parse(row.metadata).asserted_by === undefined ? "owner" : "assistant", scope: row.projectId })),
+			rows: rows.map(row => {
+				if (seen.has(row.id)) return { id: row.id };
+				seen.add(row.id);
+				return { id: row.id, text: row.text,
+					by: JSON.parse(row.metadata).asserted_by === undefined ? "owner" : "assistant", scope: row.projectId };
+			}),
 		})) }) });
 	const reply = completion === null || completion.truncated ? undefined : readModelReplyJson(completion.text, value => {
 		const parsed = z.object({ facts: z.array(z.unknown()) }).safeParse(value);

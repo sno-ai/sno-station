@@ -103,8 +103,10 @@ beforeEach(() => {
 				const data = payload(request.prompt) as { facts?: Fact[]; rows?: Array<{ id: string }> };
 				if (data.rows) { reply = { rows: data.rows.map(row => ({ id: row.id, ...sourceReply })) }; break; }
 				if (!data.facts) throw new Error("Missing facts in relation request");
+				const seenRows = new Map<string, Fact["rows"][number]>();
+				for (const fact of data.facts) for (const row of fact.rows) if (row.text !== undefined) seenRows.set(row.id, row);
 				reply = { facts: data.facts.map(fact => ({ index: fact.index,
-					rows: fact.rows.map(row => ({ id: row.id, relation: judge(fact, row) })) })) }; break;
+					rows: fact.rows.map(row => ({ id: row.id, relation: judge(fact, seenRows.get(row.id) ?? row) })) })) }; break;
 			}
 			case "E22": reply = request.prompt.includes("The older memory is split")
 				? { faithful: splitCheck, retired_absent: splitCheck, all_facts_accounted: splitCheck }
