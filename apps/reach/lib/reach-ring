@@ -283,9 +283,21 @@ orca_box_holds_only() {
     CUE="$1" perl -CSD -e '
         my @rows = <STDIN>; chomp @rows;
         my $at;
-        for my $i (0 .. $#rows) { $at = $i if $rows[$i] =~ /^[\s\x{A0}]*[\x{203A}\x{276F}]/ }
+        for my $i (0 .. $#rows) {
+            $at = $i if $rows[$i] =~ /^[\s\x{A0}]*(?:\x{2502}[\s\x{A0}]*)?[\x{203A}\x{276F}]/;
+        }
         exit 0 unless defined $at;
         (my $rest = $ENV{CUE}) =~ s/[\s\x{A0}]+//g;
+        if ($rows[$at] =~ /^[\s\x{A0}]*\x{2502}/) {
+            my $draft = q{};
+            for my $i ($at .. $#rows) {
+                last unless $rows[$i] =~ /^[\s\x{A0}]*\x{2502}(.*)\x{2502}[\s\x{A0}]*$/;
+                $draft .= $1;
+            }
+            $draft =~ s/[\s\x{A0}]+//g;
+            $draft =~ s/^[\x{203A}\x{276F}]//;
+            exit($draft eq $rest ? 0 : 1);
+        }
         for my $i ($at .. $#rows) {
             (my $row = $rows[$i]) =~ s/[\s\x{A0}]+//g;
             $row =~ s/^[\x{203A}\x{276F}]// if $i == $at;
@@ -303,7 +315,8 @@ ring_orca() {
     local inventory hits count terminal terminal_handle terminal_tab
     local record_sha256 record_pid record_host
     local resolve_attempt refresh_error refresh_status
-    local line nonce tail echoed
+    local line nonce tail echoed opencode_session
+    local -a session_args
 
     if ! ORCA="$(orca_bin)"; then
         emit "$root" "$recipient" "$sender" "$message_id" no-channel \
@@ -359,6 +372,7 @@ ring_orca() {
             "malformed reachability identity for $recipient"
         return
     }
+    opencode_session="$(jq -r '.opencode_session // empty' "$record")"
     # The record is re-read on every resolution attempt, so a seat that changed channel
     # underneath us stops being this transport's business and goes back to the table.
     if [[ "$channel" != orca ]]; then
@@ -381,7 +395,7 @@ ring_orca() {
         return
     }
     count="$(grep -c . <<<"$hits" || true)"
-    if [[ "$count" == 0 && "$identity_kind" == orca-tab ]]; then
+    if [[ "$count" == 0 && "$identity_kind" == orca-tab && -z "$opencode_session" ]]; then
         hits="$(jq -c --arg identity "$identity" '
             [.terminals[]? |
              select(.connected == true and .tabId == $identity)] | .[]
@@ -410,12 +424,14 @@ ring_orca() {
             'resolved terminal has no stable identity'
         return
     }
+    session_args=()
+    [[ -z "$opencode_session" ]] || session_args=(--harness opencode --opencode-session "$opencode_session")
     set +e
     refresh_error="$("$REPOSITORY/lib/reach-reachability" register --root "$root" --as "$recipient" \
         --channel orca --handle "$terminal_handle" \
         --identity-kind orca-tab --identity "$terminal_tab" \
         --pid "$record_pid" --host "$record_host" \
-        --if-record-sha256 "$record_sha256" 2>&1)"
+        --if-record-sha256 "$record_sha256" "${session_args[@]}" 2>&1)"
     refresh_status=$?
     set -e
     if ((refresh_status == 75)); then
@@ -446,9 +462,9 @@ ring_orca() {
             "reachability lock for $recipient timed out after ${DOORBELL_LOCK_TIMEOUT_SECONDS}s"
         return
     fi
-    if ! jq -e --arg handle "$terminal_handle" --arg tab "$terminal_tab" '
+    if ! jq -e --arg handle "$terminal_handle" --arg tab "$terminal_tab" --arg session "$opencode_session" '
         .channel == "orca" and .handle == $handle and
-        .identity == {kind:"orca-tab", value:$tab}
+        .identity == {kind:"orca-tab", value:$tab} and (.opencode_session // "") == $session
     ' "$record" >/dev/null 2>&1; then
         exec 7>&-
         emit "$root" "$recipient" "$sender" "$message_id" busy \
