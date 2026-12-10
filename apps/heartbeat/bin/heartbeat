@@ -133,7 +133,7 @@ owner_id() {
   local id
   # A Gemini or Cursor conversation comes before the Claude ids it inherits when started from a
   # Claude shell.
-  for id in "${HEARTBEAT_OWNER:-}" "$(gemini_conversation)" "${CURSOR_CONVERSATION_ID:-}" "${CLAUDE_CODE_SESSION_ID:-}" \
+  for id in "${HEARTBEAT_OWNER:-}" "$timed_session" "$(gemini_conversation)" "${CURSOR_CONVERSATION_ID:-}" "${CLAUDE_CODE_SESSION_ID:-}" \
             "${CODEX_COMPANION_SESSION_ID:-}" "${CODEX_SESSION_ID:-}"; do
     if [[ -n $id ]]; then
       printf '%s' "$id"
@@ -161,6 +161,37 @@ gemini_conversation() {
     pid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')"
   done
 }
+
+# A nested agent inherits its caller's environment. Prefer the nearest runtime when
+# known; OpenCode's tools are under its shared PTY daemon, regardless of the window.
+timed_runtime() {
+  [[ -n ${GROK_SESSION_ID:-}${OPENCODE_SESSION_ID:-} ]] || return 0
+  local nearest
+  nearest="$(ps -A -o pid=,ppid=,comm= | awk -v pid="$$" -v claude="${CLAUDE_PID:-}" '
+    { parent[$1]=$2; name[$1]=$3; sub(/^.*\//, "", name[$1]) }
+    END {
+      for (p=pid; p in parent; p=parent[p]) {
+        if (p == claude || name[p] ~ /^(claude|codex(-.*)?|cursor-agent|agy|gemini|hermes|openclaw)$/) { print "other"; exit }
+        if (name[p] == "grok") { print "grok"; exit }
+        if (name[p] ~ /^opencode(-pty)?$/) { print "opencode"; exit }
+      }
+    }')"
+  case "$nearest" in
+    grok) [[ -z ${GROK_SESSION_ID:-} ]] || printf 'grok' ;;
+    opencode) [[ -z ${OPENCODE_SESSION_ID:-} ]] || printf 'opencode' ;;
+    '')
+      if [[ -n ${OPENCODE_SESSION_ID:-} ]]; then printf 'opencode'
+      elif [[ -n ${GROK_SESSION_ID:-} ]]; then printf 'grok'; fi
+      ;;
+  esac
+}
+
+timed_agent="$(timed_runtime)"
+timed_session=''
+case "$timed_agent" in
+  grok) timed_session="$GROK_SESSION_ID" ;;
+  opencode) timed_session="$OPENCODE_SESSION_ID" ;;
+esac
 
 # Registry keys include the full identity through a digest. The stored fields are checked before
 # a management command trusts the path, so a path collision can never authorize a signal.
@@ -983,6 +1014,63 @@ gemini_deliver() {
   rm -f -- "$err"
 }
 
+# Find the window by its current session, rather than typing into an inherited pane.
+# /clear leaves older rows for the same process. A live Grok in the pane must own the
+# newest row for the arming session, or the tick goes through headless resume.
+grok_pane() {
+  local pids panes
+  pids="$(jq -r --arg id "$timed_session" 'group_by(.pid)[] | max_by(.opened_at)
+    | select(.session_id == $id) | .pid' "${GROK_HOME:-$HOME/.grok}/active_sessions.json" 2>/dev/null)" || return 0
+  [[ -n $pids ]] || return 0
+  panes="$(tmux list-panes -a -F '#{pane_pid} #{pane_id}' 2>/dev/null)" || return 0
+  ps -A -o pid=,ppid=,comm=,args= | awk -v pids="$pids" -v panes="$panes" '
+    { parent[$1]=$2; if ($3 ~ /(^|\/)grok$/ && $0 !~ / (-p|--print|--prompt|--prompt-file)([ =]|$)/) interactive[$1]=1 }
+    END {
+      count=split(panes, rows, "\n")
+      for (i=1; i<=count; i++) { split(rows[i], fields, " "); pane[fields[1]]=fields[2] }
+      count=split(pids, ids, "\n")
+      for (i=1; i<=count; i++) if (ids[i] in interactive)
+        for (p=ids[i]; p in parent; p=parent[p]) if (p in pane) { print pane[p]; exit }
+    }'
+}
+
+timed_name='' timed_route=''
+case "$timed_agent" in
+  grok)
+    timed_name=Grok
+    if [[ -n $(grok_pane) ]]; then timed_route=pane; else timed_route=print; fi
+    ;;
+  opencode) timed_name=OpenCode; timed_route=api ;;
+esac
+if [[ -n $timed_agent ]]; then
+  cursor_route='' gemini_route=''
+fi
+
+timed_deliver() {
+  local line="$1" route="$2" pane="$3" rc=0 err body
+  err="$(mktemp "${TMPDIR:-/tmp}/heartbeat-${timed_agent}.XXXXXX")" || { printf 'heartbeat: cannot capture %s delivery errors\n' "$timed_name" >&2; return 0; }
+  case "$route" in
+    pane)
+      { tmux send-keys -t "$pane" C-u && tmux send-keys -lt "$pane" -- "$line" &&
+        sleep 0.3 && tmux send-keys -t "$pane" Enter; } 2>"$err" || rc=$?
+      ;;
+    print)
+      timeout --kill-after=10 "$interval" env -u TMUX -u TMUX_PANE -u SNO_REACH_ADDR \
+        grok -p "$line" --resume "$timed_session" </dev/null >/dev/null 2>"$err" || rc=$?
+      ;;
+    api)
+      { body="$(jq -cn --arg text "$line" '{text:$text}')" && timeout --kill-after=10 "$interval" \
+        opencode api POST "/api/session/$timed_session/prompt" -d "$body" </dev/null >/dev/null; } 2>"$err" || rc=$?
+      ;;
+  esac
+  if ((rc != 0)); then
+    printf '%s [%s] tick=%d %s %s delivery FAILED exit=%d stderr=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      "$label" "$tick" "$timed_agent" "$route" "$rc" "$(head -c "$OUTPUT_LIMIT" -- "$err" | tr '\n' ' ')" >>"$log_path" 2>/dev/null ||
+      printf 'heartbeat: %s %s delivery failed exit=%d\n' "$timed_agent" "$route" "$rc" >&2
+  fi
+  rm -f -- "$err"
+}
+
 mkdir -p -- "$(dirname -- "$log_path")" || die "cannot create the log directory"
 : >>"$log_path" || die "cannot append to $log_path"
 
@@ -1057,7 +1145,13 @@ claimed=1
 # nothing, and heard nothing; the line telling it to attach a reader was in the skill, was read,
 # and was skipped. So the instruction is printed here instead, at the one moment it cannot be
 # skipped: in the output the agent reads immediately after arming.
-if [[ -n $gemini_route ]]; then
+if [[ -n $timed_route ]]; then
+  printf 'heartbeat: armed from %s conversation %s. Ticks arrive in this conversation as messages (%s route); attach no reader.\n' \
+    "$timed_name" "$timed_session" "$timed_route"
+  [[ $timed_route == pane ]] ||
+    printf 'heartbeat: the first tick, at arm time, goes only to the log %s; messages start with the second tick, and an ending always arrives.\n' "$log_path"
+  printf 'heartbeat: when a tick arrives, say what it says.\n'
+elif [[ -n $gemini_route ]]; then
   printf 'heartbeat: armed from Gemini conversation %s. Each tick arrives in this conversation as a message (%s route); attach no reader.\n' \
     "$gemini_id" "$gemini_route"
   [[ $gemini_route != print ]] ||
@@ -1101,7 +1195,7 @@ started_at="$SECONDS"
 # the heartbeat under `set -e`, which is the silent death this exists to prevent. The line goes
 # to stderr instead and the ticking continues.
 say() {
-  local line
+  local line route="$timed_route" pane=''
   line="$(printf '%s [%s] tick=%d %s' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$label" "$tick" "$1")"
   printf '%s\n' "$line" >>"$log_path" 2>/dev/null || printf 'heartbeat: %s\n' "$line" >&2
   [[ -z $cursor_route || $1 == started\ * ]] || cursor_deliver "$line"
@@ -1110,6 +1204,12 @@ say() {
   # is still delivered, or the conversation would wait for a verdict that never comes.
   [[ -z $gemini_route || $1 == started\ * || ( $gemini_route == print && tick -eq 1 && ( $1 == waiting || $1 == ok\ * || $1 == hook\ * ) ) ]] \
     || gemini_deliver "$line"
+  [[ -n $route && $1 != started\ * ]] || return 0
+  if [[ $timed_agent == grok ]]; then
+    pane="$(grok_pane)"
+    if [[ -n $pane ]]; then route=pane; else route=print; fi
+  fi
+  [[ $route != pane && $tick -eq 1 && ( $1 == waiting || $1 == ok\ * || $1 == hook\ * ) ]] || timed_deliver "$line" "$route" "$pane"
 }
 
 # EVERY ENDING SAYS WHICH ENDING IT WAS, and says it on stdout. The log line alone is not
