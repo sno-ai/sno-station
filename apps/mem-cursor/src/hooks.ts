@@ -35,6 +35,7 @@ import {
 import { readCaptureSettings, readRecallSettings } from "./settings.js";
 import { readTurns } from "./transcript.js";
 import { startWorkerDetached } from "./worker.js";
+import { SKIN_ID } from "./constants.js";
 
 const baseSchema = z.object({
 	conversation_id: z.string().min(1),
@@ -271,7 +272,7 @@ export async function afterAgentResponse(raw: unknown): Promise<string> {
 }
 
 /** CLI: spools each complete transcript turn after the saved cursor; `final` also takes the turn still open. */
-async function captureTranscript(record: ConversationRecord, project: string, hook: HookName, final: boolean): Promise<number> {
+export async function captureTranscript(record: Pick<ConversationRecord, "conversation_id" | "transcript_path">, project: string, hook: HookName, final: boolean): Promise<number> {
 	if (!record.transcript_path) {
 		console.error(JSON.stringify({ event: hook, reason: "no-transcript-path", impact: "nothing captured this time" }));
 		return 0;
@@ -284,7 +285,8 @@ async function captureTranscript(record: ConversationRecord, project: string, ho
 	const before = state.transcript ?? { offset: 0, users: 0 };
 	const read = await readTurns(record.transcript_path, before, hookBudgetMs(hook) / 4, final);
 	if (state.oneshot === undefined && read.firstPrompt !== undefined) state.oneshot = read.firstPrompt.startsWith("[sno-oneshot]");
-	const turns = state.oneshot ? [] : read.turns.filter(turn => !isKeepAlive(turn.user));
+	const turns = state.oneshot ? [] : read.turns.filter(turn => !isKeepAlive(turn.user) &&
+		!(SKIN_ID === "grok" && turn.user.startsWith("Stop hook feedback:\n")));
 	for (const turn of turns) {
 		await appendSpool({ sessionId: record.conversation_id, turnId: turn.turnId, project, user: turn.user, assistant: turn.assistant, at: Date.now() });
 	}
