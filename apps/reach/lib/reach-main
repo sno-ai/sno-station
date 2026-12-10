@@ -1157,6 +1157,17 @@ observe_harness() {
     fi
 }
 
+caller_harness() {
+    local nearest="${1-}"
+    if [[ -v GROK_AGENT ]] && (($# == 0)); then nearest="$(nearest_agent)"; fi
+    if [[ -n "$nearest" ]]; then printf '%s\n' "$nearest"
+    elif [[ -v GROK_AGENT ]]; then printf 'grok\n'
+    elif [[ -v ANTIGRAVITY_AGENT || -v GEMINI_CLI ]]; then printf 'gemini\n'
+    elif [[ -v CURSOR_AGENT ]]; then printf 'cursor\n'
+    elif [[ -v CLAUDECODE ]]; then printf 'claude-code\n'
+    else printf 'codex\n'; fi
+}
+
 # The role is the address prefix before the first dot: cos.<project>@host is cos.
 observe_role() {
     case "${1%%.*}" in
@@ -1167,12 +1178,10 @@ observe_role() {
 
 observe_message() {
     local root="$1" kind="$2" caller="$3" callee="$4" status="$5" started="$6"
-    local ended="$EPOCHREALTIME" from=codex to outcome="${7:-}" receipt="${8:-}" message="${9:-}" elapsed
+    local ended="$EPOCHREALTIME" from to outcome="${7:-}" receipt="${8:-}" message="${9:-}" elapsed
     local from_role to_role card_type=none state=none value
     local -a fields=()
-    [[ ! -v CLAUDECODE ]] || from=claude-code
-    [[ ! -v CURSOR_AGENT ]] || from=cursor
-    [[ ! -v ANTIGRAVITY_AGENT && ! -v GEMINI_CLI ]] || from=gemini
+    from="$(caller_harness)"
     if ! from="$(observe_harness "$root" "$caller" "$from")" ||
        ! to="$(observe_harness "$root" "$callee" unknown)"; then
         { printf 'reach.message %s: cannot read harness; event not recorded\n' "$kind" >>"$root/reach.log"; } 2>/dev/null || true
@@ -1211,10 +1220,7 @@ run_terminal_info() {
 
 
 run_register() {
-    local root channel='' handle='' pane session server identity kind harness=codex recorded nearest
-    [[ ! -v CLAUDECODE ]] || harness=claude-code
-    [[ ! -v CURSOR_AGENT ]] || harness=cursor
-    [[ ! -v ANTIGRAVITY_AGENT && ! -v GEMINI_CLI ]] || harness=gemini
+    local root channel='' handle='' pane session server identity kind harness recorded nearest
     CALLER=''
     while (($#)); do
         case "$1" in
@@ -1236,11 +1242,18 @@ run_register() {
         harness="$SNO_REACH_HARNESS"
     elif [[ -n "$nearest" ]]; then
         harness="$nearest"
-    elif recorded="$(observe_harness "$root" "$CALLER" "$harness")"; then
-        harness="$recorded"
+    else
+        harness="$(caller_harness "$nearest")"
+        if recorded="$(observe_harness "$root" "$CALLER" "$harness")"; then harness="$recorded"; fi
+    fi
+    # Grok tools also export Cursor's conversation ID (grok-facts B1).
+    if [[ "$harness" == grok && ( -z "$channel" || "$channel" == cursor-ide ) ]]; then
+        [[ "${GROK_AGENT_HOST_RUN_KIND:-}" == interactive && -n "${TMUX_PANE:-}" ]] ||
+            die 65 'Grok has no interactive tmux pane to register'
+        channel=tmux handle="$TMUX_PANE"
     fi
     # A Cursor IDE chat has no pane: its conversation is the seat (CURSOR_INVOKED_AS marks the CLI).
-    [[ -n "$channel" || -z "${CURSOR_CONVERSATION_ID:-}" || -n "${CURSOR_INVOKED_AS:-}" ]] || channel="cursor-ide"
+    [[ -n "$channel" || -v GROK_AGENT || -z "${CURSOR_CONVERSATION_ID:-}" || -n "${CURSOR_INVOKED_AS:-}" ]] || channel="cursor-ide"
     # A Claude Code background session (a fork, --bg or a reused spare) has no window of its own:
     # its window variables belong to the conversation it came from, which wakes would then reach.
     if [[ "$channel" == orca || "$channel" == tmux || "$channel" == terminal ]] && claude_background_session; then
@@ -1284,13 +1297,11 @@ run_register() {
 }
 
 run_unregister() {
-    local root harness=codex
+    local root harness
     parse_as_only "$@"
     root="$(mailbox_root)"
     require_safe_caller_dir "$root" "$CALLER" >/dev/null
-    [[ ! -v CLAUDECODE ]] || harness=claude-code
-    [[ ! -v CURSOR_AGENT ]] || harness=cursor
-    [[ ! -v ANTIGRAVITY_AGENT && ! -v GEMINI_CLI ]] || harness=gemini
+    harness="$(caller_harness)"
     harness="$(observe_harness "$root" "$CALLER" "$harness")" || true
     "$REACHABILITY" unregister --root "$root" --as "$CALLER"
     observe_append "$root" reach.register "--agent=$harness" "--harness=$harness" --action=unregister
@@ -4385,7 +4396,7 @@ run_spawn() {
     [[ ! -e "$root/$CALLER/reachable.json" && ! -L "$root/$CALLER/reachable.json" ]] || die 65 "seat already registered: $CALLER"
     cwd="$(realpath -e -- "$cwd")" || die 65 '--cwd must exist'
     [[ -d "$cwd" && "$cwd" != *:* && "$cwd" != *[$'\r\n']* ]] || die 65 'invalid spawn directory'
-    [[ -z "$model$provider" ]] || window=yes
+    [[ "$kind" != grok && -z "$model$provider" ]] || window=yes
     if [[ "$window" == no && -n "$adapter" ]]; then
         require_tools acpx timeout flock
     elif [[ "$kind" == cursor ]]; then require_tools tmux cursor-agent
