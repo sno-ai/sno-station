@@ -1,7 +1,9 @@
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
+import { createSnoObserve } from "@snoai/observability";
+import { getSettingsPath } from "../src/contract/profile";
 export { loadedFilesAtStart } from "./loaded-files";
 
 export { observeAgentEvent, readAgentView, compactAgentView, statusLines, markAgentResultSeen, agentProcessIdentity,
@@ -131,6 +133,20 @@ export function isCodingSkinHookCommand(command: string, subcommand: string, har
 	const suffix = ` memory hook ${subcommand} --harness ${harness}`;
 	const trimmed = command.trim();
 	return trimmed.endsWith(suffix) && trimmed.length > suffix.length;
+}
+
+/** Hashes text after applying the profile's redaction rules, matching the sidecar's PluginObservability.hashText. */
+export function createObserveHasher(): (input: string) => string {
+	let redactionRules: readonly string[] = [];
+	try {
+		const raw = JSON.parse(readFileSync(getSettingsPath(), "utf8")) as { telemetry?: { redactionRules?: unknown } };
+		const rules = raw?.telemetry?.redactionRules;
+		if (Array.isArray(rules) && rules.every((rule): rule is string => typeof rule === "string")) redactionRules = rules;
+	} catch {
+		// Fall back to default redaction rules when settings cannot be read.
+	}
+	const runtime = createSnoObserve(redactionRules.length ? { redactionRules } : undefined);
+	return (input: string) => runtime.hashRedactedText(input);
 }
 
 export { formatPrecisionDoctor } from "./precision-doctor";
