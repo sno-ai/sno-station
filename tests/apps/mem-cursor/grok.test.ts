@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { readAgentView } from "@snoai/memory/coding-skin";
 import { writeSettingsFixture } from "../../packages/memory/fixtures/settings-file-fixture";
 
 const workspace = resolve(import.meta.dirname, "../../..");
@@ -42,7 +43,7 @@ it("installs Grok hooks beside a foreign file and removes only its own file", ()
 	const installed = readFileSync(sno, "utf8");
 	expect(JSON.parse(installed).hooks.Stop[0].hooks[0].command).toContain("memory hook stop --harness grok");
 	expect(JSON.parse(installed).hooks.PermissionRequest).toBeUndefined();
-	expect(installed).toContain("rem-reflect recall --agent grok");
+	expect(installed).not.toContain("rem-reflect");
 	run(["install", "--grok-home", grok]);
 	expect(readFileSync(sno, "utf8")).toBe(installed);
 	expect(readFileSync(foreign, "utf8")).toBe(original);
@@ -51,7 +52,7 @@ it("installs Grok hooks beside a foreign file and removes only its own file", ()
 	expect(readFileSync(foreign, "utf8")).toBe(original);
 });
 
-it("captures a Grok transcript once, resolves the window seat, and never picks up for headless Grok", () => {
+function writeTranscript(): string {
 	const transcript = join(home, "transcript.jsonl");
 	const row = (role: string, value: string) => JSON.stringify({ role, message: { content: [{ type: "text", text: value }] } });
 	writeFileSync(transcript, [
@@ -59,6 +60,11 @@ it("captures a Grok transcript once, resolves the window seat, and never picks u
 		row("assistant", "Invoices now use cents."),
 		"",
 	].join("\n"));
+	return transcript;
+}
+
+it("captures a Grok transcript once, resolves the window seat, and never picks up for headless Grok", () => {
+	const transcript = writeTranscript();
 	writeFileSync(join(home, "sno"), `#!/bin/sh
 case "$2" in
   whoami) printf '%s\\n' 'grok.window@local';;
@@ -78,7 +84,6 @@ esac
 		harness: "grok", reachAddress: "grok.window@local", event: "stop",
 	});
 	expect(JSON.parse(readFileSync(join(observations, "grok--headless.jsonl"), "utf8")).reachAddress).toBeUndefined();
-	run(["stop"], { ...stop, reason: "shutdown" }, { GROK_AGENT_HOST_RUN_KIND: "interactive" });
 	const spool = join(profile, "sno-mem-grok", "spool");
 	const turns = readdirSync(spool).map(file => JSON.parse(readFileSync(join(spool, file), "utf8")));
 	expect(turns).toHaveLength(2);
@@ -90,4 +95,40 @@ esac
 	expect(run(["stop"], { ...stop, sessionId: "no-settings" }, {
 		GROK_AGENT_HOST_RUN_KIND: "interactive",
 	})).toBe('{"decision":"block","reason":"Card: /reach/grok/new/card"}');
+});
+
+it.each(["channel_closed", "shutdown", "end_turn"])("picks up Reach offers on Grok Stop with %s only at turn end", reason => {
+	writeFileSync(join(home, "sno"), "#!/bin/sh\n[ \"$2\" = pickup ] && printf 'Card: /reach/grok/new/card\\n'\n", { mode: 0o700 });
+	const result = run(["stop"], { session_id: "grok-stop", cwd: workspace, reason }, {
+		GROK_AGENT_HOST_RUN_KIND: "interactive", SNO_REACH_ADDR: "grok.window@local",
+	});
+	expect(result).toBe(reason === "end_turn" ? '{"decision":"block","reason":"Card: /reach/grok/new/card"}' : "");
+});
+
+it("shows quota exhausted for the Grok session after a rate limit", async () => {
+	run(["stop-failure"], { session_id: "grok-rate-limit", cwd: workspace, error: "rate_limit" });
+	const view = await readAgentView({ profileDir: profile, reachRoot: join(home, "reach"), recent: true });
+	expect(view.agents).toEqual([expect.objectContaining({
+		harness: "grok", sessionId: "grok-rate-limit", waitingForHuman: "yes", waitingReason: "quota exhausted",
+	})]);
+});
+
+it("records a Grok subagent Stop without picking up for the parent seat", () => {
+	writeFileSync(join(home, "sno"), "#!/bin/sh\n[ \"$2\" = pickup ] && printf 'Card: /reach/grok/new/card\\n'\n", { mode: 0o700 });
+	const result = run(["stop"], { session_id: "grok-parent", agent_id: "grok-child", cwd: workspace, reason: "end_turn" }, {
+		GROK_AGENT_HOST_RUN_KIND: "interactive", SNO_REACH_ADDR: "grok.window@local",
+	});
+	expect(result).toBe("");
+	const observations = join(profile, "station", "agents");
+	expect(readdirSync(observations)).toEqual(["grok--grok-child.jsonl"]);
+	expect(JSON.parse(readFileSync(join(observations, "grok--grok-child.jsonl"), "utf8"))).toMatchObject({
+		harness: "grok", sessionId: "grok-child", event: "stop",
+	});
+});
+
+it("does not spool Grok turns in a temporary workspace", () => {
+	run(["stop"], {
+		session_id: "grok-temporary", cwd: home, transcript_path: writeTranscript(), reason: "end_turn",
+	}, { GROK_AGENT_HOST_RUN_KIND: "headless" });
+	expect(existsSync(join(profile, "sno-mem-grok", "spool"))).toBe(false);
 });
