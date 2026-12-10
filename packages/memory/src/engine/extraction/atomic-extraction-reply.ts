@@ -323,9 +323,88 @@ export interface AtomicCapturedFact {
 	ended_at_phrase: string | null;
 	source_span: { turn_index: number; quote: string };
 }
-export const ATOMIC_CAPTURE_RESPONSE_JSON_SCHEMA: unknown = z.toJSONSchema(captureReplySchema);
-export const ATOMIC_WORK_CAPTURE_RESPONSE_JSON_SCHEMA: unknown = z.toJSONSchema(captureWorkReplySchema);
-export const ATOMIC_ENRICHMENT_RESPONSE_JSON_SCHEMA: unknown = z.toJSONSchema(enrichmentReplySchema);
+function stripSchemaBoilerplate(node: unknown): unknown {
+	if (Array.isArray(node)) return node.map(stripSchemaBoilerplate);
+	if (node === null || typeof node !== "object") return node;
+	const record = node as Record<string, unknown>;
+	if (Array.isArray(record.anyOf) && Object.keys(record).length === 1 && record.anyOf.length === 2) {
+		const [first, second] = record.anyOf as Array<Record<string, unknown>>;
+		if (
+			first?.type === "string" &&
+			second?.type === "null" &&
+			Object.keys(second).length === 1
+		) {
+			const { type: _type, ...rest } = first;
+			return stripSchemaBoilerplate({ type: ["string", "null"], ...rest });
+		}
+	}
+	const out: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(record)) {
+		if (key === "$schema") continue;
+		if (key === "minimum" && value === Number.MIN_SAFE_INTEGER) continue;
+		if (key === "maximum" && value === Number.MAX_SAFE_INTEGER) continue;
+		if (key === "type" && value === "string" && ("enum" in record || "const" in record)) continue;
+		out[key] = stripSchemaBoilerplate(value);
+	}
+	return out;
+}
+
+function compactJsonSchema(schema: z.ZodType): Record<string, unknown> {
+	const root = stripSchemaBoilerplate(z.toJSONSchema(schema, { reused: "ref" })) as Record<string, unknown>;
+	const defs = root.$defs as Record<string, unknown> | undefined;
+	if (!defs) return root;
+
+	const countRefs = (node: unknown, counts: Map<string, number>): void => {
+		if (Array.isArray(node)) {
+			for (const item of node) countRefs(item, counts);
+			return;
+		}
+		if (node === null || typeof node !== "object") return;
+		const ref = (node as Record<string, unknown>).$ref;
+		if (typeof ref === "string" && ref.startsWith("#/$defs/")) {
+			const name = ref.slice("#/$defs/".length);
+			counts.set(name, (counts.get(name) ?? 0) + 1);
+			return;
+		}
+		for (const value of Object.values(node as Record<string, unknown>)) countRefs(value, counts);
+	};
+
+	const counts = new Map<string, number>();
+	countRefs(root, counts);
+	const inlined = new Set<string>();
+	for (const [name, def] of Object.entries(defs)) {
+		const count = counts.get(name) ?? 0;
+		const defBytes = JSON.stringify(def).length;
+		const refBytes = JSON.stringify({ $ref: `#/$defs/${name}` }).length;
+		if (count <= 1 || (count - 1) * defBytes <= count * refBytes + name.length + 4) {
+			inlined.add(name);
+		}
+	}
+
+	const resolveInlined = (node: unknown): unknown => {
+		if (Array.isArray(node)) return node.map(resolveInlined);
+		if (node === null || typeof node !== "object") return node;
+		const record = node as Record<string, unknown>;
+		if (typeof record.$ref === "string" && record.$ref.startsWith("#/$defs/")) {
+			const name = record.$ref.slice("#/$defs/".length);
+			if (inlined.has(name) && name in defs) return resolveInlined(defs[name]);
+		}
+		return Object.fromEntries(Object.entries(record).map(([key, value]) => [key, resolveInlined(value)]));
+	};
+
+	const keptDefs: Record<string, unknown> = {};
+	for (const [name, def] of Object.entries(defs)) {
+		if (!inlined.has(name)) keptDefs[name] = resolveInlined(def);
+	}
+	const { $defs: _defs, ...rest } = root;
+	const compacted = resolveInlined(rest) as Record<string, unknown>;
+	if (Object.keys(keptDefs).length > 0) compacted.$defs = keptDefs;
+	return compacted;
+}
+
+export const ATOMIC_CAPTURE_RESPONSE_JSON_SCHEMA: unknown = compactJsonSchema(captureReplySchema);
+export const ATOMIC_WORK_CAPTURE_RESPONSE_JSON_SCHEMA: unknown = compactJsonSchema(captureWorkReplySchema);
+export const ATOMIC_ENRICHMENT_RESPONSE_JSON_SCHEMA: unknown = compactJsonSchema(enrichmentReplySchema);
 
 export function parseAtomicCaptureReply(
 	raw: string,
