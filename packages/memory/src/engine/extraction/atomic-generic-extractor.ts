@@ -194,16 +194,28 @@ export function buildAtomicCapturePrompt(input: AtomicGenericExtractionInput): s
 	].join("\n\n");
 }
 
+const PERSON_ATTRIBUTE_SLUGS_JSON = JSON.stringify(attributeDictionary.slugs.map(({ slug }) => slug));
+const THING_ATTRIBUTE_SLUGS_JSON = JSON.stringify(stateVocabulary.slugs.map(({ slug }) => slug));
+const COMPACT_RELATION_DICTIONARY_JSON = JSON.stringify(
+	relationDictionary.relations.map(({ ratified: _ratified, inverse_synonyms, ...rest }) =>
+		inverse_synonyms.length > 0 ? { ...rest, inverse_synonyms } : rest,
+	),
+);
+
 export function buildAtomicEnrichmentPrompt(
 	input: AtomicGenericExtractionInput,
 	facts: readonly AtomicCapturedFact[],
 ): string {
+	const hasUserFact = facts.some((fact) => fact.subject_kind === "user");
+	const hasThingFact = facts.some(
+		(fact) => fact.subject_kind === "named_entity" || fact.subject_kind === "unresolved",
+	);
 	return [
 		atomicExtractionSkillReference("calendar-meaning"),
 		atomicExtractionSkillReference("enrichment"),
-		`person_attribute_slugs: ${JSON.stringify(attributeDictionary.slugs.map(({ slug }) => slug))}`,
-		`thing_attribute_slugs: ${JSON.stringify(stateVocabulary.slugs.map(({ slug }) => slug))}`,
-		`relation_dictionary: ${JSON.stringify(relationDictionary.relations)}`,
+		`person_attribute_slugs: ${hasUserFact ? PERSON_ATTRIBUTE_SLUGS_JSON : "[]"}`,
+		`thing_attribute_slugs: ${hasThingFact ? THING_ATTRIBUTE_SLUGS_JSON : "[]"}`,
+		`relation_dictionary: ${COMPACT_RELATION_DICTIONARY_JSON}`,
 		`response_schema: ${JSON.stringify(ATOMIC_ENRICHMENT_RESPONSE_JSON_SCHEMA)}`,
 		renderAtomicLaneContext(input),
 		`facts:\n${renderAtomicPromptData(facts, input.locale ?? DEFAULT_LOCALE).value}`,
