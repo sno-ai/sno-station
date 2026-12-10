@@ -163,11 +163,14 @@ seat_liveness() {
                 [[ "$orca" != /usr/bin/orca ]] || return 74
             fi
             inventory="$(run env -u ORCA_RELAY_DIR -u ORCA_RELAY_SOCKET_PATH timeout --foreground 20 "$orca" terminal list --json)" || return 74
-            # A connected tab might be hosting a replacement agent. With no
-            # process identity in the terminal inventory, leave that case unknown.
-            jq -er --arg id "$identity" '
+            # OpenCode binds a specific terminal handle. For other seats a
+            # connected tab alone cannot distinguish a replacement agent.
+            jq -er --arg id "$identity" --arg handle "$handle" --arg session "$opencode_session" '
                 select(.ok == true and (.result.terminals | type == "array")) |
-                if any(.result.terminals[]; .tabId == $id and .connected == true)
+                if $session != "" then
+                    if any(.result.terminals[]; .handle == $handle and .tabId == $id and .connected == true)
+                    then "live" else "opencode-detached" end
+                elif any(.result.terminals[]; .tabId == $id and .connected == true)
                 then "unknown" else "dead" end' <<<"$inventory"
             ;;
         terminal)
