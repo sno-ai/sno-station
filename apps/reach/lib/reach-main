@@ -1226,7 +1226,7 @@ run_register() {
     local -a session_args=()
     if [[ $# == 1 && "$1" == --help ]]; then
         printf '%s\n' 'usage: sno reach register [--as <address>] [--channel <channel> --handle <handle>]' \
-            '       sno reach register --opencode-session <session-id>  (refresh the OpenCode seat in this tmux pane)'
+            '       sno reach register --opencode-session <session-id>  (refresh the OpenCode seat in this terminal)'
         return
     fi
     CALLER=''
@@ -1241,13 +1241,29 @@ run_register() {
     done
     root="$(mailbox_root)"
     if [[ -n "$opencode_session" ]]; then
-        [[ -z "$CALLER$channel$handle" ]] || die 64 '--opencode-session uses the seat in the current pane'
-        [[ -n "${TMUX_PANE:-}" ]] || die 64 '--opencode-session requires a tmux pane'
-        handle="$TMUX_PANE" channel=tmux rebind=yes
-        CALLER="$(timeout --foreground 5 tmux show-options -pqv -t "$handle" @sno_reach_address)" ||
-            die 65 "could not read seat from tmux pane $handle"
-        [[ -n "$CALLER" ]] || return 0
-        root="$(timeout --foreground 5 tmux show-options -pv -t "$handle" @sno_reach_root)"
+        [[ -z "$CALLER$channel$handle" ]] || die 64 '--opencode-session uses the seat in the current terminal'
+        rebind=yes
+        if [[ -n "${TMUX_PANE:-}" ]]; then
+            handle="$TMUX_PANE" channel=tmux
+            CALLER="$(timeout --foreground 5 tmux show-options -pqv -t "$handle" @sno_reach_address)" ||
+                die 65 "could not read seat from tmux pane $handle"
+            [[ -n "$CALLER" ]] || return 0
+            root="$(timeout --foreground 5 tmux show-options -pv -t "$handle" @sno_reach_root)"
+        elif [[ -n "${ORCA_TAB_ID:-}" && -n "${ORCA_TERMINAL_HANDLE:-}" ]]; then
+            handle="$ORCA_TERMINAL_HANDLE" channel=orca
+            CALLER="$(shopt -s nullglob; jq -rs --arg handle "$handle" '
+                [.[] | select(.channel == "orca" and .harness == "opencode" and .handle == $handle) | .address] |
+                if length > 1 then error("multiple OpenCode seats use this Orca terminal") else .[0] // empty end
+            ' /dev/null "$root"/*/reachable.json)"
+            [[ -n "$CALLER" ]] || return 0
+            local record="$root/$CALLER/reachable.json" digest
+            digest="$(sha256sum "$record" | cut -d ' ' -f1)"
+            jq -e --arg handle "$handle" 'select(.channel == "orca" and .harness == "opencode" and .handle == $handle)' \
+                "$record" >/dev/null || return 0
+            session_args+=(--if-record-sha256 "$digest")
+        else
+            die 64 '--opencode-session requires a tmux pane or Orca terminal'
+        fi
     fi
     [[ -n "$CALLER" ]] || CALLER="$(printenv SNO_REACH_ADDR || true)"
     validate_address "$CALLER"
@@ -1267,8 +1283,8 @@ run_register() {
         if [[ "$harness" != opencode ]] && recorded="$(observe_harness "$root" "$CALLER" "$harness")"; then harness="$recorded"; fi
     fi
     if [[ "$harness" == opencode ]]; then
-        [[ "$channel" == tmux ]] || { channel=tmux; handle="${TMUX_PANE:-}"; }
-        [[ -n "$handle" ]] || die 65 'OpenCode has no tmux pane to register'
+        [[ "$channel" == tmux || "$channel" == orca ]] || { channel=tmux; handle="${TMUX_PANE:-}"; }
+        [[ -n "$handle" ]] || die 65 'OpenCode has no tmux pane or Orca terminal to register'
         opencode_session="${opencode_session:-${OPENCODE_SESSION_ID:-}}"
         [[ "$opencode_session" =~ ^ses_[a-zA-Z0-9_-]+$ ]] || die 65 'OpenCode registration requires an OpenCode session id'
         session_args+=(--opencode-session "$opencode_session")
@@ -1314,9 +1330,10 @@ run_register() {
             ;;
         orca)
             local orca inventory
-            orca="$(command -v orca-ide || command -v orca)" || die 69 'Orca command unavailable'
+            orca="${ORCA_CLI_COMMAND:-}"
+            [[ -n "$orca" ]] || orca="$(command -v orca-ide || command -v orca)" || die 69 'Orca command unavailable'
             [[ "$orca" != /usr/bin/orca ]] || die 69 'Orca terminal command unavailable'
-            inventory="$(timeout --foreground 20 "$orca" terminal list --json)" || die 65 'Orca inventory failed'
+            inventory="$(env -u ORCA_RELAY_DIR -u ORCA_RELAY_SOCKET_PATH timeout --foreground 20 "$orca" terminal list --json)" || die 65 'Orca inventory failed'
             identity="$(jq -er --arg handle "$handle" '[.result.terminals[]? | select(.connected == true and .handle == $handle)] | select(length == 1) | .[0].tabId' <<<"$inventory")" || die 65 'Orca handle is not uniquely connected'
             kind='orca-tab' ;;
         terminal)
@@ -4457,7 +4474,7 @@ validate_live_record() {
 
 run_call() {
     (($# >= 2)) || usage
-    local address="$1" text="$2" limit=180 every=2 expect='' root channel output rc=0
+    local address="$1" text="$2" limit=180 every=2 expect='' root record channel='' harness='' output rc=0
     local started receipt='' raw=no
     shift 2
     validate_address "$address"
@@ -4485,9 +4502,12 @@ run_call() {
     [[ -z "$expect" ]] || args+=(--expect "$expect")
     [[ "$raw" == no ]] || args+=(--raw)
     started="$EPOCHREALTIME"
-    channel=''
-    [[ ! -f "$root/$address/reachable.json" ]] || channel="$(jq -r .channel "$root/$address/reachable.json")"
-    if [[ "$raw" == no && ( "${address##*@}" != "$(hostname | tr '[:upper:]' '[:lower:]')" || "$channel" == terminal || "$channel" == orca || "$channel" == cursor ) ]]; then
+    record="$root/$address/reachable.json"
+    if [[ -f "$record" ]]; then
+        IFS=$'\t' read -r channel harness < <(jq -r '[.channel, (.harness // "")] | @tsv' "$record")
+    fi
+    if [[ "$raw" == no && ( "${address##*@}" != "$(hostname | tr '[:upper:]' '[:lower:]')" ||
+        "$channel" == terminal || ( "$channel" == orca && "$harness" != opencode ) || "$channel" == cursor ) ]]; then
         output="$("$REPO_ROOT/lib/reach-call-mail" "$address" "$text" "$limit" "$every" "$expect")" || rc=$?
     else
         output="$("$REPO_ROOT/lib/reach-call" "${args[@]}")" || rc=$?

@@ -62,7 +62,7 @@ validate_record() {
           (.identity.value | type == "string" and length > 0) or
          (del(.harness) | keys) == ["address", "by", "channel", "claimed_at", "handle", "refreshed_at"]) and
         .address == $address and
-        (if has("opencode_session") then .harness == "opencode" and .channel == "tmux" and
+        (if has("opencode_session") then .harness == "opencode" and (.channel == "tmux" or .channel == "orca") and
             (.opencode_session | test("^ses_[a-zA-Z0-9_-]+$")) else true end) and
         (if .channel == "acp" then
             .identity.kind == "acp-session" and

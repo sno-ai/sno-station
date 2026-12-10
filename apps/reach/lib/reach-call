@@ -142,7 +142,7 @@ trap call_cleanup EXIT
 
 # shellcheck source=reach-tmux.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/reach-tmux.sh"
-seat_runtime=""
+seat_runtime="" orca_session=""
 # Mailbox addresses select a transport from the registered seat, never from config.
 emit_watch_event() {
 	local state="$1" detail="${2:-}"
@@ -220,7 +220,14 @@ if [[ "$terminal" != %* ]]; then
                 printf 'tmux server identity mismatch for %s; call mail is stored, no cue sent\n' "$terminal" >&2
                 exit "$EXIT_UNRELIABLE"
             fi ;;
-        orca|cursor-ide)
+        orca)
+            orca_session="$(jq -r 'select(.harness == "opencode") | .opencode_session // empty' "$record")"
+            if [[ -z "$orca_session" || -z "$mail_address" ]]; then
+                store_call_mail || exit $?
+                printf 'channel %s does not support synchronous call: %s\n' "$channel" "$terminal" >&2
+                exit "$EXIT_SEND_REFUSED"
+            fi ;;
+        cursor-ide)
             store_call_mail || exit $?
             printf 'channel %s does not support synchronous call: %s\n' "$channel" "$terminal" >&2
             exit "$EXIT_SEND_REFUSED" ;;
@@ -228,6 +235,7 @@ if [[ "$terminal" != %* ]]; then
     esac
 fi
 
+if [[ -z "$orca_session" ]]; then
 for tool in jq perl tmux flock stat diff; do
 	command -v "$tool" >/dev/null || { store_call_mail || exit $?; printf 'required tool is missing: %s\n' "$tool" >&2; exit "$EXIT_UNRELIABLE"; }
 done
@@ -267,6 +275,7 @@ mkdir -p -- "$state_dir"
 chmod 0700 -- "$state_root" "$state_dir" 2>/dev/null || true
 capture_lock="$state_dir/capture.lock"
 send_lock="$state_dir/send.lock"
+fi
 
 tmux_screen_snapshot() (
 	local cursor="$1" offset=0 pane_status cursor_row full='' next='' old='' delta='' added='' diff_status=0 history_size cursor_y old_history state="$state_dir/screen.json"
@@ -437,6 +446,8 @@ if [[ "$raw" == true ]]; then
 	exit 0
 fi
 
+cursor_before=""
+if [[ -z "$orca_session" ]]; then
 baseline="$(snapshot "" || true)"
 [[ -n "$baseline" ]] || { store_call_mail || exit $?; printf 'could not read tmux pane %s\n' "$terminal" >&2; exit "$EXIT_UNRELIABLE"; }
 cursor_before="${since:-$(printf '%s' "$baseline" | jq -r '.cursor')}"
@@ -447,6 +458,7 @@ if [[ "$(printf '%s' "$baseline" | jq -r '.mode // ""')" == screen-fallback || "
 fi
 if [[ -n "$since" ]]; then
 	snapshot "$since" >/dev/null || exit "$EXIT_UNRELIABLE"
+fi
 fi
 
 # A TUI repaints its spinner character by character, and a byte capture turns
@@ -552,7 +564,9 @@ if [[ -n "$seat_json" && -f "$seat_json" ]]; then
 	transcript_path="$(jq -r '.transcript // empty' "$seat_json")"
 	transcript_since="$(jq -r '.spawned_at // 0' "$seat_json")"
 fi
-if [[ -n "${record:-}" ]]; then
+if [[ -n "$orca_session" ]]; then
+	transcript_kind=opencode transcript_path="$orca_session"
+elif [[ -n "${record:-}" ]]; then
 	case "$(jq -r .harness "$record")" in
 		grok) transcript_kind=grok transcript_path=grok-session ;;
 		opencode) transcript_kind=opencode transcript_path="$(jq -r '.opencode_session // empty' "$record")" ;;
@@ -755,7 +769,10 @@ transcript_wait() {
 	while :; do
 		if [[ "$transcript_kind" == hermes || "$transcript_kind" == openclaw || "$transcript_kind" == opencode ]]; then
 			if ! text="$(transcript_export_reply)"; then
-				if [[ "$transcript_kind" == opencode ]]; then
+				if [[ -n "$orca_session" ]]; then
+					printf 'reach: could not read OpenCode session %s\n' "$orca_session" >&2
+					exit "$EXIT_UNRELIABLE"
+				elif [[ "$transcript_kind" == opencode ]]; then
 					printf 'reach: could not read OpenCode session %s; verifying the reply on the screen\n' "$transcript_path" >&2
 				fi
 				transcript_path=""
@@ -801,11 +818,22 @@ transcript_wait() {
 
 if [[ "$have_text" == true ]]; then
     store_call_mail || exit $?
-	prepare_input
-	if ! bytes="$(send_text)"; then
-		printf 'the runtime refused the send to %s\n' "$terminal" >&2
-		exit "$EXIT_SEND_REFUSED"
-	fi
+    if [[ -n "$orca_session" ]]; then
+        remaining=$(( timeout_secs - ($(date +%s) - started) ))
+        ((remaining > 0)) || exit "$EXIT_UNVERIFIED"
+        body="$(jq -nc --arg text "$sent_payload" '{text:$text}')"
+        if ! timeout --foreground -k 1 "$remaining" opencode api POST "/api/session/$orca_session/prompt" -d "$body" >/dev/null; then
+            printf 'the OpenCode service did not accept the call to session %s\n' "$orca_session" >&2
+            exit "$EXIT_SEND_REFUSED"
+        fi
+        bytes="${#sent_payload}"
+    else
+        prepare_input
+        if ! bytes="$(send_text)"; then
+            printf 'the runtime refused the send to %s\n' "$terminal" >&2
+            exit "$EXIT_SEND_REFUSED"
+        fi
+    fi
 	accepted=true
 	if [[ -z "$mail_address" && "$no_wait" != true && -z "$transcript_path" ]]; then
 		# Only this send's unique receipt can prove submission. Busy pane output and

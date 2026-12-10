@@ -44,7 +44,7 @@ test_send_rate_limits_non_questions_per_pair
 test_pair_implementer_assignment_requires_pr_review_footer
 """)
 cases("progress-reporting.t", "reply state reminder")
-cases("reachability-wake.t", "lifecycle doorbell-measurement orca-person-draft orca-detached-draft")
+cases("reachability-wake.t", "lifecycle doorbell-measurement orca-person-draft orca-detached-draft orca-grok-draft")
 CASES.append(("ACP integration", ["bash", str(HERE / "seats/acp-communication.t")]))
 cases("seats/mailbox-call.t", "all delivery-failure")
 cases("seats/agent-state-view.t", "work bar")
@@ -55,7 +55,7 @@ for script in ("default-environment.t", "remote-protocol.t", "seats/call-no-back
                "seats/cursor-spawn.t", "seats/cursor-heartbeat.t", "seats/cursor-ide.t",
                "seats/gemini-spawn.t", "seats/gemini-hook.t", "seats/gemini-call-screen.t",
                "seats/grok-identity.t", "seats/grok-spawn-call.t",
-               "seats/opencode-identity.t", "seats/opencode-spawn-call.t",
+               "seats/opencode-identity.t", "seats/opencode-spawn-call.t", "seats/opencode-orca.t",
                "seats/terminal-registration.t", "seats/terminal-relay.t"):
     CASES.append((script, ["bash", str(HERE / script)]))
 for script in ("pickup.t", "rewake.t", "whoami.t", "claude-fork.t", "watch-notice.t"):
