@@ -830,7 +830,11 @@ opencode_model() {
 			model="$(jq -Rser '
 				gsub("(?<string>\"(?:[^\"\\\\]|\\\\.)*\")|//[^\\r\\n]*|/\\*[\\s\\S]*?\\*/"; .string // "")
 				| gsub("(?<string>\"(?:[^\"\\\\]|\\\\.)*\")|,(?=\\s*[}\\]])"; .string // "")
-				| fromjson | .model | strings | select(test("^[^/]+/.+$"))' "$config" 2>/dev/null)" || continue
+				| fromjson | .model
+				| if type == "object" then
+					[.providerID, .model] | select(all(.[]; type == "string" and length > 0)) | join("/")
+				  else strings end
+				| select(test("^[^/]+/.+$"))' "$config" 2>/dev/null)" || continue
 			model_record "$model"
 			return
 		done
@@ -852,9 +856,13 @@ opencode_probe() {
 	local provider="$1" email codex_email quota reason
 	if [[ "$provider" != openai ]]; then
 		reason='OpenCode model is not openai/…'
+	elif ! command -v sqlite3 >/dev/null 2>&1; then
+		reason='OpenCode database unreadable: sqlite3 not installed'
 	elif ! email="$(opencode_db_read "SELECT json_extract(value, '$.metadata.email') FROM credential
 		WHERE integration_id='openai' AND json_extract(value, '$.type')='oauth'
-		AND json_type(value, '$.metadata.email')='text';")" || [[ -z "$email" ]]; then
+		AND json_type(value, '$.metadata.email')='text';")"; then
+		reason='OpenCode database unreadable'
+	elif [[ -z "$email" ]]; then
 		reason='no OpenAI login in OpenCode'
 	elif ! codex_email="$(jq -er '
 		.tokens.id_token | split(".")[1] | gsub("-";"+") | gsub("_";"/")

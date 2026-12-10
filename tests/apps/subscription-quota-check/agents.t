@@ -64,6 +64,11 @@ if [[ ${1:-} != openclaw ]]; then
   codex_claim="$(printf '{"email":"same@example.invalid","name":"fixture"}' | base64 | tr -d '=\n')"
   jq -n --arg jwt "e30.$codex_claim.fixture" '{tokens:{id_token:$jwt}}' >"$CODEX_HOME/auth.json"
   db="$XDG_DATA_HOME/opencode/opencode.db"
+  printf 'not a SQLite database\n' >"$db"
+  run --agent opencode
+  check 'A corrupt OpenCode database is reported as unreadable' \
+    "[$RC,.vendor.state,.vendor.reason]" '[3,"unreadable","OpenCode database unreadable"]'
+  rm -- "$db"
   sqlite3 "$db" 'CREATE TABLE credential (integration_id TEXT, value TEXT);'
   run --agent opencode
   check 'OpenAI model without the OpenCode login has unreadable quota' \
@@ -74,6 +79,13 @@ if [[ ${1:-} != openclaw ]]; then
   check 'Configured OpenAI model and matching accounts expose Codex headroom as OpenCode quota' \
     "[$RC,.model,.provider,.vendor.vendor,.vendor.state,.vendor.verdict,.vendor.tightest_window.used_pct,.vendor.buckets[0].primary.window_minutes]" \
     '[0,"fixture-model","openai","opencode","ok","go",10,10080]'
+  mkdir -p "$WORK/no-sqlite"
+  for tool in bash jq timeout date mkfifo mktemp rm uname; do
+    ln -s "$(command -v "$tool")" "$WORK/no-sqlite/$tool"
+  done
+  PATH="$WORK/no-sqlite" run --agent opencode
+  check 'Missing sqlite3 is reported as a database read failure even with a configured login' \
+    "[$RC,.vendor.state,.vendor.reason]" '[3,"unreadable","OpenCode database unreadable: sqlite3 not installed"]'
   printf '[models]\nhandoff_order="opencode"\n' >"$XDG_CONFIG_HOME/sno/models.toml"
   run --pick review --from grok
   check 'The picker offers the resolved OpenCode model' '[.chosen.agent,.chosen.provider,.chosen.model,.chosen.verdict]' \
@@ -98,6 +110,12 @@ if [[ ${1:-} != openclaw ]]; then
   run --agent opencode
   check 'Project JSONC model overrides the global one' '[.provider,.model]' '["acme","project-judge"]'
   popd >/dev/null
+  printf '{"model":{"providerID":"anthropic","model":"claude-x"}}\n' >"$XDG_CONFIG_HOME/opencode/opencode.json"
+  printf '{"recent":[{"providerID":"openai","modelID":"gpt-y"}]}\n' >"$XDG_STATE_HOME/opencode/model.json"
+  run --agent opencode
+  check 'Object-form model overrides OpenAI picker history' '[.provider,.model,.model_vendor]' \
+    '["anthropic","claude-x","anthropic"]'
+  printf '{"recent":[{"providerID":"acme","modelID":"judge-1"}]}\n' >"$XDG_STATE_HOME/opencode/model.json"
   rm "$XDG_CONFIG_HOME/opencode/opencode.json"
   run --agent opencode
   check 'Without model config, OpenCode resolves the recent model and rejects non-OpenAI quota' \
