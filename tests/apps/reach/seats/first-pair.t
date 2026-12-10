@@ -19,7 +19,7 @@ if kind=='grok' and '-p' in args:
  assert args==['-p','[sno-oneshot] Reply OK','--output-format','json'],args
  print(json.dumps({'text':'OK','stopReason':'end_turn'} if signed else {'type':'error','message':'Not signed in'}));sys.exit(0 if signed else 3)
 if kind=='opencode' and args[:1]==['run']:
- assert args==['run','--standalone','--format','json','-m',entry.get('model','openai/gpt-6.1-sol'),'[sno-oneshot] Reply OK'],args
+ assert args==['run','--standalone','--archived','--format','json','-m',entry['model'],'[sno-oneshot] Reply OK'],args
  print(json.dumps({'type':'text','part':{'type':'text','text':'OK'}} if signed else {'type':'error'}));sys.exit(0 if signed else 3)
 if kind=='opencode' and args[:3]==['api','POST','/api/session']:
  data=json.loads(args[4])
@@ -62,6 +62,8 @@ for kind in ['grok','opencode']:
  (commands/(kind+'.py')).write_text(actor)
  (commands/kind).write_text('#!/bin/bash\npython3 "$0.py" "$@"\n');(commands/kind).chmod(0o755)
 socket='reach-pair-fixture-'+str(os.getpid())
+(commands/'sno').write_text('#!/bin/bash\n[[ "$1" == subscription-quota-check ]] || exit 127\nshift\nexec "'+str(app.parent/'subscription-quota-check/bin/subscription-quota-check')+'" "$@"\n')
+(commands/'sno').chmod(0o755)
 (commands/'tmux').write_text('#!/usr/bin/env python3\n'+f'''import os,pathlib,subprocess,sys
 root=pathlib.Path(os.environ['PAIR_FIXTURE']);args=sys.argv[1:]
 if args[:1]==['new-session'] and '-s' in args and args[args.index('-s')+1].startswith('reach-'):
@@ -69,8 +71,8 @@ if args[:1]==['new-session'] and '-s' in args and args[args.index('-s')+1].start
  if (root/'fail-second').exists() and n==2:print('fixture second spawn failed',file=sys.stderr);sys.exit(1)
 sys.exit(subprocess.call([{real_tmux!r},'-L',{socket!r}]+args))
 ''');(commands/'tmux').chmod(0o755)
-base={k:v for k,v in os.environ.items() if not k.startswith(('SNO_REACH_','CLAUDE','CODEX','CURSOR'))}
-base|={'PATH':str(commands)+':'+os.environ['PATH'],'PAIR_FIXTURE':str(proof),'PAIR_REACH':str(app/'bin/sno-reach')}
+base={'HOME':str(proof),'SHELL':'/bin/bash','PATH':str(commands)+':/usr/bin:/bin',
+      'PAIR_FIXTURE':str(proof),'PAIR_REACH':str(app/'bin/sno-reach')}
 subprocess.run([real_tmux,'-L',socket,'-f','/dev/null','new-session','-d','-s','fixture','cat'],check=True,env=base)
 atexit.register(lambda:subprocess.run([real_tmux,'-L',socket,'kill-server'],capture_output=True))
 
@@ -79,8 +81,13 @@ def run_case(name,config,order,expected,fail=False,selection=None):
  home=proof/name;home.mkdir();(home/'.config/sno').mkdir(parents=True)
  (home/'.config/sno/models.toml').write_text('[models]\nhandoff_order="'+order+'"\n')
  if model:=config.get('opencode',{}).get('model'):
-  (home/'.config/opencode').mkdir()
-  (home/'.config/opencode/opencode.json').write_text(json.dumps({'model':model}))
+  if config['opencode'].get('recent'):
+   provider,model_id=model.split('/',1)
+   state=home/'.local/state/opencode';state.mkdir(parents=True)
+   (state/'model.json').write_text(json.dumps({'recent':[{'providerID':provider,'modelID':model_id}]}))
+  else:
+   (home/'.config/opencode').mkdir()
+   (home/'.config/opencode/opencode.json').write_text(json.dumps({'model':model}))
  (proof/'config.json').write_text(json.dumps(config));(proof/'spawns').unlink(missing_ok=True)
  (proof/'launches.jsonl').unlink(missing_ok=True)
  if fail:(proof/'fail-second').touch()
@@ -91,6 +98,7 @@ def run_case(name,config,order,expected,fail=False,selection=None):
  if not expected:
   assert r.returncode==3,(name,r.returncode,r.stdout,r.stderr)
   assert not (proof/'launches.jsonl').exists();assert 'no usable signed-in' in r.stderr
+  if selection:assert selection in r.stderr,(name,r.stderr)
  else:
   assert r.returncode==(1 if fail else 0),(name,r.returncode,r.stdout,r.stderr)
   if selection:assert selection in r.stdout,(name,r.stdout)
@@ -123,10 +131,11 @@ run_case('gemini-signed-out',{'agy':{'signed':False}},'gemini',[])
 run_case('grok-xai',{'grok':{'signed':True},'claude':{'signed':True}},'grok,claude-code',['grok','claude'],
          selection='Agents use grok (xai) and claude-code (anthropic).')
 run_case('grok-signed-out',{'grok':{'signed':False}},'grok',[])
-run_case('opencode-anthropic',{'opencode':{'signed':True,'model':'anthropic/claude-sonnet-4-5'},'codex':{'signed':True}},
+run_case('opencode-anthropic',{'opencode':{'signed':True,'model':'anthropic/judge-1'},'codex':{'signed':True}},
          'opencode,codex',['opencode','codex'],selection='Agents use opencode (anthropic) and codex (openai).')
-run_case('opencode-reseller',{'opencode':{'signed':True,'model':'github-copilot/claude-sonnet-4-5'},'claude':{'signed':True}},
+run_case('opencode-reseller',{'opencode':{'signed':True,'model':'acme/claude-fixture'},'claude':{'signed':True}},
          'opencode,claude-code',['opencode','opencode'],
          selection='Both agents use opencode (anthropic). They implement and review together; this pair has no cross-vendor review.')
-run_case('opencode-signed-out',{'opencode':{'signed':False}},'opencode',[])
+run_case('opencode-signed-out',{'opencode':{'signed':False,'model':'acme/judge-1','recent':True}},'opencode',[],selection='login unknown (status exit 3)')
+run_case('opencode-no-model',{'opencode':{'signed':True}},'opencode',[],selection='OpenCode default model not found')
 PY

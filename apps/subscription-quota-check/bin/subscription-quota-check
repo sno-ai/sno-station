@@ -35,6 +35,7 @@ readonly SHORT_ONLY_REMAINING_PCT=20
 
 # The Antigravity CLI's quota is what its status line last showed; older than this is not a reading.
 readonly GEMINI_QUOTA_MAX_AGE_SEC=900
+readonly OPENCODE_MODEL_UNKNOWN='OpenCode default model not found'
 
 usage() {
 	cat <<'EOF'
@@ -52,7 +53,8 @@ Options:
   --vendor <v>   Which vendor to read. Default: both. cursor and google (Gemini) are read
                  only when named.
   --agent <id>   Read claude-code, codex, cursor, gemini, grok, opencode, hermes, or openclaw;
-                 always JSON. OpenCode quota is currently unreadable.
+                 always JSON. OpenCode shares the Codex quota for an openai/ model
+                 when both use the same ChatGPT account.
   --seat <addr>  Reach seat whose current session supplies the model and provider;
                  with --vendor cursor, its surface also supplies the login; with
                  --vendor google, its runtime (agy or gemini).
@@ -803,6 +805,71 @@ hermes_session() {
 	return 1
 }
 
+opencode_db_read() {
+	timeout -k 2 5 sqlite3 -batch -readonly \
+		"${XDG_DATA_HOME:-$HOME/.local/share}/opencode/opencode.db" "$1" 2>/dev/null
+}
+
+opencode_model() {
+	local dir="$PWD" config model recent system=/etc/opencode
+	local global="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
+	local -a dirs=() paths=()
+	[[ "$OSTYPE" != darwin* ]] || system='/Library/Application Support/opencode'
+	paths+=("$system/.opencode" "$system")
+	while :; do
+		dirs+=("$dir")
+		[[ "$dir" != / ]] || break
+		dir="${dir%/*}"; dir="${dir:-/}"
+	done
+	for dir in "${dirs[@]}"; do paths+=("$dir/.opencode"); done
+	paths+=("${dirs[@]}" "$global/.opencode" "$global")
+	for dir in "${paths[@]}"; do
+		for config in "$dir/opencode.jsonc" "$dir/opencode.json"; do
+			[[ -r "$config" ]] || continue
+			# Strip JSONC comments and trailing commas without changing quoted strings.
+			model="$(jq -Rser '
+				gsub("(?<string>\"(?:[^\"\\\\]|\\\\.)*\")|//[^\\r\\n]*|/\\*[\\s\\S]*?\\*/"; .string // "")
+				| gsub("(?<string>\"(?:[^\"\\\\]|\\\\.)*\")|,(?=\\s*[}\\]])"; .string // "")
+				| fromjson | .model | strings | select(test("^[^/]+/.+$"))' "$config" 2>/dev/null)" || continue
+			model_record "$model"
+			return
+		done
+	done
+	# OpenCode v2 uses the last unarchived top-level session when no default is configured.
+	recent="$(opencode_db_read 'SELECT model FROM session_v2 WHERE parent_id IS NULL
+		AND time_archived IS NULL AND model IS NOT NULL ORDER BY time_updated DESC LIMIT 1;')" || recent=''
+	if model="$(jq -er '[.providerID, .id] | select(all(.[]; type == "string" and length > 0)) | join("/")' <<<"$recent" 2>/dev/null)"; then
+		model_record "$model"
+		return
+	fi
+	model="$(jq -er '[.recent[0].providerID, .recent[0].modelID]
+		| select(all(.[]; type == "string" and length > 0)) | join("/")' \
+		"${XDG_STATE_HOME:-$HOME/.local/state}/opencode/model.json" 2>/dev/null)" || return 1
+	model_record "$model"
+}
+
+opencode_probe() {
+	local provider="$1" email codex_email quota reason
+	if [[ "$provider" != openai ]]; then
+		reason='OpenCode model is not openai/…'
+	elif ! email="$(opencode_db_read "SELECT json_extract(value, '$.metadata.email') FROM credential
+		WHERE integration_id='openai' AND json_extract(value, '$.type')='oauth'
+		AND json_type(value, '$.metadata.email')='text';")" || [[ -z "$email" ]]; then
+		reason='no OpenAI login in OpenCode'
+	elif ! codex_email="$(jq -er '
+		.tokens.id_token | split(".")[1] | gsub("-";"+") | gsub("_";"/")
+		| @base64d | fromjson | .email | strings | select(length > 0)' \
+		"${CODEX_HOME:-$HOME/.codex}/auth.json" 2>/dev/null)" || [[ "$email" != "$codex_email" ]]; then
+		reason='OpenCode is not using the same account as Codex'
+	elif quota="$(codex_probe)" && jq -ce '
+		select(.state == "ok" or .state == "blocked" or .state == "owner_action") | .vendor = "opencode"' <<<"$quota"; then
+		return
+	else
+		reason='Codex quota read failed'
+	fi
+	jq -cn --arg reason "$reason" '{vendor:"opencode",state:"unreadable",verdict:"unknown",reason:$reason}'
+}
+
 current_model() {
 	local agent="$1" record session raw home="${HERMES_HOME:-$HOME/.hermes}" files=()
 	case "$agent" in
@@ -823,7 +890,14 @@ current_model() {
 		[[ -n "$raw" || -z "$SEAT" ]] || raw="$(gemini_seat_record "$SEAT" | jq -r '.model // ""')" || raw=''
 		model_record "$raw" google; return ;;
 	grok) model_record "$MODEL" xai; return ;;
-	opencode) model_record "$MODEL"; return ;;
+	opencode)
+		if [[ -n "$MODEL" ]]; then
+			[[ "$MODEL" == ?*/?* ]] || return 1
+			model_record "$MODEL"
+		else
+			opencode_model
+		fi
+		return ;;
 	esac
 	if [[ -z "$SEAT" ]]; then
 		[[ -n "$MODEL" ]] || return 1
@@ -917,7 +991,7 @@ agent_quota() {
 		raw="$(agent_command grok grok usage --json)" || return 1
 		QUOTA="$(usage_windows "$agent" "$provider" <<<"$raw")" || return 1
 		;;
-	opencode) QUOTA='{"state":"unreadable","verdict":"unknown","reason":"quota unreadable"}' ;;
+	opencode) QUOTA="$(opencode_probe "$provider")" ;;
 	hermes)
 		raw="$(agent_command hermes hermes usage --provider "$provider" --json)" || return 1
 		[[ "$raw" != 'No account usage available'* ]] || raw='{"windows":[]}'
@@ -945,8 +1019,11 @@ agent_quota() {
 agent_read() {
 	local agent="$1" current provider vendor code=0 reason='current-model-unknown'
 	if ! current="$(current_model "$agent")"; then
+		[[ "$agent" != opencode ]] || reason="$OPENCODE_MODEL_UNKNOWN"
 		jq -n --arg agent "$agent" --arg reason "$reason" \
-			'{ok:false,operation:"agent-read",agent:$agent,reason:$reason}'
+			'{ok:false,operation:"agent-read",agent:$agent,reason:$reason}
+			+ (if $agent=="opencode" then {model:null,provider:null,
+				vendor:{vendor:$agent,state:"unreadable",verdict:"unknown",reason:$reason}} else {} end)'
 		return 3
 	fi
 	provider="$(jq -r '.provider' <<<"$current")"
@@ -975,7 +1052,7 @@ agent_models() {
 	codex) model_record '' openai ;;
 	gemini) model_record '' google ;;
 	grok) model_record '' xai ;;
-	opencode) model_record '' ;;
+	opencode) opencode_model ;;
 	cursor)
 		if [[ "$FROM" == cursor ]]; then
 			seat="$SEAT"
@@ -1060,7 +1137,10 @@ pick_candidate() {
 		if [[ "$verdict" == unknown || "$verdict" == needs_auth ]]; then
 			reason='unavailable'
 			[[ "$agent" != cursor ]] || detail="$(jq -r '.reason // "Cursor quota unreadable"' <<<"$QUOTA")"
-			[[ "$agent" != opencode ]] || reason="$(jq -r '.reason' <<<"$QUOTA")"
+			if [[ "$agent" == opencode ]]; then
+				reason='quota unreadable'
+				detail="$(jq -r '.reason' <<<"$QUOTA")"
+			fi
 		elif [[ "$vendor" == "$FROM_VENDOR" ]]; then reason='same-vendor'
 		elif [[ "$verdict" == wait || "$verdict" == owner_action ]]; then reason='no-quota'
 		fi
@@ -1070,7 +1150,8 @@ pick_candidate() {
 			--arg detail "$detail" --arg verdict "$verdict" \
 			'$entry+{agent:$agent,vendor:$vendor,reason:$reason}
 			 + (if $agent=="cursor" and $detail!="" then {detail:$detail}
-			    elif $agent=="opencode" then {verdict:$verdict} else {} end)' >>"$SCRATCH/skipped"
+			    elif $agent=="opencode" then {verdict:$verdict} + (if $detail!="" then {detail:$detail} else {} end)
+			    else {} end)' >>"$SCRATCH/skipped"
 	else
 		jq -cn --argjson entry "$entry" --arg agent "$agent" --arg vendor "$vendor" \
 			--argjson in_place "$in_place" --arg verdict "$verdict" \
@@ -1079,7 +1160,7 @@ pick_candidate() {
 }
 
 agent_pick() {
-	local sender current from_json order agent entries entry in_place record receiver_model
+	local sender current from_json order agent entries entry in_place record receiver_model reason
 	agent_read "$FROM" >"$SCRATCH/sender" || true
 	sender="$(cat "$SCRATCH/sender")"
 	if ! jq -e 'has("model_vendor")' <<<"$sender" >/dev/null; then
@@ -1111,7 +1192,10 @@ agent_pick() {
 		if [[ -n "${lists[$agent]+yes}" ]]; then entries="${lists[$agent]}"
 		elif entries="$(agent_models "$agent")" && [[ -n "$entries" ]]; then lists[$agent]="$entries"
 		else
-			jq -cn --arg agent "$agent" '{agent:$agent,model:null,provider:null,vendor:null,reason:"unavailable"}' >>"$SCRATCH/skipped"
+			reason='unavailable'
+			[[ "$agent" != opencode ]] || reason="$OPENCODE_MODEL_UNKNOWN"
+			jq -cn --arg agent "$agent" --arg reason "$reason" \
+				'{agent:$agent,model:null,provider:null,vendor:null,reason:$reason}' >>"$SCRATCH/skipped"
 			continue
 		fi
 		if [[ "$agent" == "$FROM" ]]; then
