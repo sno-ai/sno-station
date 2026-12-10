@@ -5,6 +5,10 @@
 Grok Build joins Reach. Start a Grok window, send it work, call it for a reply, or pair it with
 another agent. A background Grok run leaves the window's messages for the agent in that window.
 
+OpenCode 2 joins Reach. Start an OpenCode window, send it work, call it for a reply, or pair it with
+another agent. Reach follows the window when you switch conversations and can wake a conversation
+with waiting mail after its window closes.
+
 ## 2.5.7
 
 A reply picks up only the messages of its own work, and still finds the ones that were moved while it

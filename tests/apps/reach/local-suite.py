@@ -48,12 +48,14 @@ cases("reachability-wake.t", "lifecycle doorbell-measurement orca-person-draft o
 CASES.append(("ACP integration", ["bash", str(HERE / "seats/acp-communication.t")]))
 cases("seats/mailbox-call.t", "all delivery-failure")
 cases("seats/agent-state-view.t", "work bar")
+cases("seats/first-pair.t", "opencode-anthropic opencode-signed-out")
 for script in ("default-environment.t", "remote-protocol.t", "seats/call-no-background.t", "seats/call-tmux.t",
                "seats/call-real-tmux.t", "seats/call-foreign-pipe.t", "seats/call-short-popup.t", "seats/call-echo-receipt.t", "seats/registered-tmux.t",
                "seats/ring-reregistration.t", "seats/ring-real-tmux.t", "seats/ring-channel.t",
                "seats/cursor-spawn.t", "seats/cursor-heartbeat.t", "seats/cursor-ide.t",
                "seats/gemini-spawn.t", "seats/gemini-hook.t", "seats/gemini-call-screen.t",
                "seats/grok-identity.t", "seats/grok-spawn-call.t",
+               "seats/opencode-identity.t", "seats/opencode-spawn-call.t",
                "seats/terminal-registration.t", "seats/terminal-relay.t"):
     CASES.append((script, ["bash", str(HERE / script)]))
 for script in ("pickup.t", "rewake.t", "whoami.t", "claude-fork.t", "watch-notice.t"):
