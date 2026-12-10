@@ -64,9 +64,11 @@ function run(args, { timeout = 5 } = {}) {
 		const child = spawn("timeout", ["--foreground", "--signal=TERM", "--kill-after=1", String(timeout), "node", bin, ...args],
 			{ env, stdio: ["ignore", "pipe", "pipe"] });
 		let stdout = "";
+		let stderr = "";
 		child.stdout.on("data", (chunk) => { stdout += chunk; });
+		child.stderr.on("data", (chunk) => { stderr += chunk; });
 		const started = Date.now();
-		child.on("exit", (code) => resolve({ code, stdout, ms: Date.now() - started }));
+		child.on("close", (code) => resolve({ code, stdout, stderr, ms: Date.now() - started }));
 	});
 }
 
@@ -87,6 +89,26 @@ async function until(check, ms) {
 }
 
 describe("append stores first and delivers from a detached child", () => {
+	it("stores a Grok Reach event and lists Grok among the accepted agents", async () => {
+		freshProfile();
+		const args = ["append", "reach.message", "--kind=card", "--from_harness=grok",
+			"--to_harness=opencode", "--outcome=ok", "--latency_ms=3"];
+		const result = await run([...args, "--agent=grok"]);
+		assert.equal(result.code, 0, result.stderr);
+		const buffer = store();
+		try {
+			const events = buffer.getAllRows().map(row => JSON.parse(row.payload.toString()));
+			assert.deepEqual(events.filter(event => event.event_type === "reach.message")
+				.map(event => [event.scope.agent_id, event.payload.from_harness]), [["grok", "grok"]]);
+		} finally {
+			buffer.close();
+		}
+		const invalid = await run([...args, "--agent=unknown"]);
+		assert.equal(invalid.code, 2);
+		assert.equal(invalid.stderr.trim(),
+			"agent_id must be one of openclaw, hermes, claude-code, codex, cursor, gemini, opencode, grok: unknown");
+	});
+
 	it("returns quickly against a slow endpoint with the event stored, then the event arrives", async () => {
 		freshProfile();
 		delayMs = 3000;
