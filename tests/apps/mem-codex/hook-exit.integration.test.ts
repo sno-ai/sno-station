@@ -58,3 +58,43 @@ it.each(["user-prompt-submit", "post-tool-use"].flatMap(command => [
 		rmSync(profile, { recursive: true, force: true });
 	}
 }, 10_000);
+
+it("checks /healthz only once when connecting to a running sidecar", async () => {
+	const profile = mkdtempSync(join(tmpdir(), "codex-hook-healthz-"));
+	writeSettingsFixture(profile, {});
+	let healthChecks = 0;
+	let hostEvents = 0;
+	const server = createServer((request, response) => {
+		request.resume();
+		if (request.url === "/healthz") {
+			healthChecks += 1;
+			response.end(JSON.stringify({ status: "ok" }));
+		} else {
+			hostEvents += 1;
+			response.end(JSON.stringify({ degraded: false, accepted: true }));
+		}
+	});
+	try {
+		await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+		const address = server.address();
+		if (!address || typeof address === "string") throw new Error("missing listening port");
+		mkdirSync(join(profile, "station"));
+		writeFileSync(join(profile, "station", "sidecar.json"), JSON.stringify({
+			pid: process.pid, port: address.port, token: "0".repeat(64),
+		}));
+		const result = await new Promise<{ code: number | string | null | undefined; error: string }>(done => {
+			const child = execFile(process.execPath, [join(repo, "apps/mem-codex/dist/cli.js"), "post-tool-use"], {
+				timeout: 8_000, env: { ...process.env, SNO_PROFILE_DIR: profile, SNO_CAPTURE_SCRIPTED: "1" },
+			}, (error, _output, stderr) => done({ code: error ? error.code : 0, error: stderr }));
+			child.stdin?.end(JSON.stringify({ session_id: "single-healthz", cwd: repo,
+				tool_use_id: "read", tool_name: "Read", tool_input: {}, tool_response: "ok" }));
+		});
+		expect(result.code, result.error).toBe(0);
+		expect(hostEvents).toBe(1);
+		expect(healthChecks).toBe(1);
+	} finally {
+		server.closeAllConnections();
+		await new Promise<void>(done => server.close(() => done()));
+		rmSync(profile, { recursive: true, force: true });
+	}
+}, 10_000);
