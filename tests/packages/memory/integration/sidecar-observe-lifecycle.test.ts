@@ -194,4 +194,28 @@ describe("sidecar-owned observe sessions for coding skins", () => {
 			session_uuid: sessionUuid, llm_calls: 1, memory_reads: 1, tool_calls: 1, host_agent_prompt_tokens: 6402, host_agent_completion_tokens: 241,
 		});
 	});
+
+	it("emits prompt.submit from get-recall when observePrompt is set without a separate host-event", async () => {
+		sidecar = await startSidecar();
+		const port = sidecar.port;
+		await untilModelReady(async ({ scope: probe, ...recall }) => (await fetch(`http://127.0.0.1:${port}/v1/get-recall`, {
+			method: "POST", headers: { [REM_SIDECAR_TOKEN_HEADER]: tokenOf(), "x-sno-station-mem-skin": "model-ready-probe" },
+			body: JSON.stringify({ ...recall, scope: { ...probe, principal: userInfo().username } }), signal: AbortSignal.timeout(30_000),
+		})).json());
+		const scope = { principal: userInfo().username, project: "global", session: "codex-prompt-once-1", host: { sessionId: "codex-prompt-once-1" } };
+		const prompt = "Notify owner@example.test before cutting the release branch.";
+		await post("/v1/get-recall", { scope, query: prompt, options: { source: "auto", injectionPhase: "prompt", observePrompt: true, limit: 3 } }, "codex");
+		await post("/v1/on-session-end", { scope, messages: [] }, "codex");
+
+		const started = ingest.events.find(event => event.event_type === "session.start" && event.scope.agent_id === "codex");
+		expect(started).toBeDefined();
+		const sessionUuid = started?.scope.session_uuid ?? "";
+		const types = await shippedTypes(sessionUuid, "cost.summary");
+		expect(types.filter(t => t === "prompt.submit")).toHaveLength(1);
+		const promptEvent = ingest.events.find(event => event.scope.session_uuid === sessionUuid && event.event_type === "prompt.submit");
+		expect(promptEvent?.payload).toEqual({
+			prompt_hash: sha256("Notify <email> before cutting the release branch."),
+			byte_len: Buffer.byteLength(prompt, "utf8"),
+		});
+	});
 });
