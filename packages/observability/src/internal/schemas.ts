@@ -76,7 +76,7 @@ const memoryTelemetryEventSchema = z.object({
 	status: z.string().min(1).optional(),
 });
 
-const harnessSchema = z.enum(["openclaw", "hermes", "claude-code", "codex", "pi", "cursor", "gemini"]);
+const harnessSchema = z.enum([...AGENT_IDS, "pi"]);
 const countSchema = z.number().int().nonnegative();
 const percentageSchema = countSchema.max(100);
 const nameSchema = z.string().min(1).max(128);
@@ -284,7 +284,7 @@ export const payloadSchemas: Record<EventType, z.ZodType<unknown>> = {
 			recoverable: z.boolean(),
 			component: z.enum([
 				"cli-setup", "cli-update", "cli-remove", "cli-doctor", "cli-rem", "cli-claim",
-				"mem-claude", "mem-codex", "mem-claw", "mem-hermes", "mem-cursor", "mem-gemini", "reach", "handoff", "review", "rsi",
+				"mem-claude", "mem-codex", "mem-claw", "mem-hermes", "mem-cursor", "mem-gemini", "mem-opencode", "reach", "handoff", "review", "rsi",
 			]),
 			context: z.string().min(1).max(64),
 		})
