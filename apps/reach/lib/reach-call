@@ -685,8 +685,8 @@ transcript_export_reply() {
 						.[:$end] | map(select(.type == "assistant") |
 							[.content[]? | select(.type == "text") | .text | strings] |
 							join("\n") | select(length > 0)) | join("\n") |
-						index($receipt) as $at |
-						if $at == null then . else .[($at + ($receipt | length)):] | ltrimstr("\n") end
+						split($receipt) |
+						if length > 1 then .[1:] | join($receipt) | ltrimstr("\n") else .[0] end
 					end
 				end'
 		return

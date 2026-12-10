@@ -73,6 +73,7 @@ for line in sys.stdin:
                  idle, assistant('OPENCODE-API-ANSWER'),
                  {'type': 'assistant', 'content': [{'type': 'tool', 'name': 'shell'}]},
                  assistant(receipt.group() + '\nOPENCODE-FIRST-ANSWER'),
+                 assistant('我先读一下收件箱。'),
                  user, idle, assistant('OLD-ANSWER'), name='finished.json')
     elif line.startswith('REACH-RING '):
         print('OPENCODE-RING-RECEIVED', flush=True)
