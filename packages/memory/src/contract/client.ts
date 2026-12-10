@@ -86,8 +86,6 @@ export async function connect(options: ConnectOptions): Promise<MemoryClient | D
 		if (!discovery) {
 			discovery = await startSidecar(memoryPackage);
 		}
-		if (!discovery) throw new ContractError("sidecar-unreachable");
-		await checkDiscovery(discovery);
 		return new MemoryClient(options.skinId, storePath, discovery);
 	} catch (error) { return { degraded: true, reason: failureReason(error), ...(error instanceof Error && { error: error.message }) }; }
 }
