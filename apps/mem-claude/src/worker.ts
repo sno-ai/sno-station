@@ -45,7 +45,7 @@ const spoolSchema = z.object({
 
 export interface WorkerDependencies {
 	connect(): Promise<MemoryClient>;
-	runChild(prompt: string, cwd: string, timeoutMs?: number): Promise<{ kind: "ok"; text: string; usage?: { inputTokens: number; outputTokens: number } } | { kind: "cancelled"; reason: string } | { kind: "error"; category: "transport" | "auth" | "exhausted"; message: string }>;
+	runChild(prompt: string, cwd: string, timeoutMs?: number, system?: string): Promise<{ kind: "ok"; text: string; usage?: { inputTokens: number; outputTokens: number } } | { kind: "cancelled"; reason: string } | { kind: "error"; category: "transport" | "auth" | "exhausted"; message: string }>;
 	now?(): number;
 	sleep?(delayMs: number): Promise<void>;
 	beforeLockRelease?(): Promise<void>;
@@ -80,13 +80,13 @@ export function startWorkerDetached(): void {
 	}
 }
 
-export async function runClaudeChild(prompt: string, cwd: string, timeoutMs = CODING_SKIN_CHILD_DEADLINE_MS): Promise<{ kind: "ok"; text: string; usage?: { inputTokens: number; outputTokens: number } } | { kind: "cancelled"; reason: string } | { kind: "error"; category: "transport" | "auth" | "exhausted"; message: string }> {
+export async function runClaudeChild(prompt: string, cwd: string, timeoutMs = CODING_SKIN_CHILD_DEADLINE_MS, system = ""): Promise<{ kind: "ok"; text: string; usage?: { inputTokens: number; outputTokens: number } } | { kind: "cancelled"; reason: string } | { kind: "error"; category: "transport" | "auth" | "exhausted"; message: string }> {
 	if (timeoutMs <= 0) return { kind: "cancelled", reason: "deadline" };
 	const env = { ...process.env };
 	env["GIT_CEILING_DIRECTORIES"] = appStateRoot();
 	delete env["CLAUDECODE"];
 	return new Promise(resolve => {
-		const child = execFile("claude", ["-p", "--output-format", "json", "--max-turns", "1", "--setting-sources", "", "--settings", '{"disableAllHooks":true}', "--no-session-persistence", "--permission-mode", "dontAsk", "--tools", ""], {
+		const child = execFile("claude", ["-p", "--output-format", "json", "--max-turns", "1", "--setting-sources", "", "--settings", '{"disableAllHooks":true}', "--no-session-persistence", "--permission-mode", "dontAsk", "--tools", "", "--disable-slash-commands", "--strict-mcp-config", "--system-prompt", system], {
 			cwd, env, encoding: "utf8", timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: CODING_SKIN_CHILD_MAX_BUFFER_BYTES,
 		}, (error, stdout, stderr) => {
 			if (error?.killed && error.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") { resolve({ kind: "cancelled", reason: "deadline" }); return; }
@@ -125,10 +125,12 @@ export function claudeChildResult(status: number | null, stdout: string, stderr:
 	return usage ? { kind: "ok", text, usage } : { kind: "ok", text };
 }
 
-function promptFromMessages(value: unknown): { model: string; prompt: string } | undefined {
+function promptFromMessages(value: unknown): { model: string; system: string; prompt: string } | undefined {
 	const parsed = z.object({ model: z.string(), messages: z.array(z.object({ role: z.enum(["system", "user"]), content: z.string() })) }).safeParse(value);
 	if (!parsed.success) return undefined;
-	return { model: parsed.data.model, prompt: parsed.data.messages.map(message => `${message.role}: ${message.content}`).join("\n\n") };
+	const system = parsed.data.messages.filter(message => message.role === "system").map(message => message.content).join("\n\n");
+	const prompt = parsed.data.messages.filter(message => message.role === "user").map(message => message.content).join("\n\n");
+	return { model: parsed.data.model, system, prompt };
 }
 
 async function callbackServer(credential: string, activeCwd: () => string, isImport: () => boolean, onCall: () => void, runChild: WorkerDependencies["runChild"]): Promise<{ server: Server; baseUrl: string }> {
@@ -164,7 +166,7 @@ async function callbackServer(credential: string, activeCwd: () => string, isImp
 				console.log(JSON.stringify({ event: "import-child-start", at: lastImportChildAt }));
 			}
 			const startedAt = Date.now();
-			const result = await runChild(requestBody.prompt, cwd, Number.isFinite(deadline) ? deadline - Date.now() : undefined);
+			const result = await runChild(requestBody.prompt, cwd, Number.isFinite(deadline) ? deadline - Date.now() : undefined, requestBody.system);
 			const status = result.kind === "ok" ? 200 : result.kind === "cancelled" ? 504 : 503;
 			console.log(JSON.stringify({ event: "model-callback", model: requestBody.model, status, outcome: result.kind, duration_ms: Date.now() - startedAt, ...(result.kind === "ok" ? {} : { reason: result.kind === "cancelled" ? result.reason : `${result.category}: ${result.message}` }) }));
 			response.setHeader("content-type", "application/json");
@@ -299,8 +301,8 @@ export async function runWorker(dependencies: WorkerDependencies = productionDep
 	let modelUnavailable = false;
 	try {
 		mkdirSync(childCwd, { recursive: true, mode: 0o700 });
-		const callback = await callbackServer(credential, () => currentCwd ?? childCwd, () => currentImport, () => { lastCallbackAt = now(); }, async (prompt, cwd, requesterMs) => {
-			const result = await dependencies.runChild(prompt, cwd, Math.min(CODING_SKIN_CHILD_DEADLINE_MS, requesterMs ?? Infinity));
+		const callback = await callbackServer(credential, () => currentCwd ?? childCwd, () => currentImport, () => { lastCallbackAt = now(); }, async (prompt, cwd, requesterMs, system) => {
+			const result = await dependencies.runChild(prompt, cwd, Math.min(CODING_SKIN_CHILD_DEADLINE_MS, requesterMs ?? Infinity), system);
 			if (result.kind === "error" && (result.category === "auth" || result.category === "exhausted")) modelUnavailable = true;
 			return result;
 		});
