@@ -572,6 +572,25 @@ elif [[ -n "${record:-}" ]]; then
 		opencode) transcript_kind=opencode transcript_path="$(jq -r '.opencode_session // empty' "$record")" ;;
 	esac
 fi
+grok_pane_pid() {
+	local pane_pid
+	pane_pid="$(tmux display-message -pt "$terminal" '#{pane_pid}' 2>/dev/null)" || return 0
+	ps -A -o pid= -o ppid= -o comm= | awk -v pane="$pane_pid" '
+		{ parent[$1]=$2; if ($NF ~ /(^|\/)grok$/) grok[$1]=1 }
+		END {
+			for (pid in grok) {
+				depth=0
+				for (p=pid; p in parent; p=parent[p]) {
+					if (p == pane) {
+						if (nearest == "" || depth < distance) { nearest=pid; distance=depth }
+						break
+					}
+					depth++
+				}
+			}
+			print nearest
+		}'
+}
 transcript_files() {
 	# A shared cwd can have multiple live sessions; only this call's receipt selects one.
 	if [[ "$transcript_path" == codex-rollout ]]; then
@@ -594,23 +613,8 @@ transcript_files() {
 		find "$conversations" -maxdepth 1 -name '*.json' -exec jq -r --arg seat "$(jq -r '.address' "$record")" \
 			'select(.reach_addr == $seat) | .transcript_path | strings' {} + 2>/dev/null
 	elif [[ "$transcript_path" == grok-session ]]; then
-		local home="${GROK_HOME:-$HOME/.grok}" pane_pid grok_pid id
-		pane_pid="$(tmux display-message -pt "$terminal" '#{pane_pid}' 2>/dev/null)" || return 0
-		grok_pid="$(ps -A -o pid= -o ppid= -o comm= | awk -v pane="$pane_pid" '
-			{ parent[$1]=$2; if ($NF ~ /(^|\/)grok$/) grok[$1]=1 }
-			END {
-				for (pid in grok) {
-					depth=0
-					for (p=pid; p in parent; p=parent[p]) {
-						if (p == pane) {
-							if (nearest == "" || depth < distance) { nearest=pid; distance=depth }
-							break
-						}
-						depth++
-					}
-				}
-				print nearest
-			}')"
+		local home="${GROK_HOME:-$HOME/.grok}" grok_pid id
+		grok_pid="$(grok_pane_pid)"
 		[[ -n "$grok_pid" ]] || return 0
 		# /clear leaves older rows for the same pid; the transcript folder name is not derived from cwd, so find it by id.
 		id="$(jq -r --argjson pid "$grok_pid" '[.[] | select(.pid == $pid)] | sort_by(.opened_at) |
@@ -629,10 +633,13 @@ transcript_text() { # <file> <byte offset>: assistant text appended after the of
 		codex) jq -r 'select(.type == "response_item" and .payload.type == "message" and .payload.role == "assistant") | .payload.content[]? | .text // empty' 2>/dev/null ;;
 		cursor) jq -r 'select(.role == "assistant") | .message.content[]? | select(.type == "text") | .text' 2>/dev/null ;;
 		grok) jq -nr --arg receipt "$delivery_receipt" '
-			reduce (inputs | select(.role == "assistant") |
-				[.message.content[]? | select(.type == "text") | .text | strings] | join("\n") | select(length > 0)) as $text
-				(null; if ($text | contains($receipt)) then $text
-				elif . != null then $receipt + "\n" + $text else null end) // empty' 2>/dev/null ;;
+			label $turn |
+			foreach (inputs | select(.role == "user" or .role == "assistant") |
+				{role, text: ([.message.content[]? | select(.type == "text") | .text | strings] | join("\n"))}) as $row
+				(false;
+				 if . and $row.role == "user" then break $turn
+				 else . or ($row.role == "assistant" and ($row.text | contains($receipt))) end;
+				 if . and $row.text != "" then $row.text else empty end)' 2>/dev/null ;;
 		agy) jq -r 'select(.type == "PLANNER_RESPONSE" and .source == "MODEL") | .content | strings' 2>/dev/null ;;
 		gemini) jq -r 'select(.type == "gemini") | .content | strings' 2>/dev/null ;;
 	esac; } || true
@@ -651,7 +658,8 @@ if [[ "$have_text" == true && -n "$transcript_path" && "$transcript_kind" != her
 	if [[ "$transcript_path" == gemini-conversation && -z "$(transcript_files)" ]]; then
 		printf 'reach: no Gemini conversation record names seat %s; verifying the reply on the screen\n' "$(jq -r '.address' "$record")" >&2
 		transcript_path=""
-	elif [[ "$transcript_kind" == grok && ${#transcript_offsets[@]} == 0 ]]; then
+	# A live Grok process may publish its session and transcript only after the send.
+	elif [[ "$transcript_path" == grok-session && ${#transcript_offsets[@]} == 0 && -z "$(grok_pane_pid)" ]]; then
 		printf 'reach: no Grok transcript found for pane %s; verifying the reply on the screen\n' "$terminal" >&2
 		transcript_path=""
 	fi
@@ -676,7 +684,9 @@ transcript_export_reply() {
 					if $end == null or .[$end].outcome != "succeeded" then "" else
 						.[:$end] | map(select(.type == "assistant") |
 							[.content[]? | select(.type == "text") | .text | strings] |
-							join("\n") | select(length > 0)) | last // ""
+							join("\n") | select(length > 0)) | join("\n") |
+						index($receipt) as $at |
+						if $at == null then . else .[($at + ($receipt | length)):] | ltrimstr("\n") end
 					end
 				end'
 		return

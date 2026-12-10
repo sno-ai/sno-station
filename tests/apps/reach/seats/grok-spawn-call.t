@@ -15,7 +15,7 @@ import json, os, pathlib, re, subprocess, sys
 
 work = pathlib.Path(os.environ['GROK_FIXTURE'])
 home = pathlib.Path(os.environ['GROK_HOME'])
-pid = int(os.environ['GROK_PID'])
+pid = int(os.environ.get('GROK_PID', '0'))
 subprocess.run(['stty', '-echo'], check=True)
 
 
@@ -27,12 +27,8 @@ def conversation(session_id, owner, opened_at):
     return transcript, dict(session_id=session_id, pid=owner, pid_start=123, cwd=os.getcwd(), opened_at=opened_at)
 
 
-current, current_record = conversation('614d59f2-2bc1-4728-a4db-1d6bf31848ed', pid, '2026-12-10T05:53:16.894518912Z')
-old, old_record = conversation('5afcff78-9dd4-4bf0-82dd-77fb1c35fc36', pid, '2026-12-10T05:50:38.296777301Z')
-foreign, foreign_record = conversation('c99b6056-38d1-4f50-aecb-db6a6f763cf1', 1, '2026-12-10T05:54:00.000000001Z')
-(home / 'active_sessions.json').write_text(json.dumps([current_record, foreign_record, old_record]))
 (work / 'argv.json').write_text(json.dumps(sys.argv[1:]))
-print('READY fake Grok', flush=True)
+print('READY fake Grok' if pid else 'READY screen actor', flush=True)
 
 
 def text(body):
@@ -48,17 +44,29 @@ def append(path, *rows):
         output.writelines(json.dumps(value) + '\n' for value in rows)
 
 
+active = home / 'active_sessions.json'
 for line in sys.stdin:
     if receipt := re.search(r'REACH-RECEIPT-[0-9]+-[0-9]+-[0-9]+', line):
         stamp = receipt.group()
-        if not (home / 'active_sessions.json').exists():
+        if not pid:
             print(stamp + '\nGROK-SCREEN-ANSWER', flush=True)
             continue
+        first_call = not active.exists()
+        if first_call:
+            current, current_record = conversation('614d59f2-2bc1-4728-a4db-1d6bf31848ed', pid, '2026-12-10T05:53:16.894518912Z')
+            old, old_record = conversation('5afcff78-9dd4-4bf0-82dd-77fb1c35fc36', pid, '2026-12-10T05:50:38.296777301Z')
+            foreign, foreign_record = conversation('c99b6056-38d1-4f50-aecb-db6a6f763cf1', 1, '2026-12-10T05:54:00.000000001Z')
         append(old, row('assistant', text(stamp + '\nOLD-SESSION')))
         append(foreign, row('assistant', text(stamp + '\nFOREIGN-SESSION')))
-        append(current, row('user', text(line)), row('assistant', text(stamp + '\nEarlier assistant text')),
+        next_turn = () if first_call else (row('user', text('Another turn')), row('assistant', text('UNRELATED-ANSWER')))
+        append(current, row('user', text(line)), row('assistant', text(stamp + '\nGROK-FIRST-ANSWER')),
                row('assistant', text('GROK-TRANSCRIPT-ANSWER')),
-               row('assistant', dict(type='tool_use', id='tool-1', name='example', input={})))
+               row('assistant', dict(type='tool_use', id='tool-1', name='example', input={})),
+               *next_turn)
+        if first_call:
+            pending = active.with_suffix('.next')
+            pending.write_text(json.dumps([current_record, foreign_record, old_record]))
+            pending.replace(active)
     elif line.startswith('REACH-RING '):
         print('GROK-RING-RECEIVED', flush=True)
 PY
@@ -80,17 +88,16 @@ jq -e '.harness == "grok" and .channel == "tmux" and .identity.kind == "tmux-pan
     "$STATE/$seat/reachable.json" >/dev/null || fail 'spawn did not register a Grok tmux seat'
 pass 'spawn starts Grok with the trust flags and startup prompt and registers its pane'
 
-invoke call "$seat" 'Reply from the Grok transcript.' --timeout 6 --every 1
+REACH="$APP/lib/reach-call" invoke --terminal "$seat" --text 'Reply after registering the session.' --timeout 6 --every 1
 expect_rc 0
-[[ "$(<"$WORK/out")" == GROK-TRANSCRIPT-ANSWER ]] || fail "call returned '$(<"$WORK/out")'"
-pass 'call returns assistant text from the newest session of this pane and skips user and tool rows'
+jq -e '.reason == "transcript-matched" and (.output | contains("GROK-TRANSCRIPT-ANSWER"))' "$WORK/out" >/dev/null ||
+    fail "call returned '$(<"$WORK/out")'"
+pass 'call verifies through the transcript created after the first send'
 
-mv -- "$GROK_HOME/active_sessions.json" "$GROK_HOME/no-active-sessions.json"
-invoke call "$seat" 'Reply on the screen.' --timeout 6 --every 1
+invoke call "$seat" 'Reply from the Grok transcript.' --expect '^GROK-FIRST-ANSWER$' --timeout 6 --every 1
 expect_rc 0
-has "$WORK/out" GROK-SCREEN-ANSWER
-has "$WORK/err" 'no Grok transcript found for pane'
-pass 'call explains when it verifies the reply on the screen instead of a missing transcript'
+[[ "$(<"$WORK/out")" == $'GROK-FIRST-ANSWER\nGROK-TRANSCRIPT-ANSWER' ]] || fail "call returned '$(<"$WORK/out")'"
+pass 'call matches the first assistant message and returns text from just this turn and session'
 
 invoke ring "$seat"
 expect_rc 0
@@ -139,3 +146,15 @@ expect_rc 0
 jq -se --arg id "<$id>" 'any(.[]; .msg_id == $id and .outcome == "rang-unverified")' "$SNO_REACH_RING_LOG" >/dev/null ||
     fail 'rewake did not ring when ps prints the full program path'
 pass 'rewake recognizes a live Grok whose command name is a full path'
+
+tmux -L "$SERVER" respawn-pane -k -t "$pane" python3 "$WORK/grok.py"
+deadline=$((SECONDS + 5))
+until tmux -L "$SERVER" capture-pane -pt "$pane" | grep -q 'READY screen actor'; do
+    ((SECONDS < deadline)) || fail 'screen actor did not start in the registered tmux pane'
+    sleep 0.05
+done
+invoke call "$seat" 'Reply on the screen.' --timeout 6 --every 1
+expect_rc 0
+has "$WORK/out" GROK-SCREEN-ANSWER
+has "$WORK/err" 'no Grok transcript found for pane'
+pass 'call explains when it verifies on the screen because there is no Grok process'
