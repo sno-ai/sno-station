@@ -1,0 +1,40 @@
+{
+  "name": "@snoai/mem-opencode",
+  "version": "2.4.1",
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sno-ai/sno-station.git",
+    "directory": "apps/mem-opencode"
+  },
+  "type": "module",
+  "description": "Share Sno Station memory with OpenCode.",
+  "bin": {
+    "sno-mem-opencode": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "server.js",
+    "LICENSE",
+    "package.json",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check src/ server.js",
+    "lint:fix": "biome check --write src/ server.js"
+  },
+  "dependencies": {
+    "@snoai/memory": "^2.0.0",
+    "zod": "^4.5.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.17",
+    "typescript": "^7.0.2"
+  }
+}
