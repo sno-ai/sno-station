@@ -31,7 +31,7 @@ function frontmatter(text: string): string {
 
 /** The loaded prefixes, in the agent's documented startup order. */
 export function loadedFilesAtStart(
-	agent: "claude-code" | "codex" | "cursor" | "gemini", cwd: string, projectRoot: string,
+	agent: "claude-code" | "codex" | "cursor" | "gemini" | "opencode", cwd: string, projectRoot: string,
 ): NonNullable<RecallOptions["loadedFiles"]> {
 	const home = homedir();
 	const files = new Map<string, Buffer>();
@@ -68,6 +68,17 @@ export function loadedFilesAtStart(
 		// Gemini CLI documents ~/.gemini/GEMINI.md, then GEMINI.md in the workspace and its parents.
 		add(join(home, ".gemini", "GEMINI.md"));
 		for (const directory of [...ancestors].reverse()) add(join(directory, "GEMINI.md"));
+	} else if (agent === "opencode") {
+		const config = process.env.OPENCODE_CONFIG_DIR || join(process.env.XDG_CONFIG_HOME || join(home, ".config"), "opencode");
+		const claudeInstructions = process.env.OPENCODE_DISABLE_CLAUDE_CODE !== "1" && process.env.OPENCODE_DISABLE_CLAUDE_CODE_PROMPT !== "1";
+		const globalInstructions = join(config, "AGENTS.md");
+		if (existsSync(globalInstructions)) add(globalInstructions);
+		else if (claudeInstructions) add(join(home, ".claude", "CLAUDE.md"));
+		for (const directory of ancestors) {
+			const instructions = join(directory, "AGENTS.md");
+			if (existsSync(instructions)) add(instructions);
+			else if (claudeInstructions) add(join(directory, "CLAUDE.md"));
+		}
 	} else {
 		const claudeHome = process.env.CLAUDE_CONFIG_DIR || join(home, ".claude");
 		const load = (path: string, depth = 0): void => {
