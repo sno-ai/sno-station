@@ -72,7 +72,7 @@ for line in sys.stdin:
         messages(idle, assistant('UNRELATED-ANSWER'), {'type': 'user', 'text': 'Another turn'},
                  idle, assistant('OPENCODE-API-ANSWER'),
                  {'type': 'assistant', 'content': [{'type': 'tool', 'name': 'shell'}]},
-                 assistant(receipt.group() + '\nEarlier text'),
+                 assistant(receipt.group() + '\nOPENCODE-FIRST-ANSWER'),
                  user, idle, assistant('OLD-ANSWER'), name='finished.json')
     elif line.startswith('REACH-RING '):
         print('OPENCODE-RING-RECEIVED', flush=True)
@@ -98,10 +98,10 @@ jq -e --arg id "$(<"$WORK/session")" --arg cwd "$WORK" '.id == $id and .location
     fail 'the selected model did not reach the window session'
 pass 'spawn starts a tmux window with a chosen session, first prompt, and requested model'
 
-invoke call "$seat" 'Reply from the OpenCode session.' --timeout 6 --every 1
+invoke call "$seat" 'Reply from the OpenCode session.' --expect '^OPENCODE-FIRST-ANSWER$' --timeout 6 --every 1
 expect_rc 0
-[[ "$(<"$WORK/out")" == OPENCODE-API-ANSWER ]] || fail "call returned '$(<"$WORK/out")'"
-pass 'call finds the receipt turn and returns only its final assistant text'
+[[ "$(<"$WORK/out")" == $'OPENCODE-FIRST-ANSWER\nOPENCODE-API-ANSWER' ]] || fail "call returned '$(<"$WORK/out")'"
+pass 'call matches the first assistant message and returns all assistant text from the receipt turn'
 
 touch "$WORK/offline"
 invoke call "$seat" 'Reply on the screen.' --timeout 6 --every 1
