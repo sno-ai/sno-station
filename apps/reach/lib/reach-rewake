@@ -114,7 +114,7 @@ done
 # have no PID, check whether the registered window still hosts an agent.
 seat_liveness() {
     local address="$1" record="$root/$1/reachable.json" registration channel identity pane pid inventory orca
-    local opencode_session="$2" handle window_handle inactive=dead
+    local opencode_session="$2" handle window_handle result inactive=dead
     if [[ -n "$opencode_session" ]]; then
         inactive=opencode-detached
     elif [[ -n "${live[$address]:-}" ]]; then printf 'live\n'; return
@@ -163,15 +163,31 @@ seat_liveness() {
                 [[ "$orca" != /usr/bin/orca ]] || return 74
             fi
             inventory="$(run env -u ORCA_RELAY_DIR -u ORCA_RELAY_SOCKET_PATH timeout --foreground 20 "$orca" terminal list --json)" || return 74
-            # OpenCode binds a specific terminal handle. For other seats a
-            # connected tab alone cannot distinguish a replacement agent.
-            jq -er --arg id "$identity" --arg handle "$handle" --arg session "$opencode_session" '
+            result="$(jq -er --arg id "$identity" --arg handle "$handle" --arg session "$opencode_session" '
                 select(.ok == true and (.result.terminals | type == "array")) |
                 if $session != "" then
                     if any(.result.terminals[]; .handle == $handle and .tabId == $id and .connected == true)
                     then "live" else "opencode-detached" end
                 elif any(.result.terminals[]; .tabId == $id and .connected == true)
-                then "unknown" else "dead" end' <<<"$inventory"
+                then "unknown" else "dead" end' <<<"$inventory")" || return 74
+            if [[ "$result" == live ]]; then
+                # Orca gives the pane's handle to its processes. Require OpenCode
+                # in the foreground so a shell or background process cannot take the cue.
+                inventory="$(run ps -A -o pid= -o stat= -o comm=)" || return 74
+                while IFS= read -r pid; do
+                    if {
+                        if [[ -d /proc/self ]]; then
+                            tr '\0' '\n' <"/proc/$pid/environ"
+                        else
+                            ps eww -o command= -p "$pid" | tr ' ' '\n'
+                        fi
+                    } 2>/dev/null | grep -Fx -- "ORCA_TERMINAL_HANDLE=$handle" >/dev/null; then
+                        printf 'live\n'; return
+                    fi
+                done < <(awk '$2 ~ /[+]/ && $NF ~ /(^|\/)opencode$/ {print $1}' <<<"$inventory")
+                result="$inactive"
+            fi
+            printf '%s\n' "$result"
             ;;
         terminal)
             # A Codex thread is reached through its app-server, which takes queued input with or
