@@ -9,6 +9,7 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createObserveHasher } from "../../../../packages/memory/config/coding-skin";
 import { REM_SIDECAR_TOKEN_HEADER } from "../../../../packages/memory/src/contract/routes";
 import { startRemSidecar } from "../../../../packages/memory/src/sidecar/server";
 import { createTestDb } from "../../../apps/mem-claw/helpers/test-db";
@@ -136,8 +137,9 @@ describe("sidecar-owned observe sessions for coding skins", () => {
 		expect(await post("/v1/host-event", { scope, event: {
 			kind: "llm", model: "openai:gpt-5.6-codex", promptTokens: 6402, completionTokens: 241, latencyMs: 8420.6,
 		} }, "codex")).toEqual({ degraded: false, accepted: true });
+		const hash = createObserveHasher();
 		expect(await post("/v1/host-event", { scope, event: {
-			kind: "tool", toolName: "Bash", decision: "allow", input: '{"command":"git status"}', output: "On branch dev, mail owner@example.test", latencyMs: 312.4,
+			kind: "tool", toolName: "Bash", decision: "allow", inputHash: hash('{"command":"git status"}'), outputHash: hash("On branch dev, mail owner@example.test"), latencyMs: 312.4,
 		} }, "codex")).toEqual({ degraded: false, accepted: true });
 		expect(await post("/v1/host-event", { scope, event: {
 			kind: "permission", permissionKind: "Bash", decision: "deny", target: '{"command":"rm -rf /"}',

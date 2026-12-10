@@ -1,6 +1,7 @@
 import { performance } from "node:perf_hooks";
 import {
 	CODING_SKIN_SESSION_QUERY,
+	createObserveHasher,
 	loadedFilesAtStart,
 	observeAgentEvent,
 } from "@snoai/memory/coding-skin";
@@ -302,8 +303,10 @@ export async function postToolUse(raw: unknown): Promise<void> {
 	} catch (error) {
 		console.error(JSON.stringify({ event: "post-tool-use", reason: closedReason(error) }));
 	}
+	const hash = createObserveHasher();
 	await reportHostEvent(input, "PostToolUse", {
-		kind: "tool", toolName: input.tool_name, decision: "allow", input: stable(input.tool_input), output: stable(input.tool_response), latencyMs,
+		kind: "tool", toolName: input.tool_name, decision: "allow",
+		inputHash: hash(stable(input.tool_input)), outputHash: hash(stable(input.tool_response)), latencyMs,
 	});
 }
 
