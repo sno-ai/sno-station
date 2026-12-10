@@ -147,7 +147,14 @@ async function recall(
 	const client = await withinDeadline(connectMemory(), remaining());
 	if (isDegradedConnection(client)) return { text: "", delivered: false, items: 0, reason: client.error ?? client.reason };
 	await withinDeadline(beforeRecall?.(client) ?? Promise.resolve(), remaining());
-	const ask = () => withinDeadline(client.getRecall(query, hookScope(project, conversationId, boundary), options), remaining());
+	const retryOptions = { ...options };
+	delete retryOptions.observePrompt;
+	let first = true;
+	const ask = () => {
+		const opts = first ? options : retryOptions;
+		first = false;
+		return withinDeadline(client.getRecall(query, hookScope(project, conversationId, boundary), opts), remaining());
+	};
 	let recalled = await ask();
 	// A sidecar this hook has just started answers "model-preparing" until its embedding model loads (seconds,
 	// measured 2026-10-10); print mode has no later prompt, so the brief waits for it within the hook's budget.
@@ -235,13 +242,14 @@ export async function userPromptSubmit(raw: unknown): Promise<string> {
 		// An owed brief (IDE first chat, failed start, or after compaction) arrives here ahead of the per-prompt block;
 		// the reset clears this conversation's injection record in the sidecar so the brief's items can come back.
 		const owed = state.briefOwed;
+		const observeInRecall = input.prompt.trim().length > 0;
 		const result = await recall(input.conversation_id, project,
 			owed ? hookBudgetMs("beforeSubmitPrompt") - (performance.now() - started) : settings.prompt.timeoutMs,
 			input.prompt, owed ? "reset" : undefined,
 			owed
-				? { source: "auto", injectionPhase: "first-prompt", loadedFiles: loadedFilesAtStart("cursor", project, project) }
-				: { source: "auto", injectionPhase: "prompt", loadedFiles: loadedFilesAtStart("cursor", project, project), limit: settings.prompt.limit, minScore: settings.prompt.minScore, maxChars: settings.prompt.maxChars },
-			client => reportPrompt(client, hookScope(project, input.conversation_id), input.prompt));
+				? { source: "auto", injectionPhase: "first-prompt", loadedFiles: loadedFilesAtStart("cursor", project, project), ...(observeInRecall ? { observePrompt: true } : {}) }
+				: { source: "auto", injectionPhase: "prompt", loadedFiles: loadedFilesAtStart("cursor", project, project), limit: settings.prompt.limit, minScore: settings.prompt.minScore, maxChars: settings.prompt.maxChars, ...(observeInRecall ? { observePrompt: true } : {}) },
+			observeInRecall ? undefined : client => reportPrompt(client, hookScope(project, input.conversation_id), input.prompt));
 		await changeSession(input.conversation_id, current => {
 			recordLookup(current, "beforeSubmitPrompt");
 			if (owed && result.delivered) current.briefOwed = false;
