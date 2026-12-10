@@ -1,0 +1,8 @@
+{
+  "name": "sno-reach-window",
+  "version": "2.6.0",
+  "type": "module",
+  "exports": {
+    "./tui": "./tui.js"
+  }
+}

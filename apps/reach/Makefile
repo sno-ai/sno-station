@@ -51,10 +51,10 @@ package: deps net
 	stage="$$(mktemp -d)"
 	trap 'rm -r -- "$$stage"' EXIT
 	mkdir -p "$$stage/vendor/bin"
-	cp -a bin lib guide spec VERSION NOTICE "$$stage/"
+	cp -a bin lib guide spec opencode VERSION NOTICE "$$stage/"
 	cp "$(REPO_ROOT)/LICENSE" "$$stage/LICENSE"
 	for tool in $(TOOLS); do cp -L "vendor/bin/$$tool" "$$stage/vendor/bin/$$tool"; done
 	epoch="$$(git -C "$(REPO_ROOT)" show -s --format=%ct HEAD)"
 	mkdir -p dist
-	$(TAR) --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$$epoch" -C "$$stage" -cf - LICENSE NOTICE VERSION bin guide lib spec vendor | gzip -n >"dist/$(ARCHIVE)"
+	$(TAR) --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$$epoch" -C "$$stage" -cf - LICENSE NOTICE VERSION bin guide lib spec opencode vendor | gzip -n >"dist/$(ARCHIVE)"
 	(cd dist && sha256sum "$(ARCHIVE)" >"$(ARCHIVE).sha256")
