@@ -57,16 +57,21 @@ let database: ReturnType<typeof createTestDb>;
 let sidecar: Awaited<ReturnType<typeof startRemSidecar>> | undefined;
 const previousProfile = process.env.SNO_PROFILE_DIR;
 
-beforeEach(async () => {
+beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), "sidecar-observe-lifecycle-"));
 	database = createTestDb();
 	process.env.SNO_PROFILE_DIR = root;
-	writeSettingsFixture(root, { mode: "local-first", rerank: { mode: "none" },
-		store: { path: database.dbPath, encryptionKey: database.encryptionKey },
-		telemetry: { observe: { enabled: true, baseUrl: ingest.baseUrl } } });
 	mkdirSync(join(root, "sno-station-mem"), { recursive: true });
 	ingest.events.length = 0;
 });
+
+function startSidecar(offline = false): ReturnType<typeof startRemSidecar> {
+	writeSettingsFixture(root, { mode: "local-first", rerank: { mode: "none" },
+		embedding: { offline },
+		store: { path: database.dbPath, encryptionKey: database.encryptionKey },
+		telemetry: { observe: { enabled: true, baseUrl: ingest.baseUrl } } });
+	return startRemSidecar();
+}
 
 afterEach(async () => {
 	await sidecar?.stop();
@@ -107,8 +112,17 @@ async function shippedTypes(sessionUuid: string, last: string): Promise<string[]
 }
 
 describe("sidecar-owned observe sessions for coding skins", () => {
+	it("reports Grok prompt events under the grok agent id", async () => {
+		sidecar = await startSidecar(true);
+		const scope = { principal: userInfo().username, project: "global", session: "grok-session-1" };
+		await post("/v1/host-event", { scope, event: { kind: "prompt", prompt: "What colour did we pick for the launch page?" } }, "grok");
+		await post("/v1/on-session-end", { scope, messages: [] }, "grok");
+
+		expect(ingest.events.find(event => event.event_type === "prompt.submit")?.scope.agent_id).toBe("grok");
+	});
+
 	it("reports the whole session under the skin's agent id with one UUID-v7 session", async () => {
-		sidecar = await startRemSidecar();
+		sidecar = await startSidecar();
 		const port = sidecar.port;
 		// The service prepares its model on start; recall answers `model-preparing` until then.
 		await untilModelReady(async ({ scope: probe, ...recall }) => (await fetch(`http://127.0.0.1:${port}/v1/get-recall`, {
