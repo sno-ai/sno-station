@@ -1246,7 +1246,7 @@ run_register() {
         harness="$(caller_harness "$nearest")"
         if recorded="$(observe_harness "$root" "$CALLER" "$harness")"; then harness="$recorded"; fi
     fi
-    # Grok tools also export Cursor's conversation ID (grok-facts B1).
+    # Grok's tool shells also export Cursor's variables, including CURSOR_CONVERSATION_ID.
     if [[ "$harness" == grok && ( -z "$channel" || "$channel" == cursor-ide ) ]]; then
         [[ "${GROK_AGENT_HOST_RUN_KIND:-}" == interactive && -n "${TMUX_PANE:-}" ]] ||
             die 65 'Grok has no interactive tmux pane to register'
