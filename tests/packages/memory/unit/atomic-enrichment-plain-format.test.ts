@@ -31,7 +31,8 @@ const FACT: AtomicCapturedFact = {
 
 describe("plain-text enrichment dictionaries without JSON double-escaping", () => {
 	it("renders slugs and relations without JSON quotes or repeated keys while preserving every entry", () => {
-		const prompt = buildAtomicEnrichmentPrompt(INPUT, [FACT]);
+		// One user fact and one thing fact, so both attribute slug lists are sent.
+		const prompt = buildAtomicEnrichmentPrompt(INPUT, [FACT, { ...FACT, id: 1, subject: "the user", subject_kind: "user" }]);
 		const personLine = prompt.split("\n").find((line) => line.startsWith("person_attribute_slugs: ")) ?? "";
 		const thingLine = prompt.split("\n").find((line) => line.startsWith("thing_attribute_slugs: ")) ?? "";
 		const relSection = prompt.split("relation_dictionary:\n")[1]?.split("\n\nresponse_schema:")[0] ?? "";
