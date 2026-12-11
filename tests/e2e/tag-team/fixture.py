@@ -76,6 +76,7 @@ class Fixture:
                        shlex.quote(str(scripts / "rem-reflect.ts")) + ' "$@"\n')
         rem.chmod(0o755)
         programs = {"reach": REPO / "apps/reach/bin/sno-reach", "rem-reflect": rem,
+                    "subscription-quota-check": REPO / "apps/subscription-quota-check/bin/subscription-quota-check",
                     "handoff-checkpoint": SKILLS / "skills/S-communication-and-handoff/handoff/skill/scripts/handoff-checkpoint",
                     "rotate-agent-resume": SKILLS / "skills/S-communication-and-handoff/rotate-agent/skill/scripts/rotate-agent-resume"}
         manifest = dict(generation="test", files={}, directories=[], skills_version="", skill_destinations={},
@@ -117,7 +118,8 @@ class Fixture:
         config += 'base_url = ' + json.dumps(codex_endpoint) + '\nwire_api = "responses"\nrequires_openai_auth = false\n'
         config += '[projects.' + json.dumps(str(self.project)) + ']\ntrust_level = "trusted"\n'
         (self.home / ".codex/config.toml").write_text(config)
-        (self.home / ".config/sno/models.toml").write_text('[models]\nhandoff_order="claude-code,codex"\n')
+        (self.home / ".config/sno/agent-harness-routing.toml").write_text(
+            "[routes]\ndefault = [{claude-code = 1}, {codex = 1}]\n")
         settings = json.loads((REPO / "packages/memory/settings.default.json").read_text())
         settings.update(mode="local-first", memoryPackage={"path": str(REPO / "packages/memory"), "node": self.node})
         settings["store"].update(path=str(self.profile / "memory.sqlite"), encryptionKey=os.urandom(32).hex())
