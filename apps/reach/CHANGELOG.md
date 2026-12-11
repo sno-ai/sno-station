@@ -3,7 +3,8 @@
 ## 2.6
 
 Grok Build joins Reach. Start a Grok window, send it work, call it for a reply, or pair it with
-another agent. A background Grok run leaves the window's messages for the agent in that window.
+another agent. A background Grok run leaves the window's messages for the agent in that window. A Grok
+seat whose window closed is woken by resuming its conversation.
 
 OpenCode 2 joins Reach. Start an OpenCode window, send it work, call it for a reply, or pair it with
 another agent. Reach follows the window when you switch conversations and can wake a conversation
