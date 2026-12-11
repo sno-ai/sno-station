@@ -77,7 +77,7 @@ export type HostDecision = "allow" | "deny";
 export type HostEvent =
 	| { kind: "prompt"; prompt: string }
 	| { kind: "llm"; model: string; promptTokens: number; completionTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number; latencyMs: number }
-	| { kind: "tool"; toolName: string; decision: HostDecision; inputHash: string; outputHash: string; latencyMs: number }
+	| { kind: "tool"; toolName: string; decision: HostDecision; inputHash?: string; outputHash?: string; input?: string; output?: string; latencyMs: number }
 	| { kind: "permission"; permissionKind: string; decision: HostDecision; target: string };
 export interface ContractInputs {
 	init: { scope: ScopeCtx; registration: InitRegistration };
@@ -189,7 +189,7 @@ export const hostEventSchema: z.ZodType<HostEvent, unknown> = z.discriminatedUni
 	z.object({ kind: z.literal("llm"), model: nonempty, promptTokens: count, completionTokens: count,
 		cacheReadTokens: count.optional(), cacheWriteTokens: count.optional(), latencyMs: timestamp }),
 	z.object({ kind: z.literal("tool"), toolName: nonempty, decision: z.enum(["allow", "deny"]),
-		inputHash: sha256Hex, outputHash: sha256Hex, latencyMs: timestamp }),
+		inputHash: sha256Hex.optional(), outputHash: sha256Hex.optional(), input: z.string().optional(), output: z.string().optional(), latencyMs: timestamp }),
 	z.object({ kind: z.literal("permission"), permissionKind: nonempty, decision: z.enum(["allow", "deny"]), target: z.string() }),
 ]);
 export const inputSchemas: { [K in keyof ContractInputs]: z.ZodType<ContractInputs[K], unknown> } = {

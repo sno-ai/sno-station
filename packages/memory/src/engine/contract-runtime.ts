@@ -190,8 +190,11 @@ export class MemoryContractRuntime implements MemoryContract {
 			return { degraded: false, accepted: true };
 		}
 		if (event.kind === "tool") {
-			if (!this.services.observability.enabled) return { degraded: false, accepted: false };
-			const payload = { tool_name: event.toolName, decision: event.decision, input_hash: event.inputHash, output_hash: event.outputHash,
+			// Coding hooks hash in the hook; Hermes sends the raw text, hashed here.
+			const inputHash = event.inputHash ?? (event.input === undefined ? undefined : this.services.observability.hashText(event.input));
+			const outputHash = event.outputHash ?? (event.output === undefined ? undefined : this.services.observability.hashText(event.output));
+			if (!this.services.observability.enabled || inputHash === undefined || outputHash === undefined) return { degraded: false, accepted: false };
+			const payload = { tool_name: event.toolName, decision: event.decision, input_hash: inputHash, output_hash: outputHash,
 				latency_ms: Math.round(event.latencyMs) };
 			// The adapter leaves the tool_calls tally to the caller (OpenClaw's tool wrapper owns its own).
 			this.services.observability.aggregator.record("tool.call", sessionUuid, payload);
