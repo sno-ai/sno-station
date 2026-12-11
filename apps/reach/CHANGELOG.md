@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.7
+
+Pair takes its two agents from your routing table, `~/.config/sno/agent-harness-routing.toml`. The first
+usable agent implements, the first later agent of another vendor reviews, and each starts on the model the
+table ties it to. When no agent of another vendor is usable, pair refuses before starting either one and
+says why for each candidate. A Grok seat starts on the model you give it.
+
 ## 2.6
 
 Grok Build joins Reach. Start a Grok window, send it work, call it for a reply, or pair it with
