@@ -11,8 +11,9 @@ from fixture import SKILLS, SNO
 
 
 def pair(f, variant):
-    order = {"two-vendors": "claude-code,codex", "claude-only": "claude-code", "codex-only": "codex"}[variant]
-    (f.home / ".config/sno/models.toml").write_text('[models]\nhandoff_order=' + json.dumps(order) + '\n')
+    route = {"two-vendors": "{claude-code = 1}, {codex = 1}",
+             "claude-only": "{claude-code = 1}", "codex-only": "{codex = 1}"}[variant]
+    (f.home / ".config/sno/agent-harness-routing.toml").write_text(f"[routes]\ndefault = [{route}]\n")
     # Single-vendor means only that vendor is actually logged in in this private home.
     if variant == "claude-only":
         (f.home / ".codex/auth.json").unlink(missing_ok=True)
@@ -25,6 +26,15 @@ def pair(f, variant):
     result = f.sno("reach", "pair", task, timeout=240)
     (f.root / "pair-output.txt").write_text(result.stdout + result.stderr)
     seats = list((f.root / "reach").glob("executor.*"))
+    if variant != "two-vendors":
+        agent = {"claude-only": "claude-code", "codex-only": "codex"}[variant]
+        assert result.returncode == 3, (result.returncode, result.stdout, result.stderr)
+        assert "no different-vendor pair available; no agents started" in result.stderr, result.stderr
+        assert f"{agent}: same-vendor" in result.stderr, result.stderr
+        assert not seats, seats
+        panes = f.mux("list-panes", "-a", "-F", "#{session_name}").stdout.splitlines()
+        assert panes == ["fixture"], panes
+        return dict(exit_code=result.returncode, runtimes=[], refusal=result.stderr.strip())
     for seat in seats:
         meta = seat / "reachable.json"
         if meta.exists():
@@ -37,9 +47,7 @@ def pair(f, variant):
     impl = next(p for p in seats if "-impl@" in p.name)
     review = next(p for p in seats if "-review@" in p.name)
     runtimes = [json.loads((p / "seat.json").read_text())["runtime"] for p in (impl, review)]
-    expected = {"two-vendors": ["claude", "codex"], "claude-only": ["claude", "claude"],
-                "codex-only": ["codex", "codex"]}[variant]
-    assert runtimes == expected, runtimes
+    assert runtimes == ["claude", "codex"], runtimes
     reviews = []
     for directory in ("new", "cur"):
         for p in (impl / directory).glob("*"):
@@ -48,8 +56,6 @@ def pair(f, variant):
                 body = message.get_payload(decode=True).decode()
                 reviews.append("\n".join(line for line in body.splitlines() if not line.startswith(">")))
     assert any("add.py" in body and re.search(r"no defects?|finding|review|passed", body, re.I) for body in reviews), reviews
-    if variant != "two-vendors":
-        assert "Both agents use" in result.stdout and "no cross-vendor review" in result.stdout, result.stdout
     (f.root / "review.json").write_text(json.dumps(reviews, indent=2))
     return dict(runtimes=runtimes, output="add.py: 5 and 0", review=reviews)
 

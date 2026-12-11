@@ -2417,11 +2417,18 @@ test_pair_implementer_assignment_requires_pr_review_footer() {
     local path implementer_body='' reviewer_body=''
 
     mkdir -p "$root/bin" "$root/home/.config/sno"
-    printf '[models]\nhandoff_order="claude-code,codex"\n' \
-        >"$root/home/.config/sno/models.toml"
+    printf '[routes]\ndefault = [{claude-code = 1}, {codex = 1}]\n' \
+        >"$root/home/.config/sno/agent-harness-routing.toml"
+    cat >"$root/bin/sno" <<SH
+#!/bin/bash
+[[ "\$1" == subscription-quota-check ]] || exit 127
+shift
+exec "$APP/../subscription-quota-check/bin/subscription-quota-check" "\$@"
+SH
     cat >"$root/bin/claude" <<'PY'
 #!/usr/bin/env python3
 import email
+import json
 import os
 from pathlib import Path
 import re
@@ -2433,6 +2440,24 @@ if sys.argv[1:3] == ['auth', 'status']:
     sys.exit(0)
 if sys.argv[1:3] == ['login', 'status']:
     print('Logged in using ChatGPT')
+    sys.exit(0)
+if sys.argv[1:] == ['--version']:
+    print('pair fixture')
+    sys.exit(0)
+if 'app-server' in sys.argv:
+    for line in sys.stdin:
+        if json.loads(line).get('method') == 'account/rateLimits/read':
+            bucket = {'limitId': 'codex', 'primary': {'usedPercent': 10}}
+            result = {'rateLimits': bucket, 'rateLimitsByLimitId': {'codex': bucket}}
+            print(json.dumps({'id': 2, 'result': result}, separators=(',', ':')), flush=True)
+    sys.exit(0)
+if '--input-format' in sys.argv:
+    sys.stdin.read()
+    usage = {'rate_limits_available': True, 'rate_limits': {'five_hour': {'utilization': 10}}}
+    print(json.dumps({'type': 'control_response', 'response': {'response': usage}}))
+    sys.exit(0)
+if '/usage' in sys.argv:
+    print('Subscription usage: 10%')
     sys.exit(0)
 subprocess.run(['stty', '-echo'], check=True)
 seat = os.environ['SNO_REACH_ADDR']
@@ -2463,13 +2488,15 @@ PY
     ln -s claude "$root/bin/codex"
     printf '#!/usr/bin/env bash\nexec %q -L %q "$@"\n' \
         "$(command -v tmux)" "$SERVER" >"$root/bin/tmux"
-    chmod +x "$root/bin/claude" "$root/bin/tmux"
+    chmod +x "$root/bin/claude" "$root/bin/sno" "$root/bin/tmux"
     run_command "$root/pair.out" "$root/pair.err" \
         env -i PATH="$root/bin:$APP/vendor/bin:/usr/bin:/bin" \
         HOME="$root/home" XDG_CONFIG_HOME="$root/home/.config" \
         SNO_REACH_ROOT="$root/state" PAIR_REACH="$mbox" \
         "$mbox" pair 'Implement the fixture task and have the partner review it.'
-    assert_eq 0 "$LAST_STATUS" 'pair with both agents started status'
+    assert_eq 0 "$LAST_STATUS" "pair with both agents started status: $(<"$root/pair.err")"
+    assert_contains "$(<"$root/pair.out")" 'Agents use claude-code (anthropic) and codex (openai).' \
+        'pair starts agents in the configured order'
     assert_contains "$(<"$root/pair.out")" 'Implementer:' 'Implementer started'
     assert_contains "$(<"$root/pair.out")" 'Reviewer:' 'Reviewer started'
 

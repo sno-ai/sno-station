@@ -2,11 +2,11 @@
 # A scratch project and copied logins isolate real collaboration from live sessions.
 set -Eeuo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-python3 - "$here/../../../../apps/reach" "${1:?two-vendors, claude-only or cursor-only required}" "${2-}" <<'PY'
+python3 - "$here/../../../../apps/reach" "${1:?two-vendors or claude-only required}" "${2-}" <<'PY'
 import atexit,email,json,os,pathlib,shutil,signal,subprocess,sys,tempfile,time,tomllib
 run_started=time.monotonic()
 app=pathlib.Path(sys.argv[1]).resolve();scenario=sys.argv[2]
-if scenario not in ('two-vendors','claude-only','cursor-only'):raise SystemExit('unknown scenario')
+if scenario not in ('two-vendors','claude-only'):raise SystemExit('unknown scenario')
 # An explicit retained directory rechecks observations after a test-reader repair;
 # it does not claim a second agent journey ran.
 if sys.argv[3]:
@@ -22,16 +22,19 @@ else:
  def cleanup_auth():
   for target in auth_targets:target.unlink(missing_ok=True)
  atexit.register(cleanup_auth)
- credentials=[(source_home/'.config/cursor/auth.json',home/'.config/cursor/auth.json')] if scenario=='cursor-only' else [(source_home/'.claude/.credentials.json',home/'.claude/.credentials.json')]+([] if scenario=='claude-only' else [(pathlib.Path(os.environ.get('CODEX_HOME',str(source_home/'.codex')))/'auth.json',home/'.codex/auth.json')])
+ credentials=[(source_home/'.claude/.credentials.json',home/'.claude/.credentials.json')]
+ if scenario=='two-vendors':
+  credentials.append((pathlib.Path(os.environ.get('CODEX_HOME',str(source_home/'.codex')))/'auth.json',home/'.codex/auth.json'))
  for source,target in credentials:
   if not source.is_file():print('UNAVAILABLE: isolated login source absent for',target.name,flush=True);raise SystemExit(2)
   target.parent.mkdir(parents=True,exist_ok=True)
   auth_targets.append(target)
   shutil.copyfile(source,target);target.chmod(0o600)
- order={'two-vendors':'claude-code,codex','claude-only':'claude-code','cursor-only':'cursor'}[scenario]
- (home/'.config/sno/models.toml').write_text('[models]\nhandoff_order="'+order+'"\n')
+ route='{claude-code = 1}' + (', {codex = 1}' if scenario=='two-vendors' else '')
+ (home/'.config/sno/agent-harness-routing.toml').write_text('[routes]\ndefault = ['+route+']\n')
  (home/'.config/sno/cli.json').write_text('{"auto":{"enabled":false}}\n')
- (home/'.config/sno/assemble.json').write_text(json.dumps({'generation':'test','files':{},'directories':[],'skills_version':'','skill_destinations':{},'contract_sha256':'','requirements_fixture_sha256':'','hooks':[],'timer':False,'programs':{'reach':{'version':(app/'VERSION').read_text().strip(),'sha256':'','entry':str(app/'bin/sno-reach'),'dependencies':[]}}}))
+ quota=app.parent/'subscription-quota-check'
+ (home/'.config/sno/assemble.json').write_text(json.dumps({'generation':'test','files':{},'directories':[],'skills_version':'','skill_destinations':{},'contract_sha256':'','requirements_fixture_sha256':'','hooks':[],'timer':False,'programs':{'reach':{'version':(app/'VERSION').read_text().strip(),'sha256':'','entry':str(app/'bin/sno-reach'),'dependencies':[]},'subscription-quota-check':{'version':(quota/'VERSION').read_text().strip(),'sha256':'','entry':str(quota/'bin/subscription-quota-check'),'dependencies':[]}}}))
  claude_version=subprocess.check_output(['claude','--version'],text=True).strip()
  (home/'.claude/.claude.json').write_text(json.dumps({'hasCompletedOnboarding':True,'lastOnboardingVersion':claude_version.split()[0],'bypassPermissionsModeAccepted':True,'projects':{str(project):{'hasTrustDialogAccepted':True}}}))
  # Preserve the selected model without copying hooks, unrelated paths or credentials in config.
@@ -48,12 +51,8 @@ else:
  (home/'.codex/config.toml').write_text(text)
  real_tmux=shutil.which('tmux');socket='reach-pair-real-'+str(os.getpid())
  (commands/'tmux').write_text('#!/usr/bin/env bash\nexec '+shutil.which('tmux')+' -L '+socket+' "$@"\n');(commands/'tmux').chmod(0o755)
- env={k:v for k,v in os.environ.items() if not k.startswith(('SNO_REACH_','CLAUDE','CODEX','CURSOR'))}
+ env={k:v for k,v in os.environ.items() if not k.startswith(('SNO_REACH_','CLAUDE','CODEX'))}
  env|={'HOME':str(home),'CODEX_HOME':str(home/'.codex'),'CLAUDE_CONFIG_DIR':str(home/'.claude'),'SNO_PROFILE_DIR':str(home/'.sno'),'XDG_CONFIG_HOME':str(home/'.config'),'XDG_STATE_HOME':str(home/'.local/state'),'XDG_CACHE_HOME':str(home/'.cache'),'SNO_REACH_ROOT':str(proof/'state'),'PATH':str(commands)+':'+os.environ['PATH'],'TERM':'xterm-256color','DISABLE_AUTOUPDATER':'1'}
- if scenario=='cursor-only':
-  # Existing Cursor E2E convention: its streaming transport does not survive HTTP proxies.
-  for key in ('HTTP_PROXY','HTTPS_PROXY','http_proxy','https_proxy'):env.pop(key,None)
-  print('Cursor CLI:',subprocess.check_output(['cursor-agent','--version'],text=True).strip(),flush=True)
  subprocess.run([real_tmux,'-L',socket,'-f','/dev/null','new-session','-d','-s','fixture','cat'],env=env,check=True,timeout=10)
  def cleanup():subprocess.run([real_tmux,'-L',socket,'kill-server'],capture_output=True,timeout=10)
  atexit.register(cleanup)
@@ -109,9 +108,10 @@ else:
   except ProcessLookupError:pass
  atexit.register(cleanup_memory)
  print('seeded installed-memory fact id:',seed['id'],'private sidecar port:',seed['port'],flush=True)
- print('host:',os.uname().nodename,'Claude:',claude_version,'Codex:',subprocess.check_output(['codex','--version'],text=True).strip(),'selected model:',('Cursor client default; answering vendor unknown' if scenario=='cursor-only' else selected.get('model','client default')),'scenario:',scenario,flush=True)
+ codex_version=subprocess.check_output(['codex','--version'],text=True).strip() if scenario=='two-vendors' else 'not used'
+ print('host:',os.uname().nodename,'Claude:',claude_version,'Codex:',codex_version,'selected model:',selected.get('model','client default'),'scenario:',scenario,flush=True)
  task='In this scratch project, implement integer addition as def add(a, b) in add.py and have the second agent review the result. Use Python assertions for add(2, 3)==5 and add(-2, 2)==0. The implementer sends changed paths and checks to its assigned reviewer through Reach. The reviewer reads add.py and returns concrete findings or an explicit no-defect result through Reach. Do not commit. Do not ask the owner anything. Complete only this tiny addition task.'
- task+=' Before implementation or review, EACH agent must run sno memory recall --harness H '+json.dumps(seed['query'])+' from this project, choosing H=claude for Claude Code, H=codex for Codex, or H=cursor for Cursor. Read the actual tool result and report the retrieved memory id in your Reach result or review. Do not read the isolated profile files for this fact; use the installed memory command. Both agents must do their own recall.'
+ task+=' Before implementation or review, EACH agent must run sno memory recall --harness H '+json.dumps(seed['query'])+' from this project, choosing H=claude for Claude Code or H=codex for Codex. Read the actual tool result and report the retrieved memory id in your Reach result or review. Do not read the isolated profile files for this fact; use the installed memory command. Both agents must do their own recall.'
  start=time.monotonic()
  with (proof/'stdout').open('w') as out,(proof/'stderr').open('w') as err:
   process=subprocess.Popen(['sno','reach','pair',task],cwd=project,env=env,stdout=out,stderr=err)
@@ -119,7 +119,11 @@ else:
   except subprocess.TimeoutExpired:process.terminate();process.wait(timeout=10);rc=124
  print('pair exit:',rc,'elapsed:',round(time.monotonic()-start,2),flush=True)
  print((proof/'stdout').read_text(),flush=True)
- if rc:
+ if scenario=='claude-only':
+  assert rc==3,(rc,(proof/'stderr').read_text())
+  panes=subprocess.check_output([real_tmux,'-L',socket,'list-panes','-a','-F','#{session_name}'],text=True,env=env,timeout=10)
+  assert panes.splitlines()==['fixture'],panes
+ elif rc:
   print((proof/'stderr').read_text(),flush=True)
   for seat in (proof/'state').glob('executor.*'):
    record=seat/'reachable.json'
@@ -127,6 +131,12 @@ else:
     pane=json.loads(record.read_text()).get('identity',{}).get('value','')
     if pane: (proof/(seat.name+'.screen')).write_text(subprocess.run([real_tmux,'-L',socket,'capture-pane','-p','-S','-','-t',pane],capture_output=True,text=True).stdout)
   raise SystemExit(rc)
+if scenario=='claude-only':
+ error=(proof/'stderr').read_text()
+ assert 'no different-vendor pair available; no agents started' in error and 'claude-code: same-vendor' in error,error
+ assert not list((proof/'state').glob('executor.*')),'pair created an executor seat'
+ print('PASS pair refused with only Claude Code available and no seats were started',flush=True)
+ raise SystemExit(0)
 namespace={};exec((project/'add.py').read_text(),namespace)
 assert namespace['add'](2,3)==5 and namespace['add'](-2,2)==0
 roles={}
@@ -134,7 +144,7 @@ for seat in (proof/'state').glob('executor.*'):
  roles['reviewer' if '-review@' in seat.name else 'implementer']=seat
 assert len(roles)==2
 runtimes=[json.loads((roles[role]/'seat.json').read_text())['runtime'] for role in ('implementer','reviewer')]
-assert runtimes=={'two-vendors':['claude','codex'],'claude-only':['claude','claude'],'cursor-only':['cursor-agent','cursor-agent']}[scenario],runtimes
+assert runtimes==['claude','codex'],runtimes
 print('verified seat runtimes:',runtimes,flush=True)
 reviews=[]
 for directory in ('new','cur'):
@@ -143,14 +153,6 @@ for directory in ('new','cur'):
   if roles['reviewer'].name in message.get('From','') and message.get('X-Type')=='answer':reviews.append(message.get_payload())
 assert reviews and any(len(body.strip())>20 for body in reviews),reviews
 print('PASS real addition file and reviewer answer delivered through Reach',flush=True)
-if scenario=='cursor-only':
- records=[]
- for path in (home/'.sno/cursor/conversations').glob('*.json'):
-  record=json.loads(path.read_text())
-  if record.get('reach_addr') in {seat.name for seat in roles.values()}:records.append(record)
- print('Cursor recorded models:',[r.get('model') for r in records] or 'unknown; no installed conversation record',flush=True)
- print('UNPROVEN: actual answering vendor and each Cursor raw memory tool result require runtime records not exposed by this isolated setup.',flush=True)
- raise SystemExit(3)
 # Match each runtime's real command invocation with its own tool-result record.
 def recalled(runtime,record):
  if runtime=='claude':
