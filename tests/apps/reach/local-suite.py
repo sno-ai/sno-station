@@ -48,7 +48,7 @@ cases("reachability-wake.t", "lifecycle doorbell-measurement orca-person-draft o
 CASES.append(("ACP integration", ["bash", str(HERE / "seats/acp-communication.t")]))
 cases("seats/mailbox-call.t", "all delivery-failure")
 cases("seats/agent-state-view.t", "work bar")
-cases("seats/first-pair.t", "opencode-anthropic opencode-signed-out")
+cases("seats/first-pair.t", "two-vendors one-vendor unknown-vendor second-launch-failure")
 for script in ("default-environment.t", "remote-protocol.t", "seats/call-no-background.t", "seats/call-tmux.t",
                "seats/call-real-tmux.t", "seats/call-foreign-pipe.t", "seats/call-short-popup.t", "seats/call-echo-receipt.t", "seats/registered-tmux.t",
                "seats/ring-reregistration.t", "seats/ring-real-tmux.t", "seats/ring-channel.t",

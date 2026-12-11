@@ -21,161 +21,64 @@ work="pair-$(date +%s%N)-$$"
 implementer="executor.$work-impl@$host"
 reviewer="executor.$work-review@$host"
 export SNO_REACH_ROOT="$root"
-scratch="$(mktemp -d "${TMPDIR:-/tmp}/reach-pair.XXXXXXXX")"
-trap 'rm -rf -- "$scratch"' EXIT
-
-# Same configured order and model/provider vocabulary as subscription-quota-check.
-order='claude-code,codex,cursor,gemini,grok,hermes,openclaw,opencode'
-config="${XDG_CONFIG_HOME:-$HOME/.config}/sno/models.toml"
-if [[ -f "$config" ]]; then
-    configured="$(awk '
-        /^[[:space:]]*\[/ { models=($0 ~ /^[[:space:]]*\[models\][[:space:]]*(#.*)?$/); next }
-        models && /^[[:space:]]*handoff_order[[:space:]]*=/ {
-            value=$0; sub(/^[^=]*=[[:space:]]*/, "", value); quote=substr(value,1,1)
-            if (quote!="\"" && quote!=sprintf("%c",39)) exit 2
-            value=substr(value,2); end=index(value,quote)
-            if (!end || substr(value,end+1)!~/^[[:space:]]*(#.*)?$/) exit 2
-            print substr(value,1,end-1); exit
-        }' "$config")" || {
-        printf 'reach: pair selection %s: cannot read handoff_order; no agents started\n' "$config" >&2; exit 65;
-    }
-    order="${configured:-$order}"
+caller=()
+case "${SNO_REACH_HARNESS:-}" in
+    claude-code|codex|agy|grok|hermes|opencode) caller=(--from "$SNO_REACH_HARNESS") ;;
+    gemini)
+        if [[ -n "${SNO_REACH_ADDR:-}" ]] &&
+            jq -e '.runtime == "agy"' "$root/$SNO_REACH_ADDR/transcript.json" >/dev/null 2>&1; then
+            caller=(--from agy)
+        fi ;;
+esac
+if ! selection="$(sno subscription-quota-check --pick pair "${caller[@]}" --json)"; then
+    printf 'reach: pair selection: quota picker failed; no agents started\n' >&2
+    exit 3
 fi
+candidates=() models=() providers=() vendors=()
+while IFS= read -r entry; do
+    candidates+=("$(jq -r '.agent' <<<"$entry")")
+    providers+=("$(jq -r '.provider' <<<"$entry")")
+    vendors+=("$(jq -r '.vendor' <<<"$entry")")
+    models+=("$(jq -r 'if .agent == "opencode" then "\(.provider)/\(.model)" else .model // "" end' <<<"$entry")")
+done < <(jq -c '.candidates[]' <<<"$selection")
 
-model_vendor() {
-    local provider="$1" model="$2"
-    case "$provider" in
-        openai|openai-codex|codex|chatgpt) printf openai; return ;;
-        anthropic|claude) printf anthropic; return ;;
-        custom*|local*) printf 'local:%s' "$provider"; return ;;
-    esac
-    if [[ "$model" == */* ]]; then model_vendor "${model%%/*}" "${model#*/}"
-    elif [[ -n "$provider" ]]; then
-        case "$provider" in google|xai|cursor) printf '%s' "$provider" ;; *) model_vendor '' "$model" ;; esac
-    else
-        case "${model#cursor-}" in
-            claude*) printf anthropic ;; gpt*|o[0-9]*|*codex*) printf openai ;;
-            gemini*) printf google ;; grok*) printf xai ;; composer*|default|auto) printf cursor ;;
-        esac
-    fi
-    return 0
-}
-
-candidates=() kinds=() models=() providers=() vendors=()
-while IFS= read -r agent; do
-    kind="$agent" model='' provider='' login=unknown status='' rc=0
-    case "$agent" in claude-code) kind=claude ;; codex|cursor|gemini|grok|hermes|openclaw|opencode) ;; *) continue ;; esac
-    cli="$kind"; [[ "$kind" != cursor ]] || cli=cursor-agent
-    # Gemini runs the Antigravity CLI, or the Gemini CLI where agy is absent.
-    if [[ "$kind" == gemini ]] && command -v agy >/dev/null; then cli=agy; fi
-    if ! command -v "$cli" >/dev/null; then
-        printf 'reach: pair selection %s: CLI unavailable\n' "$cli" >&2; continue
-    fi
-    case "$kind" in
-        claude)
-            provider=anthropic
-            status="$(timeout --foreground 15 claude auth status --json 2>"$scratch/auth.err")" || rc=$?
-            if ((rc == 0)) && jq -e '.loggedIn == true' <<<"$status" >/dev/null 2>&1; then login=yes
-            elif jq -e '.loggedIn == false' <<<"$status" >/dev/null 2>&1; then login=no; fi ;;
-        codex)
-            provider=openai
-            status="$(timeout --foreground 15 codex login status 2>&1)" || rc=$?
-            if ((rc == 0)) && grep -qiE '^[[:space:]]*Logged in' <<<"$status"; then login=yes
-            elif grep -qiE '^[[:space:]]*Not logged in' <<<"$status"; then login=no; fi ;;
-        cursor)
-            status="$(timeout --foreground 15 cursor-agent status --format json 2>"$scratch/auth.err")" || rc=$?
-            if ((rc == 0)) && jq -e '.isAuthenticated == true' <<<"$status" >/dev/null 2>&1; then login=yes
-            elif jq -e '.isAuthenticated == false' <<<"$status" >/dev/null 2>&1; then login=no; fi
-            # Existing installed Cursor hooks record actual models, not CLI-brand guesses.
-            conversations="${SNO_PROFILE_DIR:-$HOME/.sno}/cursor/conversations"
-            if [[ -d "$conversations" ]]; then
-                mapfile -d '' records < <(find "$conversations" -maxdepth 1 -name '*.json' -type f -print0)
-                if ((${#records[@]})); then
-                    model="$(jq -sr 'map(select(.model != null)) | sort_by(.last_event) | last.model // empty' "${records[@]}")"
-                fi
-            fi ;;
-        gemini)
-            # Neither CLI reports its login without a model call, so one short call decides; the
-            # [sno-oneshot] mark keeps that turn out of memory. Every Gemini model is Google's, and
-            # the seat starts on the runtime's default model.
-            provider=google
-            if [[ "$cli" == agy ]]; then
-                status="$(timeout --foreground 30 agy -p "[sno-oneshot] Reply OK" --output-format json 2>"$scratch/auth.err")" || rc=$?
-                if ((rc == 0)) && jq -e '.status == "SUCCESS"' <<<"$status" >/dev/null 2>&1; then login=yes; fi
-            else
-                status="$(timeout --foreground 30 gemini -p "[sno-oneshot] Reply OK" -o json 2>"$scratch/auth.err")" || rc=$?
-                if ((rc == 0)) && jq -e '.response | strings | length > 0' <<<"$status" >/dev/null 2>&1; then login=yes; fi
-            fi ;;
-        grok)
-            provider=xai
-            status="$(timeout --foreground --kill-after=2 30 grok -p '[sno-oneshot] Reply OK' --output-format json 2>"$scratch/auth.err")" || rc=$?
-            if ((rc == 0)) && jq -e '.text | strings | length > 0' <<<"$status" >/dev/null 2>&1; then login=yes; fi ;;
-        opencode)
-            status="$(timeout --foreground --kill-after=2 75 sno subscription-quota-check --agent opencode --json --quiet 2>"$scratch/auth.err")" || true
-            if ! model="$(jq -er '[.provider,.model] | select(all(.[]; type == "string" and length > 0)) | join("/")' <<<"$status" 2>/dev/null)"; then
-                reason="$(jq -er '.reason // empty' <<<"$status" 2>/dev/null)" || reason='could not resolve the default model'
-                printf 'reach: pair selection opencode: %s; not selected\n' "$reason" >&2
-                continue
-            fi
-            provider="${model%%/*}"
-            status="$(timeout --foreground --kill-after=2 30 opencode run --standalone --archived --format json -m "$model" '[sno-oneshot] Reply OK' 2>"$scratch/auth.err")" || rc=$?
-            if ((rc == 0)) && jq -se 'any(.[]; .type == "text" and (.part.text | strings | length > 0))' <<<"$status" >/dev/null 2>&1; then login=yes; fi ;;
-        hermes)
-            status="$(timeout --foreground 15 hermes fallback list 2>"$scratch/auth.err")" || rc=$?
-            read -r model provider < <(awk '/Primary:/ {p=$4; sub(/\)$/, "", p); print $2, p; exit}' <<<"$status") || true
-            # Nous status may renew OAuth credentials; pair never performs that operation.
-            if [[ -n "$provider" && "$provider" != nous ]]; then
-                status="$(timeout --foreground 15 hermes auth status "$provider" 2>"$scratch/auth.err")" || rc=$?
-                if ((rc == 0)) && grep -Fqx "$provider: logged in" <<<"$status"; then login=yes
-                elif grep -qF "$provider: logged out" <<<"$status"; then login=no; fi
-            fi ;;
-        openclaw)
-            status="$(timeout --foreground 15 openclaw models status --json 2>"$scratch/auth.err")" || rc=$?
-            if ((rc == 0)); then
-                model="$(jq -r '.resolvedDefault // .defaultModel // empty' <<<"$status")"
-                provider="${model%%/*}"
-                if jq -e --arg p "$provider" '.auth.oauth.profiles[]? | select(.provider==$p and (.status=="ok" or .status=="static"))' <<<"$status" >/dev/null 2>&1; then login=yes
-                elif jq -e --arg p "$provider" '.auth.providers[]? | select(.provider==$p and (.effective.kind=="env" or .effective.kind=="models.json" or (.profiles.count // 0)>0))' <<<"$status" >/dev/null 2>&1; then login=yes
-                elif jq -e --arg p "$provider" '.auth.missingProviders[]? | select(.==$p)' <<<"$status" >/dev/null 2>&1; then login=no; fi
-            fi ;;
-    esac
-    if [[ "$login" != yes ]]; then
-        printf 'reach: pair selection %s: login %s (status exit %s); not selected\n' "$cli" "$([[ "$login" == no ]] && printf 'signed out' || printf unknown)" "$rc" >&2
-        if ((rc != 0)) && [[ -s "$scratch/auth.err" ]]; then cat "$scratch/auth.err" >&2; fi
-        continue
-    fi
-    # OpenCode often reaches a model through a reseller (github-copilot, openrouter); the model names the vendor.
-    if [[ "$kind" == opencode ]]; then
-        vendor="$(model_vendor "$provider" "${model#*/}")"; [[ -n "$vendor" ]] || vendor="$provider"
-    else vendor="$(model_vendor "$provider" "$model")"; fi
-    candidates+=("$agent"); kinds+=("$kind"); models+=("$model"); providers+=("$provider"); vendors+=("${vendor:-unknown}")
-done < <(jq -nr --arg order "$order" '$order | split(",")[] | gsub("^\\s+|\\s+$"; "")')
-((${#candidates[@]})) || { printf 'reach: pair selection: no usable signed-in agent found; no agents started\n' >&2; exit 3; }
-first=0 second=0
-for index in "${!candidates[@]}"; do
-    [[ "${vendors[$index]}" != unknown ]] || continue
-    for partner_index in "${!candidates[@]}"; do
-        if [[ "${vendors[$partner_index]}" != unknown && "${vendors[$partner_index]}" != "${vendors[$index]}" ]]; then
-            first="$index"; second="$partner_index"; break 2
+reviewer_after() {
+    local implementer_index="$1" index="$2"
+    for ((;index<${#candidates[@]};index++)); do
+        if [[ -n "${vendors[$index]}" && "${vendors[$index]}" != "${vendors[$implementer_index]}" ]]; then
+            printf '%s\n' "$index"
+            return
         fi
     done
-done
-if [[ "${vendors[$first]}" == "${vendors[$second]}" ]]; then
-    printf 'Both agents use %s (%s). They implement and review together; this pair has no cross-vendor review.\n' "${candidates[$first]}" "${vendors[$first]}"
-else
-    printf 'Agents use %s (%s) and %s (%s).\n' "${candidates[$first]}" "${vendors[$first]}" "${candidates[$second]}" "${vendors[$second]}"
+    return 1
+}
+first=0
+if [[ -z "${vendors[0]:-}" ]] || ! second="$(reviewer_after "$first" 1)"; then
+    printf 'reach: pair selection: no different-vendor pair available; no agents started\n' >&2
+    jq -r '(.candidates[0].vendor // "") as $first
+        | (.candidates[] | "\(.agent): " + (if .vendor == "" then "unknown vendor"
+             elif $first == "" then "implementer has unknown vendor"
+             else "same-vendor (\(.vendor)); no different-vendor partner" end)),
+           (.skipped[] | "\(.agent): \(.reason)\(if .detail then " (\(.detail))" else "" end)")' \
+        <<<"$selection" >&2
+    exit 3
 fi
+
 for entry in "$sender Caller" "$implementer Implementer" "$reviewer Reviewer"; do
     read -r address name <<<"$entry"
     [[ -f "$root/$address/seat.json" ]] || "$reach" init --as "$address" --name "$name" > /dev/null
 done
 
 spawn() {
-    local index="$1" address="$2"
+    local index="$1" address="$2" kind="${candidates[$1]}" rc
     local -a flags=(--as "$address" --cwd "$cwd" --window)
+    case "$kind" in claude-code) kind=claude ;; agy) kind=gemini ;; esac
     [[ -z "${models[$index]}" ]] || flags+=(--model "${models[$index]}")
-    [[ "${kinds[$index]}" != hermes || -z "${providers[$index]}" ]] || flags+=(--provider "${providers[$index]}")
-    "$reach" spawn "${kinds[$index]}" "${flags[@]}"
+    [[ "$kind" != hermes || -z "${providers[$index]}" ]] || flags+=(--provider "${providers[$index]}")
+    "$reach" spawn "$kind" "${flags[@]}" && return 0
+    rc=$?
+    printf 'reach: pair spawn %s for %s failed (exit %s)\n' "${candidates[$index]}" "$address" "$rc" >&2
+    return "$rc"
 }
 
 send_assignment() {
@@ -188,10 +91,23 @@ send_assignment() {
     } | "$reach" send --as "$sender" --no-ring
 }
 
-spawn "$first" "$implementer" || { rc=$?; printf 'reach: pair spawn %s: failed (exit %s); no implementer started\n' "$implementer" "$rc" >&2; exit "$rc"; }
+while ! spawn "$first" "$implementer"; do
+    first=$((first + 1))
+    while ((first < ${#candidates[@]})) && [[ -z "${vendors[$first]}" ]]; do
+        first=$((first + 1))
+    done
+    if [[ -z "${vendors[$first]:-}" ]] || ! second="$(reviewer_after "$first" "$((first + 1))")"; then
+        printf 'reach: pair spawn: no implementer with a different-vendor reviewer could start\n' >&2
+        exit 3
+    fi
+done
 printf 'Implementer: %s; view: tmux attach-session -t %s\n' "$implementer" "$(jq -r '.handle | split(":") | last' "$root/$implementer/reachable.json")"
 spawn_status=0
-spawn "$second" "$reviewer" || spawn_status=$?
+while :; do
+    if spawn "$second" "$reviewer"; then spawn_status=0; break
+    else spawn_status=$?; fi
+    second="$(reviewer_after "$first" "$((second + 1))")" || break
+done
 if ((spawn_status != 0)); then
     send_assignment "$implementer" Implementer "$reviewer" "$implementer" \
         'Implement the task. The reviewer failed to start; continue useful work and report this limitation. Preserve installed project memory and use existing memory tools.' "$work-impl@$host"
@@ -199,6 +115,7 @@ if ((spawn_status != 0)); then
     printf 'reach: pair spawn %s: reviewer launch failed (exit %s); only implementer started; task stored at %s\n' "$reviewer" "$spawn_status" "$root/$implementer" >&2
     exit "$spawn_status"
 fi
+printf 'Agents use %s (%s) and %s (%s).\n' "${candidates[$first]}" "${vendors[$first]}" "${candidates[$second]}" "${vendors[$second]}"
 printf 'Reviewer: %s; view: tmux attach-session -t %s\n' "$reviewer" "$(jq -r '.handle | split(":") | last' "$root/$reviewer/reachable.json")"
 review_id="$work-review@$host"
 delivery_status=0
