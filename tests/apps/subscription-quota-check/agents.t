@@ -28,11 +28,12 @@ printf '{"status":"%s","plan":"Premium","period":"weekly","usedPercent":%s,"rese
 EOF
 printf '#!/bin/bash\nprintf "unexpected OpenCode quota call\\n" >&2\nexit 2\n' >"$WORK/bin/opencode"
 chmod +x "$WORK/bin/grok" "$WORK/bin/opencode"
+ROUTING="$XDG_CONFIG_HOME/sno/agent-harness-routing.toml"
 passed=0 failed=0 OUT='' RC=0
 run() { RC=0; OUT="$("$PROBE" "$@" 2>"$WORK/error")" || RC=$?; }
 check() {
   local actual
-  actual="$(jq -c "$2" <<<"$OUT" 2>/dev/null)" || actual='invalid JSON'
+  actual="$(jq -c "$2" <<<"${OUT:-null}" 2>/dev/null)" || actual='invalid JSON'
   if [[ "$actual" == "$3" ]]; then
     passed=$((passed+1)); printf 'ok %s - %s\n' "$((passed+failed))" "$1"
   else
@@ -52,11 +53,16 @@ if [[ ${1:-} != openclaw ]]; then
   run --agent opencode
   check 'OpenCode reports that no default model was found' "[$RC,.agent,.reason]" \
     '[3,"opencode","OpenCode default model not found"]'
-  printf '[models]\nhandoff_order="opencode,grok"\n' >"$XDG_CONFIG_HOME/sno/models.toml"
+  cat >"$ROUTING" <<'EOF'
+[agents.grok]
+model = "grok-4.7"
+[routes]
+default = [{opencode=1}, {grok=1}]
+EOF
   run --pick review --from codex
   check 'The picker skips OpenCode when it has no default model' \
     '[.chosen.agent,.chosen.vendor,.chosen.verdict,.skipped[0].agent,.skipped[0].reason]' \
-    '["grok","xai","go","opencode","OpenCode default model not found"]'
+    '["grok","xai","go","opencode","no model tied"]'
   export CODEX_HOME="$WORK/codex"
   mkdir -p "$CODEX_HOME" "$XDG_CONFIG_HOME/opencode" "$XDG_DATA_HOME/opencode" "$XDG_STATE_HOME/opencode"
   printf '{"model":"openai/fixture-model"}\n' >"$XDG_CONFIG_HOME/opencode/opencode.json"
@@ -86,15 +92,21 @@ if [[ ${1:-} != openclaw ]]; then
   PATH="$WORK/no-sqlite" run --agent opencode
   check 'Missing sqlite3 is reported as a database read failure even with a configured login' \
     "[$RC,.vendor.state,.vendor.reason]" '[3,"unreadable","OpenCode database unreadable: sqlite3 not installed"]'
-  printf '[models]\nhandoff_order="opencode"\n' >"$XDG_CONFIG_HOME/sno/models.toml"
-  run --pick review --from grok
+  printf '[routes]\ndefault=[{opencode=1}]\n' >"$ROUTING"
+  run --pick review --from grok --model grok-4.7
   check 'The picker offers the resolved OpenCode model' '[.chosen.agent,.chosen.provider,.chosen.model,.chosen.verdict]' \
     '["opencode","openai","fixture-model","go"]'
+  printf '[agents.opencode]\nmodel="openai/gpt-pinned"\n[routes]\ndefault=[]\ncodex=[{opencode=1}]\n' >"$ROUTING"
+  run --pick handoff --from codex
+  check 'Same-vendor takeover uses the tied OpenCode model instead of its own default' \
+    "[$RC,.order,.chosen.agent,.chosen.model,.chosen.vendor]" \
+    '[0,["opencode"],"opencode","gpt-pinned","openai"]'
+  printf '[routes]\ndefault=[{opencode=1}]\n' >"$ROUTING"
   mkdir -p "$WORK/no-opencode"
-  for tool in awk bash cat codex date grep grok head jq mkfifo mktemp rm sleep sqlite3 timeout uname; do
+  for tool in awk bash cat codex date grep grok head jq mkfifo mktemp python3 rm sleep sqlite3 timeout uname; do
     ln -s "$(command -v "$tool")" "$WORK/no-opencode/$tool"
   done
-  PATH="$WORK/no-opencode" run --pick review --from grok
+  PATH="$WORK/no-opencode" run --pick review --from grok --model grok-4.7
   check 'The picker skips OpenCode when its CLI is missing despite shared quota headroom' \
     "[$RC,.chosen,.candidates,[.skipped[] | [.agent,.reason]]]" '[0,null,[],[["opencode","unavailable"]]]'
   STUB_CODEX_MODE=silent run --agent opencode
@@ -107,7 +119,12 @@ if [[ ${1:-} != openclaw ]]; then
   run --agent opencode
   check 'Different login emails cannot share quota' "[$RC,.vendor.state,.vendor.reason]" \
     '[3,"unreadable","OpenCode is not using the same account as Codex"]'
-  printf '[models]\nhandoff_order="opencode,grok"\n' >"$XDG_CONFIG_HOME/sno/models.toml"
+  cat >"$ROUTING" <<'EOF'
+[agents.grok]
+model = "grok-4.7"
+[routes]
+default = [{opencode=1}, {grok=1}]
+EOF
   GROK_TEST_USED=100 run --pick handoff --from codex
   check 'Picker never selects Grok paid overage or unreadable OpenCode quota' \
     '[.chosen,[.skipped[].reason]]' '[null,["quota unreadable","no-quota"]]'
@@ -139,7 +156,7 @@ SQL
   run --agent opencode
   check 'Latest unarchived top-level session wins over the model picker history' \
     '[.provider,.model]' '["acme","active"]'
-  rm "$XDG_CONFIG_HOME/sno/models.toml"
+  rm "$ROUTING"
 fi
 if [[ ${1:-} == opencode ]]; then
   printf '1..%s\nagent quota selftest: %s passed, %s failed\n' "$((passed+failed))" "$passed" "$failed"
@@ -229,76 +246,53 @@ for pair in 'openai/gpt-5.6-terra openai' 'openai-codex/gpt-5.6-terra openai' 'c
   run --agent hermes --model "$model"
   check "Vendor normalization $model" '.model_vendor' "\"$vendor\""
 done
-rm "$HERMES_HOME/logs/agent.log"
-run --pick handoff --from hermes --seat test-hermes --json
-check 'Default agent order' '.order' '["claude-code","codex","cursor","gemini","grok","opencode","hermes","openclaw"]'
-check 'In-place candidates come before other agents' '.candidates[:3] | map([.agent,.model,.provider,.vendor,.in_place,.verdict])' '[["hermes","qwen3.8-27b-reason","local-reason","local:local-reason",true,"unread"],["hermes","claude-sonnet-5","anthropic","anthropic",true,"short_only"],["claude-code",null,"anthropic","anthropic",false,"go"]]'
-check 'Unread quota can win' '[.chosen.model,.chosen.verdict]' '["qwen3.8-27b-reason","unread"]'
-check 'Unread local model is not skipped' '[.skipped[] | select(.provider=="local-reason")]' '[]'
-check 'Same vendor Codex skipped' '[.skipped[] | select(.agent=="codex") | .reason]' '["same-vendor"]'
-check 'Cursor without a recorded model is unavailable' '[.skipped[] | select(.agent=="cursor") | .reason]' '["unavailable"]'
-STUB_HERMES_LOCAL_STDERR=1 run --pick handoff --from hermes --seat test-hermes --json
-check 'No-account message on stderr remains a handoff candidate' '[.chosen.model,.chosen.verdict]' '["qwen3.8-27b-reason","unread"]'
-STUB_HERMES_LOCAL_ERROR="$WORK/local-error.txt" run --pick handoff --from hermes --seat test-hermes --json
-check 'Other local usage failure skips the model as unavailable' '[.chosen.provider,[.skipped[] | select(.provider=="local-reason") | .reason]]' '["anthropic",["unavailable"]]'
-run --pick review --from hermes --seat test-hermes --json
-check 'Review begins at agent order, no in-place group' '[.chosen.agent,all(.candidates[]; .in_place==false)]' '["claude-code",true]'
-check 'Review includes sender other vendors' '[.candidates[] | select(.agent=="hermes") | .model]' '["qwen3.8-27b-reason","claude-sonnet-5"]'
-printf '[elsewhere]\nhandoff_order="codex"\n[models]\nhandoff_order = '\''openclaw,unknown,hermes,cursor,claude-code,codex'\'' # order\n' >"$XDG_CONFIG_HOME/sno/models.toml"
-run --pick handoff --from claude-code --json
-check 'Quoted configured order ignores unknown agents' '.order' '["openclaw","hermes","cursor","claude-code","codex"]'
-check 'Order chooses OpenClaw first' '.chosen.agent' '"openclaw"'
-[[ "$(cat "$WORK/error")" == *unknown* ]] || failed=$((failed+1))
-printf '[models]\nhandoff_order="claude-code,codex,cursor"\n' >"$XDG_CONFIG_HOME/sno/models.toml"
-export STUB_CLAUDE_MODE=silent
-run --pick handoff --from codex --json
-check 'No winner stays successful' '[.ok,.chosen,.candidates]' '[true,null,[]]'
-check 'Unreadable CLI skips unavailable' '[.skipped[] | select(.agent=="claude-code") | .reason]' '["unavailable"]'
-[[ "$(cat "$WORK/error")" == *claude* ]] || failed=$((failed+1))
-unset STUB_CLAUDE_MODE
-printf '[models]\nhandoff_order="hermes,codex"\n' >"$XDG_CONFIG_HOME/sno/models.toml"
-export STUB_HERMES_FAIL=1
-run --pick handoff --from claude-code --json
-check 'Failed probe walk continues' '.chosen.agent' '"codex"'
-check 'Failed model list is unavailable' '.skipped[0].reason' '"unavailable"'
-[[ "$(cat "$WORK/error")" == *'hermes fallback list'*'Hermes login expired'* ]] || failed=$((failed+1))
-unset STUB_HERMES_FAIL
-# A blocked sender can still ask for another vendor.
-sed -e 's/RESET_BLOCKED/1792000000/g' -e 's/RESET_LATER/1792000000/g' "$STUB_FIXTURES/codex-blocked.json" >"$WORK/blocked-codex.json"
-STUB_CODEX_PAYLOAD="$WORK/blocked-codex.json" run --pick handoff --from codex --json
-check 'Blocked sender still selects another vendor' '[.ok,.from.verdict,.chosen.agent]' '[true,"wait","hermes"]'
-printf '[models]\nhandoff_order="claude-code"\n' >"$XDG_CONFIG_HOME/sno/models.toml"
-sed -e 's/FIVE_RESET/2026-10-15T00:00:00.000000+00:00/g' -e 's/WEEK_RESET/2026-10-20T00:00:00.000000+00:00/g' "$STUB_FIXTURES/claude-blocked.json" >"$WORK/blocked-claude.json"
-STUB_CLAUDE_PAYLOAD="$WORK/blocked-claude.json" run --pick handoff --from codex --json
-check 'Quota wait skips no-quota' '[.chosen,.skipped[0].reason]' '[null,"no-quota"]'
-printf '[models]\nhandoff_order="hermes"\n' >"$XDG_CONFIG_HOME/sno/models.toml"
-STUB_HERMES_REFUSAL=1 run --pick handoff --from codex --json
-check 'Named-model refusal skips no-quota' '[.chosen,[.skipped[] | select(.vendor!="openai") | .reason]]' '[null,["no-quota","no-quota"]]'
 printf '[models]\nhandoff_order="openclaw"\n' >"$XDG_CONFIG_HOME/sno/models.toml"
-STUB_SINGLE_USAGE=1 run --pick review --from claude-code --json
-check 'All OpenClaw models share one successful quota read' '.candidates | length' '7'
-check 'OpenClaw own ordering is default then available catalogue' '[.candidates[:3][] | .model]' '["gpt-5.6-terra","gpt-6-astra","gpt-5.6-sol"]'
-check 'Available catalogue models all have usable quota' '[all(.candidates[]; .verdict=="go"),.skipped]' '[true,[]]'
-export STUB_OPENCLAW_FALLBACKS="$WORK/fallbacks.json"
-printf '{"fallbacks":["anthropic/claude-sonnet-5","local-reason/qwen3.8-27b-reason"]}\n' >"$STUB_OPENCLAW_FALLBACKS"
-rm "$STUB_COMMAND_LOG.openclaw"
-STUB_SINGLE_USAGE=1 run --pick handoff --from openclaw --seat test-claw --json
-check 'Sender quota reused across other OpenClaw providers' '.candidates | map([.model,.vendor,.in_place,.verdict])' '[["claude-sonnet-5","anthropic",true,"unread"],["qwen3.8-27b-reason","local:local-reason",true,"unread"]]'
-unset STUB_OPENCLAW_FALLBACKS
-printf '[models]\nhandoff_order="hermes"\n' >"$XDG_CONFIG_HOME/sno/models.toml"
-printf '{"runtime":"hermes","session_id":"20261009_071006_873a0a","cwd":"/tmp/reach-test","spawned_at":1791529806}\n' >"$SNO_REACH_STATE_ROOT/test-hermes/transcript.json"
-printf '2026-10-09 07:20:00,000 INFO [20261009_071006_873a0a] agent.conversation_loop: API call #9: model=claude-sonnet-5 provider=anthropic in=1\n' >"$HERMES_HOME/logs/agent.log"
-run --pick handoff --from codex --json
-check 'Another agent offers its recorded current model before fallbacks' '[.chosen.agent,.chosen.model,.chosen.provider,.chosen.in_place]' '["hermes","claude-sonnet-5","anthropic",false]'
-rm "$HERMES_HOME/logs/agent.log"
+run --pick pair
+check 'No routing file uses exactly the two built-in candidates' '.order | sort' '["claude-code","codex"]'
+cat >"$ROUTING" <<'EOF'
+[agents.agy]
+model = "gemini-4-neon-high"
+[agents.hermes]
+model = "anthropic/claude-sonnet-5"
+[routes]
+default = [{codex=1}, {hermes=1}]
+agy = [
+  { claude-code = 2 },
+  { codex = 3 },
+  "default",
+]
+codex = [{grok=1}]
+EOF
+run --pick review --from agy --author-model claude-sonnet-5
+check 'Review applies the author vendor and visits each agent once across rows' \
+  '[.from.vendor,.order,[.candidates[].agent],[.skipped[] | [.agent,.reason]]]' \
+  '["google",["claude-code","codex","hermes"],["codex"],[["claude-code","same-vendor"],["hermes","same-vendor"]]]'
+run --pick review --from agy
+check 'Review defaults to the sender model' '[.chosen.agent,.from.model]' '["claude-code","gemini-4-neon-high"]'
+run --pick review --from agy --author-model unidentified
+check 'Review refuses an unknown author vendor' "[$RC,.ok,.reason]" '[3,false,"unknown author vendor"]'
+run --pick pair --from codex
+check 'A strict caller row skips an untied model and never uses the default row' \
+  '[.order,.chosen,.skipped[0].reason]' '[["grok"],null,"no model tied"]'
 export STUB_HERMES_ANTHROPIC="$WORK/malformed.json"
 jq '.windows[1].used_percent="broken"' "$STUB_FIXTURES/hermes-usage-anthropic.json" >"$STUB_HERMES_ANTHROPIC"
 run --agent hermes --model claude-sonnet-5
 check 'Malformed usage is unknown, never available' '[.ok,.vendor.verdict,.vendor.state]' '[false,"unknown","unreadable"]'
-run --pick handoff --from codex --json
-check 'Malformed usage skips only affected provider' '[.chosen.model,[.skipped[] | select(.provider=="anthropic") | .reason]]' '["qwen3.8-27b-reason",["unavailable"]]'
+STUB_HERMES_ANTHROPIC="$WORK/malformed.json" run --pick handoff --from agy
+check 'A failed quota read skips only that agent' '[.chosen.agent,.skipped[0].agent,.skipped[0].reason]' '["claude-code","hermes","unavailable"]'
 [[ "$(cat "$WORK/error")" == *'hermes'*'usage'*'percent'* ]] || failed=$((failed+1))
 unset STUB_HERMES_ANTHROPIC
+for agent in cursor gemini openclaw; do
+  printf '[routes]\ndefault=[\n  # %s=1\n  {%s=1}\n]\n' "$agent" "$agent" >"$ROUTING"
+  run --pick pair
+  check "Unknown routing agent $agent is a usage error" "$RC" '2'
+  [[ $(<"$WORK/error") == *"$ROUTING:4:"*"$agent"* ]] || failed=$((failed+1))
+done
+printf '[routes]\ndefault=[{codex=}]\n' >"$ROUTING"
+run --pick pair
+check 'Malformed TOML is a usage error' "$RC" '2'
+[[ $(<"$WORK/error") == *"$ROUTING:2:"* ]] || failed=$((failed+1))
+rm "$HERMES_HOME/logs/agent.log"
 # Before any request, the seat row in the real SQLite database supplies the model.
 printf '{"session_id":"20261009_080000_aaaaaa"}\n' >"$SNO_REACH_STATE_ROOT/test-hermes/transcript.json"
 python3 - "$HERMES_HOME/state.db" <<'PY'

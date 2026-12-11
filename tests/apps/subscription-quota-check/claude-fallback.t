@@ -15,7 +15,7 @@ chmod +x "$WORK/bin/date"
 export REAL_DATE HOME="$WORK/home" XDG_CONFIG_HOME="$WORK/config" PATH="$WORK/bin:$HERE/stubs:$PATH"
 export STUB_CLAUDE_PAYLOAD="$WORK/claude.json" STUB_CODEX_PAYLOAD="$WORK/codex.json"
 sed 's/RESET_LATER/1792000000/g' "$HERE/fixtures/codex-go.json" >"$STUB_CODEX_PAYLOAD"
-printf '[models]\nhandoff_order="claude-code"\n' >"$XDG_CONFIG_HOME/sno/models.toml"
+printf '[routes]\ndefault=[{claude-code=1}]\n' >"$XDG_CONFIG_HOME/sno/agent-harness-routing.toml"
 passed=0 failed=0
 run() { RC=0; OUT="$("$PROBE" "$@" 2>"$WORK/error")" || RC=$?; }
 check() {
@@ -59,5 +59,66 @@ run --vendor claude --json
 check 'Non-full fallback remains usable' "[$RC,.ok,.verdict,.vendors[0].state,.vendors[0].blocking]" '[0,true,"short_only","ok",null]'
 run --pick handoff --from codex --json
 check 'Non-full fallback remains a handoff candidate' "[$RC,.chosen.agent,.chosen.verdict,.skipped]" '[0,"claude-code","short_only",[]]'
+mkdir -p "$HOME/.claude"
+printf '{"claudeAiOauth":{"accessToken":"fixture-private-value"}}\n' >"$HOME/.claude/.credentials.json"
+cat >"$WORK/bin/curl" <<'SH'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+[[ "$*" != *fixture-private-value* && "${*: -1}" == https://api.anthropic.com/api/oauth/usage ]] || exit 2
+output='' header='' beta=''
+while (($#)); do
+  case "$1" in
+    -H)
+      case "$2" in
+        @-) header="$(cat)" ;;
+        @*) header="$(cat "${2#@}")" ;;
+        'anthropic-beta: oauth-2025-04-20') beta="$2" ;;
+      esac
+      shift ;;
+    -o) output="$2"; shift ;;
+  esac
+  shift
+done
+[[ "$header" == 'Authorization: Bearer fixture-private-value' && -n "$beta" ]] || exit 2
+cat "$STUB_OAUTH_PAYLOAD" >"$output"
+printf '%s' "${STUB_OAUTH_STATUS:-200}"
+SH
+chmod +x "$WORK/bin/curl"
+export STUB_OAUTH_PAYLOAD="$WORK/oauth.json"
+printf '{"five_hour":{"utilization":10,"resets_at":null},"seven_day":null,"seven_day_sonnet":{"utilization":100,"resets_at":"2026-10-13T00:00:00Z"},"extra_usage":{"is_enabled":true}}\n' >"$STUB_OAUTH_PAYLOAD"
+STUB_CLAUDE_MODE=silent run --agent claude-code
+check 'OAuth reads all usage windows, including exhausted model windows despite extra usage' \
+  "[$RC,.vendor.verdict,.vendor.tightest_window.used_pct,.vendor.tightest_window.resets_at]" \
+  '[1,"wait",100,"2026-10-13T00:00:00Z"]'
+cat >"$STUB_OAUTH_PAYLOAD" <<'JSON'
+{
+  "five_hour":null,
+  "seven_day":{"utilization":61.0,"utilization_precise":60.1,"resets_at":"2026-12-14T22:00:00.828384+00:00","limit_dollars":null,"used_dollars":null,"remaining_dollars":null,"locked_reason":null},
+  "seven_day_oauth_apps":null,
+  "seven_day_opus":null,
+  "seven_day_sonnet":null,
+  "extra_usage":{"is_enabled":true,"monthly_limit":10000,"used_credits":0.0,"utilization":null,"currency":"USD"},
+  "limits":[{"kind":"weekly_all","group":"weekly","percent":61,"severity":"normal","resets_at":"2026-12-14T22:00:00.828384+00:00","scope":null,"is_active":true,"percent_precise":60.1}],
+  "meter":{"show_from":70.0,"warning":75.0,"critical":90.0},
+  "spend":{"percent":0,"severity":"normal","enabled":true},
+  "member_dashboard_available":false,
+  "seven_day_breakdown":{"as_of":"2026-12-11T03:52:13.874421+00:00","rows":[]},
+  "weekly_scoped_shares":[{"limit_index":1,"used_percent_of_weekly":30,"allowance_percent_of_weekly":50}]
+}
+JSON
+STUB_CLAUDE_MODE=silent run --agent claude-code
+check 'OAuth reads the weekly window alongside response metadata' \
+  "[$RC,.vendor.verdict,.vendor.tightest_window.limit_id,.vendor.tightest_window.used_pct,.vendor.tightest_window.resets_at,.vendor.reason]" \
+  '[0,"go","seven_day",61,"2026-12-14T22:00:00.828384+00:00",null]'
+printf '%s\n' '{"five_hour":{"utilization":null},"seven_day":{"utilization":0},"extra_usage":{"is_enabled":true,"utilization":100}}' >"$STUB_OAUTH_PAYLOAD"
+STUB_CLAUDE_MODE=silent run --agent claude-code
+check 'OAuth ignores null utilization and extra usage while accepting zero utilization' \
+  "[$RC,.vendor.verdict,.vendor.five_hour,.vendor.tightest_window.limit_id,.vendor.tightest_window.used_pct]" \
+  '[0,"go",null,"seven_day",0]'
+STUB_OAUTH_STATUS=401 run --agent claude-code
+check 'Only an unauthorized response falls back to the CLI' "[$RC,.vendor.verdict,.vendor.tightest_window.used_pct]" '[0,"short_only",99]'
+STUB_OAUTH_STATUS=429 run --agent claude-code
+check 'Rate-limited OAuth read stays unknown' "[$RC,.vendor.verdict]" '[3,"unknown"]'
+[[ "$OUT $(<"$WORK/error")" != *fixture-private-value* ]] || failed=$((failed+1))
 printf '1..%s\nClaude fallback selftest: %s passed, %s failed\n' "$((passed+failed))" "$passed" "$failed"
 ((failed==0))

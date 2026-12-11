@@ -8,7 +8,7 @@ export HOME="$WORK/home" XDG_CONFIG_HOME="$WORK/config" PATH="$HERE/stubs:$PATH"
 export STUB_CLAUDE_PAYLOAD="$WORK/claude.json" STUB_CODEX_PAYLOAD="$WORK/codex.json"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME/sno"
 sed 's/RESET_LATER/1792000000/g' "$HERE/fixtures/codex-go.json" >"$STUB_CODEX_PAYLOAD"
-printf '[models]\nhandoff_order="claude-code"\n' >"$XDG_CONFIG_HOME/sno/models.toml"
+printf '[routes]\ndefault=[{claude-code=1}]\n' >"$XDG_CONFIG_HOME/sno/agent-harness-routing.toml"
 passed=0 failed=0
 run() { RC=0; OUT="$("$PROBE" "$@" 2>"$WORK/error")" || RC=$?; }
 check() {
