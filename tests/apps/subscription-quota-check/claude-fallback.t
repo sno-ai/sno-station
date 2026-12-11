@@ -85,11 +85,23 @@ printf '%s' "${STUB_OAUTH_STATUS:-200}"
 SH
 chmod +x "$WORK/bin/curl"
 export STUB_OAUTH_PAYLOAD="$WORK/oauth.json"
-printf '{"five_hour":{"utilization":10,"resets_at":null},"seven_day":null,"seven_day_sonnet":{"utilization":100,"resets_at":"2026-10-13T00:00:00Z"},"extra_usage":{"is_enabled":true}}\n' >"$STUB_OAUTH_PAYLOAD"
+cat >"$STUB_OAUTH_PAYLOAD" <<'JSON'
+{
+  "five_hour":{"utilization":10,"resets_at":null},
+  "seven_day":{"utilization":55,"resets_at":"2026-10-13T00:00:00Z"},
+  "seven_day_opus":null,
+  "seven_day_sonnet":null,
+  "extra_usage":{"is_enabled":true},
+  "limits":[
+    {"kind":"weekly_all","percent":55,"resets_at":"2026-10-13T00:00:00Z","is_active":false},
+    {"kind":"weekly_scoped","percent":100,"resets_at":"2026-10-13T00:00:00Z","scope":{"model":{"display_name":"Fable"}},"is_active":true}
+  ]
+}
+JSON
 STUB_CLAUDE_MODE=silent run --agent claude-code
-check 'OAuth reads all usage windows, including exhausted model windows despite extra usage' \
-  "[$RC,.vendor.verdict,.vendor.tightest_window.used_pct,.vendor.tightest_window.resets_at]" \
-  '[1,"wait",100,"2026-10-13T00:00:00Z"]'
+check 'OAuth blocks on an exhausted model window despite extra usage' \
+  "[$RC,.vendor.verdict,.vendor.tightest_window.limit_id,.vendor.tightest_window.used_pct,.vendor.model_scoped]" \
+  '[1,"wait","weekly_scoped",100,[{"model":"Fable","used_pct":100,"resets_at":"2026-10-13T00:00:00Z"}]]'
 cat >"$STUB_OAUTH_PAYLOAD" <<'JSON'
 {
   "five_hour":null,
@@ -109,7 +121,7 @@ JSON
 STUB_CLAUDE_MODE=silent run --agent claude-code
 check 'OAuth reads the weekly window alongside response metadata' \
   "[$RC,.vendor.verdict,.vendor.tightest_window.limit_id,.vendor.tightest_window.used_pct,.vendor.tightest_window.resets_at,.vendor.reason]" \
-  '[0,"go","seven_day",61,"2026-12-14T22:00:00.828384+00:00",null]'
+  '[0,"go","weekly_all",61,"2026-12-14T22:00:00.828384+00:00",null]'
 printf '%s\n' '{"five_hour":{"utilization":null},"seven_day":{"utilization":0},"extra_usage":{"is_enabled":true,"utilization":100}}' >"$STUB_OAUTH_PAYLOAD"
 STUB_CLAUDE_MODE=silent run --agent claude-code
 check 'OAuth ignores null utilization and extra usage while accepting zero utilization' \
