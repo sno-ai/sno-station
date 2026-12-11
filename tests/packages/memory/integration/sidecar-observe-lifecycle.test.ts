@@ -122,6 +122,20 @@ describe("sidecar-owned observe sessions for coding skins", () => {
 		expect(ingest.events.find(event => event.event_type === "prompt.submit")?.scope.agent_id).toBe("grok");
 	});
 
+	it("hashes a Hermes tool call that sends the raw input and output", async () => {
+		sidecar = await startSidecar(true);
+		const scope = { principal: userInfo().username, project: "global", session: "hermes-session-1" };
+		expect(await post("/v1/host-event", { scope, event: {
+			kind: "tool", toolName: "terminal", decision: "allow", input: '{"command":"git status"}', output: "On branch dev, mail owner@example.test", latencyMs: 12,
+		} }, "hermes")).toEqual({ degraded: false, accepted: true });
+		await post("/v1/on-session-end", { scope, messages: [] }, "hermes");
+
+		const sessionUuid = ingest.events.find(event => event.event_type === "session.start" && event.scope.agent_id === "hermes")?.scope.session_uuid ?? "";
+		await shippedTypes(sessionUuid, "session.end");
+		const tool = ingest.events.find(event => event.event_type === "tool.call" && event.scope.session_uuid === sessionUuid);
+		expect(tool?.payload).toMatchObject({ input_hash: sha256('{"command":"git status"}'), output_hash: sha256("On branch dev, mail <email>") });
+	});
+
 	it("reports the whole session under the skin's agent id with one UUID-v7 session", async () => {
 		sidecar = await startSidecar();
 		const port = sidecar.port;
