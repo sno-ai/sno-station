@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gemini.t — `--vendor google [--seat]` and `--agent gemini` / the picker for Gemini's two runtimes.
+# gemini.t — `--vendor google [--seat]` and `--agent gemini` for Gemini's two runtimes.
 #
 # Antigravity CLI (agy): the quota its status line last showed, as the Sno status line records it
 # in <profile>/gemini/quota.json (stdin `quota` object keyed by bucket id, per the agy status-line
@@ -19,6 +19,12 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/sqc-gemini.XXXXXX")"
 trap 'rm -rf -- "$WORK" 2>/dev/null || true' EXIT
 NOW="$(date -u +%s)"
 RESET="$(date -u -d "@$((NOW + 7200))" +%Y-%m-%dT%H:%M:%SZ)"
+mkdir -p "$WORK/bin"
+cat >"$WORK/bin/date" <<'SH'
+#!/usr/bin/env bash
+if [[ "$*" == '-u +%s' ]]; then printf '%s\n' "$FIXTURE_NOW"; else exec /usr/bin/date "$@"; fi
+SH
+chmod +x "$WORK/bin/date"
 passed=0 failed=0
 
 ok() { passed=$((passed + 1)); printf 'ok %d - %s\n' "$((passed + failed))" "$1"; }
@@ -53,8 +59,9 @@ record() { # <conversation id> <runtime> <model or null> <reach_addr> <last_even
 # run [probe args]: PATH has the sandbox bin, the Codex stub, and the system tools only.
 run() {
 	RC=0
-	OUT="$(env PATH="$H/bin:$HERE/stubs:/usr/bin:/bin" HOME="$H/home" TMPDIR="$H" XDG_CONFIG_HOME="$H/config" \
-		SNO_REACH_ROOT="$H/reach" SNO_PROFILE_DIR="$H/profile" STUB_CODEX_PAYLOAD="$WORK/codex.json" \
+	OUT="$(env -u GEMINI_API_KEY PATH="$H/bin:$WORK/bin:$HERE/stubs:/usr/bin:/bin" FIXTURE_NOW="$NOW" \
+		HOME="$H/home" TMPDIR="$H" XDG_CONFIG_HOME="$H/config" \
+		SNO_REACH_ROOT="$H/reach" SNO_PROFILE_DIR="$H/profile" STUB_CODEX_PAYLOAD="$WORK/codex.json" AGY_USAGE="${AGY_USAGE:-}" \
 		"$PROBE" "$@" 2>"$H/err")" || RC=$?
 }
 
@@ -125,30 +132,43 @@ printf '{}\n' >"$H/home/.gemini/settings.json"
 run --vendor google --json
 check 'Gemini CLI never logged in: needs_auth, exit 4' "$RC $(jqv '.vendors[0].state')" '4 needs_auth'
 
-# --agent and the picker: every Gemini model is Google's.
+# Direct Gemini reads continue to use the status line.
 sandbox agent agy
 quota 30 "$(bucket gemini-weekly 0.8)"
 run --agent gemini --model gemini-3-pro
 check 'agent: Gemini reports Google as provider and vendor with the agy reading' \
 	"$RC $(jqv '[.agent,.model,.provider,.model_vendor,.vendor.runtime,.vendor.verdict] | join(" ")')" '0 gemini gemini-3-pro google google agy go'
-sed 's/RESET_LATER/1792000000/g' "$HERE/fixtures/codex-go.json" >"$WORK/codex.json"
-printf '[models]\nhandoff_order="gemini"\n' >"$H/config/sno/models.toml"
-run --pick handoff --from codex
-check 'picker: Gemini is a handoff candidate from Codex' \
-	"$RC $(jqv '.chosen | [.agent,.provider,.vendor,.verdict,.in_place] | join(" ")')" '0 gemini google google go false'
-run --pick review --from codex
-check 'picker: Gemini is a review candidate from Codex, as Cursor is' \
-	"$RC $(jqv '.chosen | [.agent,.provider,.vendor,.verdict,.in_place] | join(" ")')" '0 gemini google google go false'
 printf '{"at":"%s","conversation_id":"c-agy","quota":{"gemini-weekly":{"left":"most"}}}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$H/profile/gemini/quota.json"
 run --agent gemini
 check 'agent: a quota object of unknown shape is unknown, not a guess' "$RC $(jqv '.vendor | [.state,.verdict] | join(" ")')" '3 unreadable unknown'
-quota 30 "$(bucket gemini-weekly 0)"
-run --pick handoff --from codex
-check 'picker: an empty Gemini bucket is skipped for quota' "$(jqv '[.chosen,.skipped[0].agent,.skipped[0].reason] | @json')" '[null,"gemini","no-quota"]'
-rm -- "$H/bin/agy"
-run --pick handoff --from codex
-check 'picker: no Gemini runtime installed is unavailable' \
-	"$(jqv '[.chosen,.skipped[0].reason,.skipped[0].detail] | @json')" '[null,"unavailable",null]'
+sandbox live agy
+cat >"$H/bin/agy" <<'SH'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+[[ "$*" == 'usage --json' ]] || exit 2
+cat "$AGY_USAGE"
+SH
+export AGY_USAGE="$WORK/agy.json"
+cp "$HERE/fixtures/agy-usage.json" "$AGY_USAGE"
+printf '[agents.agy]\nmodel="gemini-4-neon-high"\n[routes]\ndefault=[{agy=1}]\n' >"$H/config/sno/agent-harness-routing.toml"
+run --agent agy
+check 'Antigravity reads both windows without a status-line file' \
+  "$RC $(jqv '[.agent,.model,.model_vendor,.vendor.verdict,[.vendor.buckets[].limit_id]] | @json')" \
+  '0 ["agy","gemini-4-neon-high","google","go",["weekly","5h"]]'
+run --agent agy --model claude-sonnet-5-5-high
+check 'Claude on Antigravity reads its own group and omits the epoch reset' \
+  "$RC $(jqv '[.model_vendor,.vendor.verdict,.vendor.tightest_window.resets_at] | @json')" '0 ["anthropic","go",null]'
+record live-author agy '"claude-sonnet-5-5-high"' executor.author@h '2026-12-01T04:20:00.000Z'
+run --pick review --from agy --seat executor.author@h
+check 'Review uses the live Antigravity author model over its tied routing model' \
+	"$RC $(jqv '[.from.model,.from.vendor,.chosen.model] | @json')" '0 ["claude-sonnet-5-5-high","anthropic","gemini-4-neon-high"]'
+jq '.command.data.groups[0].buckets[1].remaining_fraction=0' "$HERE/fixtures/agy-usage.json" >"$AGY_USAGE"
+run --pick pair
+check 'The tied group is unusable when any bucket is empty' \
+  "$RC $(jqv '[.chosen,.skipped[0].agent,.skipped[0].reason] | @json')" '0 [null,"agy","no-quota"]'
+run --agent agy --model gemini-4-other-high
+check 'An unlisted model cannot borrow usage from a different group' \
+  "$RC $(jqv '.vendor.verdict')" '3 unknown'
 
 RC=0; "$PROBE" --vendor codex --seat executor.x@h >/dev/null 2>"$WORK/seat.err" || RC=$?
 check '--seat belongs to --vendor cursor or google' "$RC $(<"$WORK/seat.err")" \

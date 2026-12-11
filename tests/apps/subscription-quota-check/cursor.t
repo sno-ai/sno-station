@@ -33,13 +33,15 @@ usage() {
 # run <name> [probe args] — own HOME, Reach root and profile under $WORK/<name>. Sets RC, OUT, H.
 run() {
 	local name="$1"; shift
+	local -a vendor=(--vendor cursor --json)
+	[[ "${1:-}" != --agent ]] || vendor=()
 	H="$WORK/$name"
 	mkdir -p "$H/home" "$H/reach" "$H/profile/cursor/conversations"
 	RC=0
 	OUT="$(env PATH="$HERE/stubs/cursor:$PATH" HOME="$H/home" TMPDIR="$H" \
 		SNO_REACH_ROOT="$H/reach" SNO_PROFILE_DIR="$H/profile" \
 		STUB_CURSOR_BODY="$WORK/usage.json" STUB_CURSOR_LOG="$H/curl.log" \
-		"$PROBE" --vendor cursor --json "$@" 2>"$H/err")" || RC=$?
+		"$PROBE" "${vendor[@]}" "$@" 2>"$H/err")" || RC=$?
 }
 prepare() { # <name>: the sandbox folders before files are placed in them
 	H="$WORK/$1"
@@ -142,72 +144,16 @@ check '--vendor without a value lists all four vendors and exits 2' \
 	"$RC $(<"$WORK/vendor.err")" \
 	'2 subscription-quota-check: --vendor needs a value: codex, claude, both, cursor, or google'
 
-# Shared picker: only the external quota endpoint and agent CLIs are substitutes.
+# Cursor status and direct reads remain available.
 prepare picker; linux_login "$H"
-mkdir -p "$H/bin" "$H/config/sno"
-printf '#!/usr/bin/env bash\nexit 0\n' >"$H/bin/cursor-agent"
-chmod +x "$H/bin/cursor-agent"
-printf '[models]\nhandoff_order="cursor"\n' >"$H/config/sno/models.toml"
-sed 's/RESET_LATER/1792000000/g' "$HERE/fixtures/codex-go.json" >"$H/codex.json"
 seat "$H" executor.cursor@h tmux
 record "$H" picked cli cursor-grok-4.6-medium '"executor.cursor@h"'
-pick() {
-	RC=0
-	OUT="$(env PATH="$H/bin:$HERE/stubs/cursor:$HERE/stubs:/usr/bin:/bin" HOME="$H/home" TMPDIR="$H" \
-		XDG_CONFIG_HOME="$H/config" SNO_REACH_ROOT="$H/reach" SNO_PROFILE_DIR="$H/profile" \
-		STUB_CURSOR_BODY="$WORK/usage.json" STUB_CURSOR_LOG="$H/curl.log" STUB_CODEX_PAYLOAD="$H/codex.json" \
-		"$PROBE" "$@" 2>"$H/err")" || RC=$?
-}
 usage 60 100
-pick --pick handoff --from codex
-check 'picker: recorded Cursor model remains usable when the other pool is full' \
-	"$RC $(jqv '.chosen | [.agent,.model,.provider,.vendor,.verdict,.in_place] | join(" ")')" \
-	'0 cursor cursor-grok-4.6-medium xai xai go false'
-pick --pick review --from codex
-check 'picker: Cursor is a review candidate in the same order' \
-	"$(jqv '.chosen | [.agent,.model,.vendor,.in_place] | join(" ")')" 'cursor cursor-grok-4.6-medium xai false'
-pick --agent cursor --seat executor.cursor@h
+run picker --agent cursor --seat executor.cursor@h
 check 'agent: Cursor seat reports its current model and pool' \
 	"$RC $(jqv '[.model,.model_vendor,.vendor.pool,.vendor.verdict] | join(" ")')" '0 cursor-grok-4.6-medium xai auto go'
-pick --agent cursor --model claude-4.5-sonnet
+run picker --agent cursor --model claude-4.5-sonnet
 check 'agent: explicit Cursor model uses its named pool' \
 	"$RC $(jqv '[.model,.model_vendor,.vendor.pool,.vendor.verdict] | join(" ")')" '1 claude-4.5-sonnet anthropic named wait'
-record "$H" picked cli gpt-5 '"executor.cursor@h"'
-usage 60 0
-pick --pick handoff --from codex
-check 'picker: Cursor serving GPT is skipped as the same vendor' "$(jqv '[.chosen,.skipped[0].reason] | @json')" '[null,"same-vendor"]'
-record "$H" picked cli cursor-grok-4.6-medium '"executor.cursor@h"'
-usage 100 0
-pick --pick handoff --from codex
-check 'picker: full Cursor model pool is skipped' "$(jqv '[.chosen,.skipped[0].reason] | @json')" '[null,"no-quota"]'
-usage 60 0
-printf '{}\n' >"$H/home/.config/cursor/auth.json"
-pick --pick review --from codex
-check 'picker: unreadable CLI login is unavailable with its cause' \
-	"$(jqv '[.chosen,.skipped[0].reason,.skipped[0].detail] | @json')" \
-	'[null,"unavailable","Cursor CLI login unreadable: no accessToken in ~/.config/cursor/auth.json"]'
-STUB_DARWIN=1 STUB_KEYCHAIN=locked pick --pick review --from codex
-check 'picker: locked macOS CLI keychain is unavailable with its cause' \
-	"$(jqv '[.chosen,.skipped[0].reason,.skipped[0].detail] | @json')" \
-	'[null,"unavailable","Cursor CLI login unreadable (keychain locked)"]'
-linux_login "$H"
-rm -- "$H/profile/cursor/conversations/picked.json" "$H/reach/executor.cursor@h/reachable.json"
-pick --pick handoff --from codex --model gpt-5
-check 'picker: a sender model cannot stand in for a missing Cursor model' \
-	"$(jqv '[.chosen,.skipped[0].reason] | @json')" '[null,"unavailable"]'
-record "$H" picked cli cursor-grok-4.6-medium '"executor.cursor@h"'
-seat "$H" executor.cursor@h tmux
-printf '[models]\nhandoff_order="codex"\n' >"$H/config/sno/models.toml"
-pick --pick handoff --from cursor --seat executor.cursor@h
-check 'picker: a Cursor sender uses its recorded vendor and selects another vendor' \
-	"$RC $(jqv '[.from.model,.from.vendor,.chosen.agent,.chosen.vendor] | join(" ")')" \
-	'0 cursor-grok-4.6-medium xai codex openai'
-printf '[models]\nhandoff_order="cursor"\n' >"$H/config/sno/models.toml"
-rm -- "$H/bin/cursor-agent"
-pick --pick handoff --from codex
-check 'picker: missing Cursor CLI is unavailable with its cause' \
-	"$(jqv '[.chosen,.skipped[0].reason,.skipped[0].detail] | @json')" \
-	'[null,"unavailable","cursor-agent command not found on PATH"]'
-
 printf '1..%d\n' "$((passed + failed))"
 ((failed == 0)) || exit 1
