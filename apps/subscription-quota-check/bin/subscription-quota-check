@@ -20,8 +20,8 @@ fi
 set -Eeuo pipefail
 
 readonly PROG="${0##*/}"
-readonly CODEX_RPC_TIMEOUT_SEC=25
-readonly CLAUDE_TIMEOUT_SEC=30
+readonly QUOTA_TIMEOUT_SEC=20
+readonly CLAUDE_TIMEOUT_SEC=45
 # ~/.claude.json cachedUsageUtilization is treated by its own writer as valid for one hour.
 # Past that horizon the numbers must be reported as unknown, never as a reading.
 readonly CACHE_INVALID_SEC=3600
@@ -45,22 +45,27 @@ spending anything. Reports whether work can start now.
 Usage:
   sno subscription-quota-check [--vendor codex|claude|both] [--json|--human] [--quiet]
   sno subscription-quota-check --agent <id> [--seat <address>] [--model <model>]
-  sno subscription-quota-check --pick handoff|review --from <id> [--seat <address>] [--model <model>] --json
+  sno subscription-quota-check --pick handoff|review|pair [--from <id>] [--seat <address>] [--model <model>]
+                              [--author-model <model>] --json
   sno subscription-quota-check --vendor cursor [--seat <address>] [--json|--human]
   sno subscription-quota-check --vendor google [--seat <address>] [--json|--human]
 
 Options:
   --vendor <v>   Which vendor to read. Default: both. cursor and google (Gemini) are read
                  only when named.
-  --agent <id>   Read claude-code, codex, cursor, gemini, grok, opencode, hermes, or openclaw;
+  --agent <id>   Read claude-code, codex, agy, cursor, gemini, grok, opencode, hermes, or openclaw;
                  always JSON. OpenCode shares the Codex quota for an openai/ model
                  when both use the same ChatGPT account.
   --seat <addr>  Reach seat whose current session supplies the model and provider;
                  with --vendor cursor, its surface also supplies the login; with
                  --vendor google, its runtime (agy or gemini).
   --model <m>    Model to read when no seat is given; locked agents keep their vendor.
-  --pick <p>     List different-vendor handoff or review candidates; always JSON.
-  --from <id>    Sender for --pick. With no seat, Hermes/OpenClaw/Cursor need --model.
+  --pick <p>     List quota-checked candidates in routing order; always JSON.
+                 Review and Reach pair require different vendors. Handoff may stay
+                 on the same vendor. Pair lists usable candidates for Reach.
+  --from <id>    Sender: claude-code, codex, agy, grok, hermes, or opencode.
+                 Omit for --pick pair to use the default row.
+  --author-model <m>  In review, avoid this model's vendor. Defaults to the sender.
   --json         One JSON object on stdout (default when stdout is not a terminal).
   --human        One line per vendor on stdout (default when stdout is a terminal).
   --quiet        Suppress the stderr progress note.
@@ -81,7 +86,7 @@ Verdict, per vendor and overall:
   unknown     could not be read, or the numbers could not be shown to be current
   needs_auth  credentials need refreshing
   n/a         not a subscription-limited session (API key / Bedrock / Vertex)
-  unread      provider has no account usage; available for picking, not an error
+  unread      provider has no account usage; skipped by the picker
 
 Notes:
   Reads only. This never invokes a model and never redeems a rate-limit reset credit.
@@ -92,8 +97,8 @@ Notes:
   so only a fresh read proves a block is gone.
   This reads the credentials the two CLIs own. It does not measure accounts behind
   OPENAI_BASE_URL or on another machine.
-  Picker order: [models] handoff_order in ${XDG_CONFIG_HOME:-~/.config}/sno/models.toml,
-  default "claude-code,codex,cursor,gemini,grok,opencode,hermes,openclaw".
+  Routing table: ${XDG_CONFIG_HOME:-~/.config}/sno/agent-harness-routing.toml
+  (Python 3.11+). Without a file, Codex and Claude Code have equal weight.
 EOF
 	if [[ -n "${OPENAI_BASE_URL:-}" ]]; then
 		printf '%s\n' '  OPENAI_BASE_URL is configured; its account quota is not measured here.'
@@ -142,17 +147,17 @@ now_epoch() { date -u +%s; }
 # app-server exits the moment stdin closes, so stdin has to be held open until the answer
 # arrives. The hold also has to be CLOSABLE. Holding it with `tail -f /dev/null` is not:
 # nothing can close that pipe, so the pipeline only unwinds when the timeout expires and
-# every probe costs the full CODEX_RPC_TIMEOUT_SEC whether it succeeded or not. Measured
+# every probe costs the full RPC timeout whether it succeeded or not. Measured
 # on codex-cli 0.147.0: 26 s per probe for an answer that lands in under 1 s. A FIFO whose
 # write end is a shell descriptor is closable, so the probe ends when the answer does.
 codex_rpc_read() {
-	local dir pid raw="" ticks=0
-	local -i max_ticks=$((CODEX_RPC_TIMEOUT_SEC * 10))
+	local seconds="$1" dir pid raw="" ticks=0
+	local -i max_ticks=$((seconds * 10))
 
 	dir="$(mktemp -d "${SCRATCH}/codex-rpc.XXXXXX")" || return 0
 	mkfifo "$dir/in" || { rm -rf -- "$dir"; return 0; }
 
-	timeout "$CODEX_RPC_TIMEOUT_SEC" codex -s read-only app-server \
+	timeout -k 1 "$seconds" codex -s read-only app-server \
 		<"$dir/in" >"$dir/out" 2>/dev/null &
 	pid=$!
 
@@ -187,13 +192,13 @@ codex_rpc_read() {
 # to prevent. VERIFIED wording on codex-cli 0.147.0: `Logged in using ChatGPT`.
 codex_logged_in() {
 	local out
-	out="$(timeout 20 codex login status 2>&1)" || true
+	out="$(timeout -k 1 "$1" codex login status 2>&1)" || true
 	printf '%s' "$out" | grep -qiE '^[[:space:]]*Logged in'
 }
 
 # Builds the codex vendor object on stdout.
 codex_probe() {
-	local raw attempt=0
+	local raw="" attempt=0 remaining deadline=$((SECONDS + ${1:-QUOTA_TIMEOUT_SEC}))
 
 	if ! command -v codex >/dev/null 2>&1; then
 		jq -n '{vendor:"codex",state:"unreadable",verdict:"unknown",
@@ -201,8 +206,9 @@ codex_probe() {
 		return
 	fi
 
-	while ((attempt < 2)); do
-		raw="$(codex_rpc_read)"
+	while ((attempt < 2 && SECONDS < deadline)); do
+		remaining=$((deadline - SECONDS))
+		raw="$(codex_rpc_read "$remaining")"
 		[[ -n "$raw" ]] && break
 		attempt=$((attempt + 1))
 		note "codex: empty response from app-server (attempt ${attempt}/2)"
@@ -211,7 +217,10 @@ codex_probe() {
 	if [[ -z "$raw" ]]; then
 		# Distinguish "not logged in" from "out of quota" — the research doc is explicit
 		# that conflating them is the common wrong report.
-		if codex_logged_in; then
+		if ((SECONDS >= deadline)); then
+			jq -n '{vendor:"codex",state:"unreadable",verdict:"unknown",
+			        reason:"app-server quota request exceeded its deadline"}'
+		elif codex_logged_in "$((deadline - SECONDS))"; then
 			jq -n '{vendor:"codex",state:"unreadable",verdict:"unknown",
 			        reason:"app-server returned no response after 2 attempts"}'
 		else
@@ -319,14 +328,18 @@ claude_cache_age_sec() {
 # Returns 0 for stale, 1 for fresh, and 2 when the text check is unavailable.
 claude_text_is_stale() {
 	local out
-	out="$(timeout "$CLAUDE_TIMEOUT_SEC" claude --safe-mode --no-session-persistence \
+	out="$(timeout "$1" claude --safe-mode --no-session-persistence \
 		-p "/usage" 2>/dev/null)" || return 2
 	[[ -n "$out" ]] || return 2
 	printf '%s' "$out" | grep -qiE 'Showing last-known usage|Could not refresh usage data'
 }
 
+claude_unreadable() {
+	jq -n --arg reason "$1" '{vendor:"claude",state:"unreadable",verdict:"unknown",reason:$reason}'
+}
+
 claude_probe() {
-	local json age freshness="unknown"
+	local json age="" freshness="unknown" fallback_deadline
 
 	if ! command -v claude >/dev/null 2>&1; then
 		jq -n '{vendor:"claude",state:"unreadable",verdict:"unknown",
@@ -334,59 +347,100 @@ claude_probe() {
 		return
 	fi
 
-	json="$(printf '%s\n' \
-		'{"type":"control_request","request_id":"q","request":{"subtype":"get_usage"}}' |
-		timeout "$CLAUDE_TIMEOUT_SEC" claude --safe-mode --no-session-persistence \
-			-p --input-format stream-json --output-format stream-json --verbose 2>/dev/null |
-		jq -c 'select(.type=="control_response") | .response.response' 2>/dev/null |
-		head -1)" || true
-
-	if [[ -z "$json" || "$json" == null ]]; then
-		jq -n '{vendor:"claude",state:"unreadable",verdict:"unknown",
-		        reason:"get_usage control request returned no result"}'
-		return
+	local credentials="$HOME/.claude/.credentials.json" http
+	if [[ ! -e "$credentials" && "$OSTYPE" == darwin* ]] &&
+		timeout 5 security find-generic-password -s 'Claude Code-credentials' -w >"$SCRATCH/claude-credentials" 2>/dev/null; then
+		credentials="$SCRATCH/claude-credentials"
 	fi
-
-	if ! printf '%s' "$json" | jq -e '.rate_limits_available | type == "boolean"' >/dev/null 2>&1; then
-		jq -n '{vendor:"claude",state:"unreadable",verdict:"unknown",
-		        reason:"rate_limits_available is absent or not a boolean"}'
-		return
+	if [[ -e "$credentials" ]]; then
+		if ! jq -er '.claudeAiOauth.accessToken | strings | select(length > 0) | "Authorization: Bearer " + .' \
+			"$credentials" >"$SCRATCH/claude-auth" 2>/dev/null; then
+			claude_unreadable "Claude OAuth usage credentials are unreadable"
+			return
+		fi
+		http="$(curl -q -sS --max-time 20 -H @- -H 'anthropic-beta: oauth-2025-04-20' \
+			-o "$SCRATCH/claude-oauth.json" -w '%{http_code}' https://api.anthropic.com/api/oauth/usage \
+			<"$SCRATCH/claude-auth" 2>/dev/null)" || http=''
+		rm -f -- "$SCRATCH/claude-auth" "$SCRATCH/claude-credentials"
+		case "$http" in
+		200)
+			if ! json="$(jq -cse '
+				select(length == 1) | .[0] as $usage
+				| [$usage | to_entries[] | select(.key != "extra_usage" and (.value | type) == "object")
+				   | select((.value.utilization | type) == "number")] as $windows
+				| [$windows[] | {kind:.key, percent:.value.utilization, resets_at:.value.resets_at}]
+				| select(length > 0)
+				| max_by(.percent) as $binding
+				| map(.is_active = (. == $binding)) as $limits
+				| {rate_limits: (($windows | from_entries | {five_hour, seven_day}) + {extra_usage:$usage.extra_usage, $limits})}' \
+				"$SCRATCH/claude-oauth.json" 2>/dev/null)"; then
+				claude_unreadable "Claude OAuth usage response has no readable quota windows"
+				return
+			fi
+			freshness=fresh ;;
+		401) printf '%s: agent claude-code OAuth usage failed (HTTP 401); trying get_usage\n' "$PROG" >&2 ;;
+		*) claude_unreadable "Claude OAuth usage request failed (HTTP ${http:-unavailable})"; return ;;
+		esac
 	fi
+	if [[ "$freshness" != fresh ]]; then
+		fallback_deadline=$((SECONDS + CLAUDE_TIMEOUT_SEC))
+		json="$(printf '%s\n' \
+			'{"type":"control_request","request_id":"q","request":{"subtype":"get_usage"}}' |
+			timeout "$CLAUDE_TIMEOUT_SEC" claude --safe-mode --no-session-persistence \
+				-p --input-format stream-json --output-format stream-json --verbose 2>/dev/null |
+			jq -c 'select(.type=="control_response") | .response.response' 2>/dev/null |
+			head -1)" || true
 
-	# rate_limits_available:false means API key / Bedrock / Vertex — plan limits do not
-	# apply at all. Reporting 0% there would be a lie in the usable direction.
-	if printf '%s' "$json" | jq -e '.rate_limits_available == false' >/dev/null; then
-		jq -n '{vendor:"claude",state:"not_applicable",verdict:"n/a",
-		        reason:"rate_limits_available is false: not a subscription-limited session"}'
-		return
-	fi
+		if [[ -z "$json" || "$json" == null ]]; then
+			jq -n '{vendor:"claude",state:"unreadable",verdict:"unknown",
+			        reason:"get_usage control request returned no result"}'
+			return
+		fi
 
-	age="$(claude_cache_age_sec)" || age=""
+		if ! printf '%s' "$json" | jq -e '.rate_limits_available | type == "boolean"' >/dev/null 2>&1; then
+			jq -n '{vendor:"claude",state:"unreadable",verdict:"unknown",
+			        reason:"rate_limits_available is absent or not a boolean"}'
+			return
+		fi
 
-	# The text path decides freshness, and it always runs. fetchedAtMs cannot decide it:
-	# the writer refuses to rewrite an entry younger than five minutes, so a young
-	# timestamp is compatible with both a live fetch and a suppressed one. Only the text
-	# path says out loud that it served last-known data. It costs ~7 s of the ~8 s a claude
-	# probe takes, and this probe runs on demand, not on a timer.
-	if claude_text_is_stale; then
-		freshness="stale"
-	elif [[ $? != 1 ]]; then
-		freshness="unknown"
-	elif [[ -n "$age" ]] && ((age > CACHE_INVALID_SEC)); then
-		# Nothing complained, yet the cache is past the horizon its own writer honours.
-		freshness="unknown"
-	else
-		freshness="fresh"
-	fi
+		# rate_limits_available:false means API key / Bedrock / Vertex — plan limits do not
+		# apply at all. Reporting 0% there would be a lie in the usable direction.
+		if printf '%s' "$json" | jq -e '.rate_limits_available == false' >/dev/null; then
+			jq -n '{vendor:"claude",state:"not_applicable",verdict:"n/a",
+			        reason:"rate_limits_available is false: not a subscription-limited session"}'
+			return
+		fi
 
-	# Numbers that cannot be shown to be current do not answer "can work start now".
-	# Reporting them anyway is how a stale reading becomes a green light.
-	if [[ "$freshness" != "fresh" ]]; then
-		jq -n --arg f "$freshness" --arg a "${age:-unknown}" \
-			'{vendor:"claude",state:"unreadable",verdict:"unknown",freshness:$f,
-			  reason:("usage data is " + $f + " (cache age " + $a
-			          + "s); refusing to answer from numbers that may not be current")}'
-		return
+		age="$(claude_cache_age_sec)" || age=""
+
+		# The text path decides freshness, and it always runs. fetchedAtMs cannot decide it:
+		# the writer refuses to rewrite an entry younger than five minutes, so a young
+		# timestamp is compatible with both a live fetch and a suppressed one. Only the text
+		# path says out loud that it served last-known data. It costs ~7 s of the ~8 s a claude
+		# probe takes, and this probe runs on demand, not on a timer.
+		if ((SECONDS >= fallback_deadline)); then
+			freshness="unknown"
+		elif claude_text_is_stale "$((fallback_deadline - SECONDS))"; then
+			freshness="stale"
+		elif [[ $? != 1 ]]; then
+			freshness="unknown"
+		elif [[ -n "$age" ]] && ((age > CACHE_INVALID_SEC)); then
+			# Nothing complained, yet the cache is past the horizon its own writer honours.
+			freshness="unknown"
+		else
+			freshness="fresh"
+		fi
+
+		# Numbers that cannot be shown to be current do not answer "can work start now".
+		# Reporting them anyway is how a stale reading becomes a green light.
+		if [[ "$freshness" != "fresh" ]]; then
+			jq -n --arg f "$freshness" --arg a "${age:-unknown}" \
+				'{vendor:"claude",state:"unreadable",verdict:"unknown",freshness:$f,
+				  reason:("usage data is " + $f + " (cache age " + $a
+				          + "s); refusing to answer from numbers that may not be current")}'
+			return
+		fi
+
 	fi
 
 	printf '%s' "$json" | jq -c \
@@ -456,7 +510,7 @@ claude_probe() {
 			                 resets_at: $binding.resets_at,
 			                 seconds_to_reset: (iso2epoch($binding.resets_at) - $now)}
 			           else null end)
-		  }'
+		  } ' 2>/dev/null || claude_unreadable "Claude usage response has unreadable quota values"
 }
 
 # --------------------------------------------------------------- Cursor ------
@@ -764,11 +818,9 @@ model_record() {
 		'{model:(if $model=="" then null else $model end),provider:$provider}'
 }
 
-declare -A QUOTA_CACHE=()
-OPENCLAW_USAGE='' OPENCLAW_USAGE_FAILED=0
 agent_command() {
 	local agent="$1" key out no_usage rc=0 seconds=30; shift
-	case "$agent" in grok) seconds=20 ;; openclaw) seconds=90 ;; esac
+	case "$agent" in agy | grok | hermes) seconds=20 ;; openclaw) seconds=90 ;; esac
 	printf -v key '%q ' "$@"
 	out="$(timeout -k 2 "$seconds" "$@" 2>"$SCRATCH/command.err")" || rc=$?
 	if ((rc != 0)); then
@@ -853,7 +905,7 @@ opencode_model() {
 }
 
 opencode_probe() {
-	local provider="$1" email codex_email quota reason
+	local provider="$1" email codex_email quota reason deadline=$((SECONDS + QUOTA_TIMEOUT_SEC))
 	if [[ "$provider" != openai ]]; then
 		reason='OpenCode model is not openai/…'
 	elif ! command -v sqlite3 >/dev/null 2>&1; then
@@ -869,7 +921,7 @@ opencode_probe() {
 		| @base64d | fromjson | .email | strings | select(length > 0)' \
 		"${CODEX_HOME:-$HOME/.codex}/auth.json" 2>/dev/null)" || [[ "$email" != "$codex_email" ]]; then
 		reason='OpenCode is not using the same account as Codex'
-	elif quota="$(codex_probe)" && jq -ce '
+	elif ((SECONDS < deadline)) && quota="$(codex_probe "$((deadline - SECONDS))")" && jq -ce '
 		select(.state == "ok" or .state == "blocked" or .state == "owner_action") | .vendor = "opencode"' <<<"$quota"; then
 		return
 	else
@@ -897,6 +949,14 @@ current_model() {
 		raw="$MODEL"
 		[[ -n "$raw" || -z "$SEAT" ]] || raw="$(gemini_seat_record "$SEAT" | jq -r '.model // ""')" || raw=''
 		model_record "$raw" google; return ;;
+	agy)
+		raw="$MODEL"
+		if [[ -z "$raw" && -n "$SEAT" ]]; then
+			raw="$(gemini_seat_record "$SEAT" |
+				jq -er 'select(.runtime=="agy") | .model | strings | select(length > 0)')" || return 1
+		fi
+		if [[ -z "$raw" ]]; then model_record '' google; else model_record "$raw"; fi
+		return ;;
 	grok) model_record "$MODEL" xai; return ;;
 	opencode)
 		if [[ -n "$MODEL" ]]; then
@@ -949,6 +1009,40 @@ except (sqlite3.Error, OSError) as error:
 PY
 }
 
+agy_probe() {
+	local model="$1" provider="$2" raw
+	raw="$(agent_command agy agy usage --json)" || return 1
+	jq -cse --arg model "$model" --arg provider "$provider" --argjson now "$(now_epoch)" \
+		--argjson short "$SHORT_ONLY_REMAINING_PCT" '
+		def normalize: ascii_downcase | gsub("[^a-z0-9]+"; "-") | sub("^-"; "") | sub("-$"; "");
+		($model | normalize | sub("-(minimal|low|medium|high|max|thinking|fast)$"; "")) as $family
+		| if any(.[]; (.result.status // .status // "SUCCESS") != "SUCCESS" or .event == "error" or (.result.error // "") != "")
+		  then error("Antigravity refused the usage request") else . end
+		| (map(.command.data.groups // .result.command.data.groups // empty) | last) as $groups
+		| [$groups[]?
+		   | select($model == "" or
+		       ((.description // "" | normalize | "-" + . + "-") | contains("-" + $family + "-")))
+		   | .buckets[]?] as $buckets
+		| if ($buckets | length) == 0 then error("no usage group for the selected model")
+		  elif any($buckets[]; (.remaining_fraction | type) != "number") then error("missing remaining_fraction")
+		  else $buckets end
+		| map({limit_id:(.window // .id), remaining_pct:(.remaining_fraction * 100),
+		       used_pct:((1 - .remaining_fraction) * 100),
+		       resets_at:(.reset_time | if type != "string" or startswith("1970-01-01T00:00:00") then null else . end)}
+		    | .seconds_to_reset = (if .resets_at == null then null else
+		        ((.resets_at | sub("\\.[0-9]+";"") | sub("\\+00:00$";"Z") | fromdateiso8601) - $now) end))
+		| min_by(.remaining_pct) as $tight
+		| ($tight.remaining_pct <= 0) as $blocked
+		| {vendor:$provider, agent:"agy", runtime:"agy", login:"agy-usage",
+		   state:(if $blocked then "blocked" else "ok" end),
+		   verdict:(if $blocked then "wait" elif $tight.remaining_pct < $short then "short_only" else "go" end),
+		   buckets:., tightest_window:$tight, blocking:(if $blocked then $tight else null end)}
+		' <<<"$raw" 2>"$SCRATCH/command.err" || {
+		printf '%s: agent agy usage --json failed parsing usage: %s\n' "$PROG" "$(cat "$SCRATCH/command.err")" >&2
+		return 1
+	}
+}
+
 usage_windows() {
 	local agent="$1" provider="$2" command
 	case "$agent" in
@@ -983,18 +1077,16 @@ usage_windows() {
 	}
 }
 
-# Writes QUOTA, rather than returning it in a subshell, so provider caches survive.
+# Stores the quota report for the current agent.
 agent_quota() {
-	local agent="$1" provider="$2" model="${3:-}" seat="${4:-}" key raw
-	key="$agent:$provider"
-	[[ "$agent" != cursor && "$agent" != gemini ]] || key="$agent:$seat:$model"
-	if [[ -n "${QUOTA_CACHE[$key]+yes}" ]]; then QUOTA="${QUOTA_CACHE[$key]}"; return; fi
-	QUOTA_CACHE[$key]='{"state":"unreadable","verdict":"unknown","reason":"quota read failed"}'
+	local agent="$1" provider="$2" model="${3:-}" seat="${4:-}" raw
+
 	case "$agent" in
 	codex) QUOTA="$(codex_probe)" ;;
 	claude-code) QUOTA="$(claude_probe)" ;;
 	cursor) QUOTA="$(cursor_probe "$seat" "$model")" ;;
 	gemini) QUOTA="$(gemini_probe "$seat" "$model")" ;;
+	agy) QUOTA="$(agy_probe "$model" "$provider")" || return 1 ;;
 	grok)
 		raw="$(agent_command grok grok usage --json)" || return 1
 		QUOTA="$(usage_windows "$agent" "$provider" <<<"$raw")" || return 1
@@ -1006,22 +1098,15 @@ agent_quota() {
 		QUOTA="$(usage_windows "$agent" "$provider" <<<"$raw")" || return 1
 		;;
 	openclaw)
-		# One status command supplies every provider, including other-model candidates.
-		if [[ -n "$OPENCLAW_USAGE" ]]; then raw="$OPENCLAW_USAGE"
-		elif ((OPENCLAW_USAGE_FAILED)); then return 1
-		else
-			raw="$(agent_command openclaw openclaw status --usage --json)" || { OPENCLAW_USAGE_FAILED=1; return 1; }
-			OPENCLAW_USAGE="$raw"
-		fi
+		raw="$(agent_command openclaw openclaw status --usage --json)" || return 1
 		QUOTA="$(usage_windows "$agent" "$provider" <<<"$raw")" || return 1
 		;;
 	esac
 	if [[ "$(jq -r '.state' <<<"$QUOTA")" == unreadable || "$(jq -r '.state' <<<"$QUOTA")" == needs_auth ]]; then
 		printf '%s: agent %s command %s failed: %s\n' "$PROG" "$agent" \
-			"$(case "$agent" in codex) printf 'codex app-server account/rateLimits/read' ;; cursor) printf 'Cursor GetCurrentPeriodUsage' ;; gemini) printf 'Gemini quota read' ;; opencode) printf 'OpenCode quota read' ;; *) printf 'claude get_usage' ;; esac)" \
+			"$(case "$agent" in codex) printf 'codex app-server account/rateLimits/read' ;; cursor) printf 'Cursor GetCurrentPeriodUsage' ;; gemini) printf 'Gemini quota read' ;; opencode) printf 'OpenCode quota read' ;; claude-code) printf 'Claude OAuth usage / get_usage' ;; *) printf 'quota read' ;; esac)" \
 			"$(jq -r '.reason' <<<"$QUOTA")" >&2
 	fi
-	QUOTA_CACHE[$key]="$QUOTA"
 }
 
 agent_read() {
@@ -1053,180 +1138,192 @@ agent_read() {
 	return "$code"
 }
 
-agent_models() {
-	local agent="$1" raw status fallbacks models record seat='' seats=()
+routing_table() {
+	local file="${XDG_CONFIG_HOME:-$HOME/.config}/sno/agent-harness-routing.toml"
+	if [[ ! -e "$file" && ! -L "$file" ]]; then
+		# The built-in group has two equal weights.
+		if ((RANDOM % 2)); then printf '%s\n' '{"models":{},"order":["codex","claude-code"]}'
+		else printf '%s\n' '{"models":{},"order":["claude-code","codex"]}'; fi
+		return
+	fi
+	command -v python3 >/dev/null || {
+		printf '%s:1: reading the routing table requires Python 3.11 or newer\n' "$file" >&2
+		return 2
+	}
+	python3 - "$file" "$FROM" <<'PY'
+import json, math, pathlib, random, re, sys
+
+path, caller = sys.argv[1:]
+try:
+    import tomllib
+except ImportError:
+    sys.exit(f"{path}:1: reading the routing table requires Python 3.11 or newer")
+
+agents = {"claude-code", "codex", "agy", "grok", "hermes", "opencode"}
+try:
+    source = pathlib.Path(path).read_text(encoding="utf-8")
+except (OSError, UnicodeError) as error:
+    sys.exit(f"{path}:1: {error}")
+try:
+    config = tomllib.loads(source)
+except (ValueError, RecursionError) as error:
+    match = re.search(r"\(at line (\d+), column \d+\)$", str(error))
+    line = getattr(error, "lineno", None) or (match[1] if match else len(source.splitlines()) or 1)
+    sys.exit(f"{path}:{line}: {error}")
+
+def invalid(reason, key, start=0):
+    # tomllib reports syntax locations. Find the offending declaration for schema errors.
+    key = re.escape(key)
+    pattern = rf"^[^#\n]*?(?<![\w\"'-])(?:\"{key}\"|'{key}'|{key})[ \t]*[=.\]]"
+    match = re.search(pattern, source[start:], re.MULTILINE)
+    position = start + (match.start() if match else 0)
+    sys.exit(f"{path}:{source.count(chr(10), 0, position) + 1}: {reason}")
+
+for key in config.keys() - {"agents", "routes"}:
+    invalid(f"unknown section {key!r}", key)
+models = {}
+definitions = config.get("agents", {})
+if not isinstance(definitions, dict):
+    invalid("agents must be a table", "agents")
+for agent, definition in definitions.items():
+    if agent not in agents:
+        invalid(f"unknown agent {agent!r}", agent)
+    if not isinstance(definition, dict) or definition.keys() - {"model"}:
+        invalid(f"expected a model table for {agent!r}", agent)
+    if "model" in definition:
+        model = definition["model"]
+        if not isinstance(model, str) or not model.strip():
+            invalid(f"model for {agent!r} must be a nonblank string", agent)
+        models[agent] = model
+
+routes = config.get("routes")
+if not isinstance(routes, dict) or "default" not in routes:
+    invalid("expected [routes] with a default row", "routes")
+section = re.search(r"^\s*\[\s*[\"']?routes[\"']?\s*\]", source, re.MULTILINE)
+for name, row in routes.items():
+    start = section.end() if section else 0
+    declaration = re.search(r"(?m)^[ \t]*[\"']?" + re.escape(name) + r"[\"']?[ \t]*=", source[start:])
+    if declaration:
+        start += declaration.start()
+    if name != "default" and name not in agents:
+        invalid(f"unknown agent {name!r}", name, start)
+    if not isinstance(row, list):
+        invalid(f"route {name!r} must be an array", name, start)
+    for index, group in enumerate(row):
+        if group == "default" and name != "default" and index == len(row) - 1:
+            continue
+        if not isinstance(group, dict) or not group:
+            invalid(f"route {name!r} needs weighted groups and an optional trailing default", name, start)
+        for agent, weight in group.items():
+            if agent not in agents:
+                invalid(f"unknown agent {agent!r}", agent, start)
+            if (type(weight) not in (int, float) or weight <= 0
+                    or (isinstance(weight, float) and not math.isfinite(weight))):
+                invalid(f"weight for {agent!r} must be positive and finite", agent, start)
+
+row = routes.get(caller, routes["default"])
+if row and row[-1] == "default":
+    row = row[:-1] + routes["default"]
+order = {}
+for group in row:
+    # Independent exponential draws give weighted order without replacement.
+    for agent in sorted(group, key=lambda agent: math.log(random.expovariate(1)) - math.log(group[agent])):
+        order.setdefault(agent, None)
+print(json.dumps({"models": models, "order": list(order)}))
+PY
+}
+
+tied_model() {
+	local agent="$1" table="$2" tied
+	tied="$(jq -r --arg agent "$agent" '.models[$agent] // ""' <<<"$table")"
 	case "$agent" in
-	claude-code) model_record '' anthropic ;;
-	codex) model_record '' openai ;;
-	gemini) model_record '' google ;;
-	grok) model_record '' xai ;;
-	opencode) opencode_model ;;
-	cursor)
-		if [[ "$FROM" == cursor ]]; then
-			seat="$SEAT"
-		else
-			for record in "${SNO_REACH_ROOT:-$HOME/.local/state/sno-reach}"/*/reachable.json; do
-				[[ -f "$record" ]] || continue
-				if jq -e '.harness=="cursor" or .channel=="cursor-ide"' "$record" >/dev/null 2>&1; then
-					seats+=("$(basename -- "$(dirname -- "$record")")")
-				fi
-			done
-			((${#seats[@]} == 1)) || return 1
-			seat="${seats[0]}"
-		fi
-		raw="$(SEAT="$seat" current_model cursor)" || return 1
-		jq -c --arg seat "$seat" '. + (if $seat=="" then {} else {seat:$seat} end)' <<<"$raw"
-		;;
-	hermes)
-		raw="$(agent_command hermes hermes fallback list)" || return 1
-		awk '/Primary:|^[[:space:]]*[0-9]+\./ {model=$2; provider=$4; sub(/\)$/, "", provider); print model "\t" provider}' <<<"$raw" |
-			while IFS=$'\t' read -r model provider; do model_record "$model" "$provider"; done
-		;;
-	openclaw)
-		status="$(agent_command openclaw openclaw models status --json)" || return 1
-		fallbacks="$(agent_command openclaw openclaw models fallbacks list --json)" || return 1
-		models="$(agent_command openclaw openclaw models list --json)" || return 1
-		raw="$(jq -nre --argjson status "$status" --argjson fallbacks "$fallbacks" --argjson models "$models" '
-			[$status.defaultModel, $fallbacks.fallbacks[], ($models.models[] | select(.available==true) | .key)]
-			| reduce .[] as $m ([]; if index($m)!=null then . else .+[$m] end) | .[]')" || return 1
-		while IFS= read -r model; do model_record "$model"; done <<<"$raw"
-		;;
+	claude-code) model_record "$tied" anthropic ;;
+	codex) model_record "$tied" openai ;;
+	opencode) if [[ -n "$tied" ]]; then model_record "$tied"; else opencode_model; fi ;;
+	hermes) [[ -n "$tied" ]] && model_record "$tied" ;;
+	*) [[ -n "$tied" ]] && model_record "$tied" | jq -c --arg model "$tied" '.model=$model' ;;
 	esac
 }
 
-handoff_order() {
-	local file="${XDG_CONFIG_HOME:-$HOME/.config}/sno/models.toml" default='claude-code,codex,cursor,gemini,grok,opencode,hermes,openclaw' value
-	value="$default"
-	if [[ -f "$file" ]]; then
-		value="$(awk '
-			/^[[:space:]]*\[/ { models=($0 ~ /^[[:space:]]*\[models\][[:space:]]*(#.*)?$/); next }
-			models && /^[[:space:]]*handoff_order[[:space:]]*=/ {
-				value=$0; sub(/^[^=]*=[[:space:]]*/, "", value); quote=substr(value,1,1)
-				if (quote!="\"" && quote!=sprintf("%c",39)) exit 2
-				value=substr(value,2); end=index(value,quote)
-				if (!end || substr(value,end+1)!~/^[[:space:]]*(#.*)?$/) exit 2
-				print substr(value,1,end-1); exit
-			}' "$file")" || die "cannot read quoted handoff_order from $file"
-		value="${value:-$default}"
-	fi
-	jq -cn --arg value "$value" '$value | split(",") | map(gsub("^\\s+|\\s+$";""))'
-}
-
 pick_candidate() {
-	local agent="$1" entry="$2" in_place="$3" provider vendor verdict='' reason='' detail='' cli login rc=0
+	local agent="$1" entry="$2" provider model vendor verdict='' reason='' detail='' cli="$1"
 	provider="$(jq -r '.provider' <<<"$entry")"
-	vendor="$(model_vendor "$provider" "$(jq -r '.model // ""' <<<"$entry")")"
-	cli="$agent"
-	case "$agent" in claude-code) cli=claude ;; cursor) cli=cursor-agent ;; esac
-	# Gemini runs the Antigravity CLI, or the Gemini CLI where agy is absent.
-	if [[ "$agent" == gemini ]] && command -v agy >/dev/null; then cli=agy; fi
+	model="$(jq -r '.model // ""' <<<"$entry")"
+	vendor="$(model_vendor "$provider" "$model")"
+	[[ "$agent" != claude-code ]] || cli=claude
 	if ! command -v "$cli" >/dev/null; then
-		printf '%s: agent %s command lookup failed: CLI not on PATH\n' "$PROG" "$agent" >&2
+		reason='unavailable' detail="$cli command not found on PATH"
+		printf '%s: agent %s command lookup failed: %s\n' "$PROG" "$agent" "$detail" >&2
+	elif ! agent_quota "$agent" "$provider" "$model"; then
 		reason='unavailable'
-		detail="$cli command not found on PATH"
-	elif [[ "$agent" == cursor ]]; then
-		login=cli-file CURSOR_LOGIN_REASON=''
-		[[ "$(uname -s)" != Darwin ]] || login='cli-keychain'
-		cursor_read_token "$login" || rc=$?
-		rm -f -- "$SCRATCH/cursor-token"
-		if ((rc != 0)); then
-			reason='unavailable'
-			detail="${CURSOR_LOGIN_REASON:-Cursor $login login not found}"
-		fi
-	fi
-	if [[ -z "$reason" ]] && ! agent_quota "$agent" "$provider" "$(jq -r '.model // ""' <<<"$entry")" "$(jq -r '.seat // ""' <<<"$entry")"; then
-		reason='unavailable'
-		if grep -qiE 'Named models unavailable|ActionRequiredError' "$SCRATCH/command.err"; then
-			reason='no-quota'
-			QUOTA_CACHE["$agent:$provider"]='{"state":"blocked","verdict":"wait"}'
-		fi
-	elif [[ -z "$reason" ]]; then
+	elif [[ "$PICK" == review && -z "$vendor" ]]; then
+		reason='unknown vendor'
+	else
 		verdict="$(jq -r '.verdict' <<<"$QUOTA")"
-		if [[ "$verdict" == unknown || "$verdict" == needs_auth ]]; then
+		case "$verdict" in
+		wait | owner_action) reason='no-quota' ;;
+		go | short_only)
+			if ! jq -e '(.tightest_window.used_pct | type) == "number"' <<<"$QUOTA" >/dev/null; then
+				reason='unavailable' detail='no readable quota window'
+				printf '%s: agent %s quota read failed: %s\n' "$PROG" "$agent" "$detail" >&2
+			elif [[ "$PICK" == review && "$vendor" == "$AUTHOR_VENDOR" ]]; then reason='same-vendor'; fi ;;
+		*)
 			reason='unavailable'
-			[[ "$agent" != cursor ]] || detail="$(jq -r '.reason // "Cursor quota unreadable"' <<<"$QUOTA")"
-			if [[ "$agent" == opencode ]]; then
-				reason='quota unreadable'
-				detail="$(jq -r '.reason' <<<"$QUOTA")"
-			fi
-		elif [[ "$vendor" == "$FROM_VENDOR" ]]; then reason='same-vendor'
-		elif [[ "$verdict" == wait || "$verdict" == owner_action ]]; then reason='no-quota'
-		fi
+			detail="$(jq -r '.reason // "quota not available"' <<<"$QUOTA")"
+			if [[ "$agent" == opencode ]]; then reason='quota unreadable'; fi
+			if [[ "$verdict" != unknown && "$verdict" != needs_auth ]]; then
+				printf '%s: agent %s quota read failed: %s (%s)\n' "$PROG" "$agent" "$detail" "$verdict" >&2
+			fi ;;
+		esac
 	fi
 	if [[ -n "$reason" ]]; then
 		jq -cn --argjson entry "$entry" --arg agent "$agent" --arg vendor "$vendor" --arg reason "$reason" \
 			--arg detail "$detail" --arg verdict "$verdict" \
 			'$entry+{agent:$agent,vendor:$vendor,reason:$reason}
-			 + (if $agent=="cursor" and $detail!="" then {detail:$detail}
-			    elif $agent=="opencode" then {verdict:$verdict} + (if $detail!="" then {detail:$detail} else {} end)
-			    else {} end)' >>"$SCRATCH/skipped"
+			 + (if $detail!="" then {detail:$detail} else {} end)
+			 + (if $agent=="opencode" then {verdict:$verdict} else {} end)' >>"$SCRATCH/skipped"
 	else
 		jq -cn --argjson entry "$entry" --arg agent "$agent" --arg vendor "$vendor" \
-			--argjson in_place "$in_place" --arg verdict "$verdict" \
-			'$entry+{agent:$agent,vendor:$vendor,in_place:$in_place,verdict:$verdict}' >>"$SCRATCH/candidates"
+			--arg verdict "$verdict" '$entry+{agent:$agent,vendor:$vendor,in_place:false,verdict:$verdict}' >>"$SCRATCH/candidates"
 	fi
 }
 
 agent_pick() {
-	local sender current from_json order agent entries entry in_place record receiver_model reason
-	agent_read "$FROM" >"$SCRATCH/sender" || true
-	sender="$(cat "$SCRATCH/sender")"
-	if ! jq -e 'has("model_vendor")' <<<"$sender" >/dev/null; then
-		jq --arg purpose "$PICK" '.operation="pick" | .purpose=$purpose' <<<"$sender"
-		return 3
-	fi
-	FROM_VENDOR="$(jq -r '.model_vendor' <<<"$sender")"
-	current="$(jq -c '{model,provider}' <<<"$sender")"
-	from_json="$(jq -c '{agent,model,provider,vendor:.model_vendor,verdict:.vendor.verdict}' <<<"$sender")"
-	order="$(handoff_order)"
-	while IFS= read -r agent; do
-		case "$agent" in claude-code | codex | cursor | gemini | grok | opencode | hermes | openclaw) ;;
-		*) printf '%s: unknown agent in handoff_order ignored: %s\n' "$PROG" "$agent" >&2 ;;
-		esac
-	done < <(jq -r '.[]' <<<"$order")
-	order="$(jq -c 'map(select(.=="claude-code" or .=="codex" or .=="cursor" or .=="gemini" or .=="grok" or .=="opencode" or .=="hermes" or .=="openclaw"))' <<<"$order")"
-	: >"$SCRATCH/candidates"; : >"$SCRATCH/skipped"
-	# Load each model list once; sender's list also serves its review position.
-	local -A lists=()
-	local -a walk=()
-	if [[ "$PICK" == handoff && ( "$FROM" == hermes || "$FROM" == openclaw ) ]]; then walk+=("$FROM"); fi
-	while IFS= read -r agent; do
-		[[ "$PICK" != handoff || "$agent" != "$FROM" ]] || continue
-		walk+=("$agent")
-	done < <(jq -r '.[]' <<<"$order")
-	for agent in "${walk[@]}"; do
-		in_place=false
-		[[ "$PICK" != handoff || "$agent" != "$FROM" ]] || in_place=true
-		if [[ -n "${lists[$agent]+yes}" ]]; then entries="${lists[$agent]}"
-		elif entries="$(agent_models "$agent")" && [[ -n "$entries" ]]; then lists[$agent]="$entries"
+	local table order agent entry from_json=null current provider vendor current_model_id AUTHOR_VENDOR=''
+	table="$(routing_table)" || return 2
+	order="$(jq -c '.order' <<<"$table")"
+	if [[ -n "$FROM" ]]; then
+		if [[ -n "$MODEL$SEAT" ]] && current="$(current_model "$FROM")" &&
+			jq -e '.model != null' <<<"$current" >/dev/null; then :
 		else
-			reason='unavailable'
-			[[ "$agent" != opencode ]] || reason="$OPENCODE_MODEL_UNKNOWN"
-			jq -cn --arg agent "$agent" --arg reason "$reason" \
-				'{agent:$agent,model:null,provider:null,vendor:null,reason:$reason}' >>"$SCRATCH/skipped"
-			continue
+			current="$(tied_model "$FROM" "$table")" || current='{"model":null,"provider":""}'
 		fi
-		if [[ "$agent" == "$FROM" ]]; then
-			entries="$(jq -cs --argjson current "$current" 'map(select({model,provider}!=$current)) | .[]' <<<"$entries")"
-		elif [[ "$agent" == hermes || "$agent" == openclaw ]]; then
-			# A uniquely recorded seat supplies current state; never guess a newest session.
-			local -a seats=()
-			for record in "${SNO_REACH_STATE_ROOT:-$HOME/.local/state/sno-reach}"/*/transcript.json; do
-				[[ -f "$record" ]] || continue
-				if jq -e --arg agent "$agent" '.runtime==$agent' "$record" >/dev/null 2>&1; then
-					seats+=("$(basename -- "$(dirname -- "$record")")")
-				fi
-			done
-			if ((${#seats[@]} == 1)) && receiver_model="$(SEAT="${seats[0]}" current_model "$agent")"; then
-				entries="$(printf '%s\n%s\n' "$receiver_model" "$entries" | jq -cs '
-					reduce .[] as $m ([]; if index($m)!=null then . else .+[$m] end) | .[]')"
+		provider="$(jq -r '.provider' <<<"$current")"
+		current_model_id="$(jq -r '.model // ""' <<<"$current")"
+		vendor="$(model_vendor "$provider" "$current_model_id")"
+		from_json="$(jq -c --arg agent "$FROM" --arg vendor "$vendor" '.+{agent:$agent,vendor:$vendor,verdict:null}' <<<"$current")"
+		if [[ "$PICK" == review ]]; then
+			AUTHOR_VENDOR="$vendor"
+			[[ -z "$AUTHOR_MODEL" ]] || AUTHOR_VENDOR="$(model_vendor '' "$AUTHOR_MODEL")"
+			if [[ -z "$AUTHOR_VENDOR" ]]; then
+				printf '%s: review from %s: unknown author vendor\n' "$PROG" "$FROM" >&2
+				jq -n --argjson from "$from_json" --argjson order "$order" \
+					'{ok:false,operation:"pick",purpose:"review",from:$from,order:$order,
+					  reason:"unknown author vendor",candidates:[],skipped:[],chosen:null}'
+				return 3
 			fi
 		fi
-		while IFS= read -r entry; do
-			[[ -n "$entry" ]] || continue
-			pick_candidate "$agent" "$entry" "$in_place"
-		done <<<"$entries"
-	done
+	fi
+	: >"$SCRATCH/candidates"; : >"$SCRATCH/skipped"
+	while IFS= read -r agent; do
+		[[ "$PICK" != handoff || "$agent" != "$FROM" ]] || continue
+		if entry="$(tied_model "$agent" "$table")"; then
+			pick_candidate "$agent" "$entry"
+		else
+			jq -cn --arg agent "$agent" \
+				'{agent:$agent,model:null,provider:null,vendor:null,reason:"no model tied"}' >>"$SCRATCH/skipped"
+		fi
+	done < <(jq -r '.[]' <<<"$order")
 	jq -n --arg purpose "$PICK" --argjson from "$from_json" --argjson order "$order" \
 		--slurpfile candidates "$SCRATCH/candidates" --slurpfile skipped "$SCRATCH/skipped" \
 		'{ok:true,operation:"pick",purpose:$purpose,from:$from,order:$order,
@@ -1238,7 +1335,7 @@ agent_pick() {
 VENDOR="both"
 FORMAT=""
 QUIET=0
-AGENT='' SEAT='' MODEL='' PICK='' FROM='' VENDOR_SET=0
+AGENT='' SEAT='' MODEL='' PICK='' FROM='' AUTHOR_MODEL='' VENDOR_SET=0
 
 while (($# > 0)); do
 	case "$1" in
@@ -1253,11 +1350,11 @@ while (($# > 0)); do
 		VENDOR="${1#*=}"
 		shift
 		;;
-	--agent | --seat | --model | --pick | --from)
+	--agent | --seat | --model | --pick | --from | --author-model)
 		[[ $# -ge 2 && -n "$2" && "$2" != --* ]] || die "$1 needs a value"
 		case "$1" in
 		--agent) AGENT="$2" ;; --seat) SEAT="$2" ;; --model) MODEL="$2" ;;
-		--pick) PICK="$2" ;; --from) FROM="$2" ;;
+		--pick) PICK="$2" ;; --from) FROM="$2" ;; --author-model) AUTHOR_MODEL="$2" ;;
 		esac
 		shift 2
 		;;
@@ -1305,22 +1402,30 @@ trap 'rm -rf -- "$SCRATCH" 2>/dev/null || true' EXIT
 if [[ -n "$AGENT" || -n "$PICK" ]]; then
 	[[ "$VENDOR_SET" == 0 && "$FORMAT" != human ]] || die "--agent/--pick use JSON and cannot be combined with --vendor/--human"
 	[[ -z "$AGENT" || -z "$PICK" ]] || die "choose --agent or --pick"
-	for id in "$AGENT" "$FROM"; do
-		case "$id" in '' | claude-code | codex | cursor | gemini | grok | opencode | hermes | openclaw) ;;
-		*) die "unknown agent: $id" ;;
-		esac
-	done
 	if [[ -n "$PICK" ]]; then
-		[[ "$PICK" == handoff || "$PICK" == review ]] || die "--pick must be handoff or review"
-		[[ -n "$FROM" ]] || die "--pick requires --from"
+		case "$PICK" in review | handoff | pair) ;; *) die "--pick must be handoff, review, or pair" ;; esac
+		case "$FROM" in
+		'') [[ "$PICK" == pair ]] || die "--pick $PICK requires --from" ;;
+		claude-code | codex | agy | grok | opencode | hermes) ;;
+		*) die "unknown routing agent: $FROM" ;;
+		esac
+		[[ -z "$AUTHOR_MODEL" || "$PICK" == review ]] || die "--author-model requires --pick review"
 		agent_pick
 	else
-		[[ -z "$FROM" ]] || die "--from requires --pick"
+		case "$AGENT" in
+		claude-code | codex | agy | cursor | gemini | grok | opencode | hermes | openclaw) ;;
+		*) die "unknown agent: $AGENT" ;;
+		esac
+		[[ -z "$FROM$AUTHOR_MODEL" ]] || die "--from and --author-model require --pick"
+		if [[ "$AGENT" == agy && -z "$MODEL$SEAT" ]]; then
+			table="$(routing_table)" || exit 2
+			MODEL="$(jq -r '.models.agy // ""' <<<"$table")"
+		fi
 		agent_read "$AGENT"
 	fi
 	exit 0
 fi
-[[ -z "$FROM$MODEL" && ( -z "$SEAT" || "$VENDOR" == cursor || "$VENDOR" == google ) ]] || die "--from/--seat/--model require --agent or --pick"
+[[ -z "$FROM$MODEL$AUTHOR_MODEL" && ( -z "$SEAT" || "$VENDOR" == cursor || "$VENDOR" == google ) ]] || die "--from/--seat/--model/--author-model require --agent or --pick"
 
 results=()
 [[ "$VENDOR" == "codex" || "$VENDOR" == "both" ]] && results+=("$(codex_probe)")
