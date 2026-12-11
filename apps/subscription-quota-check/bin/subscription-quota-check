@@ -368,10 +368,11 @@ claude_probe() {
 				select(length == 1) | .[0] as $usage
 				| [$usage | to_entries[] | select(.key != "extra_usage" and (.value | type) == "object")
 				   | select((.value.utilization | type) == "number")] as $windows
-				| [$windows[] | {kind:.key, percent:.value.utilization, resets_at:.value.resets_at}]
-				| select(length > 0)
-				| max_by(.percent) as $binding
-				| map(.is_active = (. == $binding)) as $limits
+				| (if ($usage | has("limits")) then $usage.limits | arrays
+				   else [$windows[] | {kind:.key, percent:.value.utilization, resets_at:.value.resets_at}]
+				   | select(length > 0)
+				   | max_by(.percent) as $binding
+				   | map(.is_active = (. == $binding)) end) as $limits
 				| {rate_limits: (($windows | from_entries | {five_hour, seven_day}) + {extra_usage:$usage.extra_usage, $limits})}' \
 				"$SCRATCH/claude-oauth.json" 2>/dev/null)"; then
 				claude_unreadable "Claude OAuth usage response has no readable quota windows"
