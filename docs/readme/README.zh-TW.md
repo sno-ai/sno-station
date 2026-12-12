@@ -88,7 +88,7 @@ sno reach pair "Fix the login redirect"
 peer-review this
 ```
 
-審查會在一個沒看過這段對話的全新工作階段進行。只要你有兩個 agent，就由另一個來審。審查不一定會找到問題，但它一次又一次找出原作者沒看見的問題。[了解 `peer-review` 怎麼運作 →](https://github.com/sno-ai/sno-station-skills/tree/main/skills/J-peer-review-and-audit/peer-review)
+審查會在一個沒看過這段對話的全新工作階段進行。只要你有兩個 agent，就由另一個來審。審查不一定會找到問題，但它一次又一次找出原作者沒看見的問題。[了解 `peer-review` 怎麼運作 →](https://github.com/sno-ai/agent-skills/tree/main/skills/J-peer-review-and-audit/peer-review)
 
 **現在就按個 star。下次凌晨兩點 agent 又卡住的時候，你會想知道這東西在哪裡。**
 
@@ -227,7 +227,7 @@ sno reach pair "Fix the login redirect"
 
 兩個都在 tmux 視窗裡跑，你可以打開來看。已登入兩種不同的 agent 時，各用一個。只有一種時，也會在兩個獨立的工作階段各跑一個，指令會告訴你審查還是由同一家廠商的 agent 做的。
 
-**只跟一個 agent 說話。** 在 Claude Code 裡說 `/cos`，或在 Codex 裡說 `$cos`。這個 agent 就成了你的大管家。它的工作也有人查。一次夜班之後，它會回頭複查各個專案負責人自己批給自己的東西。它遵循的每一條指示都在 [sno-station-skills](https://github.com/sno-ai/sno-station-skills/tree/main/skills/T-delegation-and-work-orders)。
+**只跟一個 agent 說話。** 在 Claude Code 裡說 `/cos`，或在 Codex 裡說 `$cos`。這個 agent 就成了你的大管家。它的工作也有人查。一次夜班之後，它會回頭複查各個專案負責人自己批給自己的東西。它遵循的每一條指示都在 [agent-skills](https://github.com/sno-ai/agent-skills/tree/main/skills/T-delegation-and-work-orders)。
 
 **看誰需要你。**
 
@@ -323,7 +323,7 @@ sno away-brief run
 
 **目前還不行：** 定時任務只會啟動 Claude Code 和 Codex。整台電腦重新開機的情況還沒有做過真實測試。
 
-[開始使用 Finish →](../finish.md) · [簡體中文說明](../finish.zh-CN.md) · [`rotate-agent`](https://github.com/sno-ai/sno-station-skills/tree/main/skills/S-communication-and-handoff/rotate-agent)
+[開始使用 Finish →](../finish.md) · [簡體中文說明](../finish.zh-CN.md) · [`rotate-agent`](https://github.com/sno-ai/agent-skills/tree/main/skills/S-communication-and-handoff/rotate-agent)
 
 ---
 
@@ -378,7 +378,7 @@ sno rem-reflect accept <id>
 
 **目前還不行：** 下一則回覆就生效的經驗，目前只在 Claude Code 和 Codex 上運作。
 
-[了解 `rem-reflect` 怎麼運作 →](https://github.com/sno-ai/sno-station-skills/tree/main/skills/R-recursive-self-improvement/rem-reflect)
+[了解 `rem-reflect` 怎麼運作 →](https://github.com/sno-ai/agent-skills/tree/main/skills/R-recursive-self-improvement/rem-reflect)
 
 ---
 
@@ -406,7 +406,7 @@ sno rem-reflect accept <id>
 | 「有個子 agent 連續兩週審了每個 commit。跑了 86 次，只擋下一次。」 | harness 自己審自己，查不出真正的問題。審查者永遠是另一個 harness 裡的另一個模型，作者的聊天內容一點都不帶。 | **Station** · `peer-review` |
 | 「Codex 把每個位元組都當成犯人。」 | 憑空想像的防護、攔截和雜湊，是審查最先刪掉的東西。沒有一次真正觀察到的故障來要求，就什麼都不加。 | **Station** · `less-is-more` |
 
-右欄裡的這些習慣都是技能，由 Sno Station 裝進 Claude Code 和 Codex，放在 [sno-station-skills](https://github.com/sno-ai/sno-station-skills)。它們依賴的記憶、交接和每晚的做夢，就在這個儲存庫。
+右欄裡的這些習慣都是技能，由 Sno Station 裝進 Claude Code 和 Codex，放在 [agent-skills](https://github.com/sno-ai/agent-skills)。它們依賴的記憶、交接和每晚的做夢，就在這個儲存庫。
 
 <a id="install"></a>
 
@@ -594,7 +594,7 @@ sno account claim
 | **Reach** | 訊息不會動到你寫到一半的草稿，agent 壓縮上下文時訊息會等著 | 2.0 新增。已用真實的 Claude Code 和 Codex agent 執行過。 |
 | **Finish** | 定時任務會在你指定的時間啟動 agent | 2.0.2 新增。已用真實的 Claude Code 和 Codex agent 執行過：Linux 上對話開著和關著兩種情況，macOS 上則是在新對話裡。見 [Finish 說明](../finish.md)。 |
 | **Finish** | 被打斷的工作繼續做，任務在壓縮後依然保留 | 2.0 新增。已用真實的 Claude Code 和 Codex agent 執行過。 |
-| **Learn** | Self Learning 和[小隊技能](https://github.com/sno-ai/sno-station-skills) | 由 `sno setup` 安裝。夜間工作已在乾淨的 Linux 機器上執行過。 |
+| **Learn** | Self Learning 和[小隊技能](https://github.com/sno-ai/agent-skills) | 由 `sno setup` 安裝。夜間工作已在乾淨的 Linux 機器上執行過。 |
 | **Learn** | 批准的經驗，下一則回覆就生效 | 2.0 新增。已用真實的 Claude Code 和 Codex agent 執行過。 |
 | **安裝** | 一行指令安裝 | `sno setup` 會裝好以上全部內容。已在乾淨的 Linux 機器上驗證。 |
 | **安裝** | 在你的 agent 裡說「Sno onboard」 | 已可使用。安裝後會開始，你說出口時也會開始。 |
