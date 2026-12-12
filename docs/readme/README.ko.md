@@ -89,7 +89,7 @@ sno reach pair "Fix the login redirect"
 peer-review this
 ```
 
-검토자는 그 대화를 본 적 없는 새 세션에서 일합니다. 에이전트가 둘이면 작업한 쪽이 아닌 다른 쪽이 검토합니다. 검토가 매번 문제를 찾는 것은 아닙니다. 그래도 작성자가 볼 수 없었던 문제를 계속 찾아냅니다. [`peer-review`가 작동하는 방식 →](https://github.com/sno-ai/sno-station-skills/tree/main/skills/J-peer-review-and-audit/peer-review)
+검토자는 그 대화를 본 적 없는 새 세션에서 일합니다. 에이전트가 둘이면 작업한 쪽이 아닌 다른 쪽이 검토합니다. 검토가 매번 문제를 찾는 것은 아닙니다. 그래도 작성자가 볼 수 없었던 문제를 계속 찾아냅니다. [`peer-review`가 작동하는 방식 →](https://github.com/sno-ai/agent-skills/tree/main/skills/J-peer-review-and-audit/peer-review)
 
 **지금 스타를 눌러 두세요. 다음에 새벽 2시에 에이전트가 멈춰 서면, 이게 어디 있었는지 찾고 싶어질 겁니다.**
 
@@ -228,7 +228,7 @@ sno reach pair "Fix the login redirect"
 
 둘 다 tmux 창에서 돌아가므로 열어서 지켜볼 수 있습니다. 서로 다른 에이전트 두 개에 로그인되어 있으면 종류별로 하나씩 붙습니다. 하나만 있어도 별도의 세션 두 개로 짝이 만들어지고, 검토가 같은 계열 안에서 이루어졌다고 명령이 알려 줍니다.
 
-**에이전트 하나하고만 이야기하세요.** Claude Code에서는 `/cos`, Codex에서는 `$cos`라고 말하세요. 그 에이전트가 여러분의 비서실장이 됩니다. 비서실장도 점검을 받습니다. 야간 근무가 끝나면 프로젝트 리드들이 스스로 내린 승인을 다시 살펴봅니다. 비서실장이 따르는 모든 지시문은 [sno-station-skills](https://github.com/sno-ai/sno-station-skills/tree/main/skills/T-delegation-and-work-orders)에 있습니다.
+**에이전트 하나하고만 이야기하세요.** Claude Code에서는 `/cos`, Codex에서는 `$cos`라고 말하세요. 그 에이전트가 여러분의 비서실장이 됩니다. 비서실장도 점검을 받습니다. 야간 근무가 끝나면 프로젝트 리드들이 스스로 내린 승인을 다시 살펴봅니다. 비서실장이 따르는 모든 지시문은 [agent-skills](https://github.com/sno-ai/agent-skills/tree/main/skills/T-delegation-and-work-orders)에 있습니다.
 
 **누가 여러분을 기다리는지 확인하세요.**
 
@@ -324,7 +324,7 @@ sno away-brief run
 
 **아직 안 되는 것:** 예약으로 시작할 수 있는 에이전트는 Claude Code와 Codex뿐입니다. 컴퓨터 전체를 재시작하는 경우는 아직 실제로 테스트하지 않았습니다.
 
-[Finish 사용 시작하기 →](../finish.md) · [중국어 안내](../finish.zh-CN.md) · [`rotate-agent`](https://github.com/sno-ai/sno-station-skills/tree/main/skills/S-communication-and-handoff/rotate-agent)
+[Finish 사용 시작하기 →](../finish.md) · [중국어 안내](../finish.zh-CN.md) · [`rotate-agent`](https://github.com/sno-ai/agent-skills/tree/main/skills/S-communication-and-handoff/rotate-agent)
 
 ---
 
@@ -379,7 +379,7 @@ sno rem-reflect accept <id>
 
 **아직 안 되는 것:** 교훈이 다음 답변부터 적용되는 기능은 Claude Code와 Codex에서만 됩니다.
 
-[`rem-reflect`가 작동하는 방식 →](https://github.com/sno-ai/sno-station-skills/tree/main/skills/R-recursive-self-improvement/rem-reflect)
+[`rem-reflect`가 작동하는 방식 →](https://github.com/sno-ai/agent-skills/tree/main/skills/R-recursive-self-improvement/rem-reflect)
 
 ---
 
@@ -407,7 +407,7 @@ sno rem-reflect accept <id>
 | “검토용 서브에이전트가 2주 동안 커밋을 전부 확인했어요. 86번 중 딱 한 번 막았고요.” | 하네스가 자기 자신을 검토하면 진짜 문제는 나오지 않습니다. 검토자는 항상 다른 하네스의 다른 모델이며, 작성자의 대화는 전혀 받지 않습니다. | **Station** · `peer-review` |
 | “Codex는 바이트 하나하나를 범죄자 취급해요.” | 추측으로 넣은 안전장치, 차단 로직, 해시는 검토가 가장 먼저 지우는 것입니다. 실제 실패를 관찰했고 그 실패를 막는 데 필요할 때만 넣습니다. | **Station** · `less-is-more` |
 
-오른쪽 열의 습관은 스킬입니다. Sno Station이 Claude Code와 Codex에 설치하고, [sno-station-skills](https://github.com/sno-ai/sno-station-skills)에서 관리합니다. 이 스킬들이 기대는 메모리, 인수인계, 밤마다 꾸는 꿈은 이 저장소에 있습니다.
+오른쪽 열의 습관은 스킬입니다. Sno Station이 Claude Code와 Codex에 설치하고, [agent-skills](https://github.com/sno-ai/agent-skills)에서 관리합니다. 이 스킬들이 기대는 메모리, 인수인계, 밤마다 꾸는 꿈은 이 저장소에 있습니다.
 
 <a id="install"></a>
 
@@ -595,7 +595,7 @@ sno account claim
 | **Reach** | 메시지는 쓰던 초안을 건드리지 않고, 에이전트가 대화를 압축하는 동안 기다림 | 2.0의 새 기능입니다. 실제 Claude Code와 Codex에서 실행했습니다. |
 | **Finish** | 예약 작업이 정해 둔 시간에 에이전트를 시작 | 2.0.2의 새 기능입니다. 실제 Claude Code와 Codex로 실행했습니다. Linux에서는 대화가 열린 경우와 닫힌 경우, macOS에서는 새 대화에서 실행했습니다. [Finish 안내](../finish.md)를 보세요. |
 | **Finish** | 중단된 작업을 이어 가고 대화를 압축해도 진행 중인 작업이 남음 | 2.0의 새 기능입니다. 실제 Claude Code와 Codex에서 실행했습니다. |
-| **Learn** | Self Learning과 [팀 스킬](https://github.com/sno-ai/sno-station-skills) | `sno setup`으로 설치합니다. 깨끗한 Linux 컴퓨터에서 야간 작업을 실행했습니다. |
+| **Learn** | Self Learning과 [팀 스킬](https://github.com/sno-ai/agent-skills) | `sno setup`으로 설치합니다. 깨끗한 Linux 컴퓨터에서 야간 작업을 실행했습니다. |
 | **Learn** | 승인한 교훈을 다음 답변부터 적용 | 2.0의 새 기능입니다. 실제 Claude Code와 Codex에서 실행했습니다. |
 | **설치** | 명령 하나로 설치 | `sno setup`이 위의 모든 것을 설치합니다. 깨끗한 Linux 컴퓨터에서 검증했습니다. |
 | **설치** | 에이전트에게 “Sno onboard”라고 말해 온보딩 시작 | 사용 가능합니다. 설치 후 시작되며, 직접 말해도 시작됩니다. |

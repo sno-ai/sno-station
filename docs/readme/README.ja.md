@@ -89,7 +89,7 @@ sno reach pair "Fix the login redirect"
 peer-review this
 ```
 
-レビュアーは、その会話を一度も見ていない新しいセッションで動きます。エージェントが 2 種類あれば、必ず別のエージェントです。レビューが毎回問題を見つけるわけではありません。それでも、書いた本人には見えなかった問題を見つけ続けます。[`peer-review` の仕組み →](https://github.com/sno-ai/sno-station-skills/tree/main/skills/J-peer-review-and-audit/peer-review)
+レビュアーは、その会話を一度も見ていない新しいセッションで動きます。エージェントが 2 種類あれば、必ず別のエージェントです。レビューが毎回問題を見つけるわけではありません。それでも、書いた本人には見えなかった問題を見つけ続けます。[`peer-review` の仕組み →](https://github.com/sno-ai/agent-skills/tree/main/skills/J-peer-review-and-audit/peer-review)
 
 **いまスターを付けておいてください。次に午前 2 時にエージェントが止まったとき、これがどこにあったか知りたくなります。**
 
@@ -228,7 +228,7 @@ sno reach pair "Fix the login redirect"
 
 どちらも tmux のウィンドウで動くので、開いて様子を見られます。種類の違うエージェント 2 つにサインインしていれば、それぞれ 1 つずつ付きます。1 つだけでも、別々の 2 つのセッションでペアを組み、レビューが同じ系統の中にとどまったことをコマンドが伝えます。
 
-**話しかける相手を 1 つにする。** Claude Code では `/cos`、Codex では `$cos` と伝えます。そのエージェントがあなたの参謀役になります。仕切る側もチェックを受けます。夜のシフトのあと、参謀役はプロジェクトリードが自分で自分に出した承認を見直します。従う指示はすべて [sno-station-skills](https://github.com/sno-ai/sno-station-skills/tree/main/skills/T-delegation-and-work-orders) にあります。
+**話しかける相手を 1 つにする。** Claude Code では `/cos`、Codex では `$cos` と伝えます。そのエージェントがあなたの参謀役になります。仕切る側もチェックを受けます。夜のシフトのあと、参謀役はプロジェクトリードが自分で自分に出した承認を見直します。従う指示はすべて [agent-skills](https://github.com/sno-ai/agent-skills/tree/main/skills/T-delegation-and-work-orders) にあります。
 
 **誰があなたを待っているか見る。**
 
@@ -324,7 +324,7 @@ sno away-brief run
 
 **まだできないこと：** 時刻を指定したタスクが起動するのは Claude Code と Codex だけです。コンピューター全体の再起動は、まだ実機でテストしていません。
 
-[Finish を使い始める →](../finish.md) · [中国語の説明](../finish.zh-CN.md) · [`rotate-agent`](https://github.com/sno-ai/sno-station-skills/tree/main/skills/S-communication-and-handoff/rotate-agent)
+[Finish を使い始める →](../finish.md) · [中国語の説明](../finish.zh-CN.md) · [`rotate-agent`](https://github.com/sno-ai/agent-skills/tree/main/skills/S-communication-and-handoff/rotate-agent)
 
 ---
 
@@ -379,7 +379,7 @@ sno rem-reflect accept <id>
 
 **まだできないこと：** 教訓が次の返答から効くのは Claude Code と Codex です。
 
-[`rem-reflect` の仕組み →](https://github.com/sno-ai/sno-station-skills/tree/main/skills/R-recursive-self-improvement/rem-reflect)
+[`rem-reflect` の仕組み →](https://github.com/sno-ai/agent-skills/tree/main/skills/R-recursive-self-improvement/rem-reflect)
 
 ---
 
@@ -407,7 +407,7 @@ sno rem-reflect accept <id>
 | 「レビュー役のサブエージェントが 2 週間、全コミットを見た。86 回も動いて、止めたのはたった 1 件。」 | ハーネスが自分自身をレビューしても、本物の問題は見つかりません。レビュアーはいつも別のハーネスの別のモデルで、書いた側のチャットは一切渡しません。 | **Station** · `peer-review` |
 | 「Codex は 1 バイト残らず犯罪者扱いする。」 | 推測で入れた安全策、ブロッカー、ハッシュは、レビューが真っ先に削るものです。実際に観測された失敗が求めない限り、何も入りません。 | **Station** · `less-is-more` |
 
-右の列の習慣はスキルです。Sno Station が Claude Code と Codex にインストールし、[sno-station-skills](https://github.com/sno-ai/sno-station-skills) で管理しています。それらが頼るメモリ、引き継ぎ、毎晩の夢見は、このリポジトリにあります。
+右の列の習慣はスキルです。Sno Station が Claude Code と Codex にインストールし、[agent-skills](https://github.com/sno-ai/agent-skills) で管理しています。それらが頼るメモリ、引き継ぎ、毎晩の夢見は、このリポジトリにあります。
 
 <a id="install"></a>
 
@@ -595,7 +595,7 @@ sno account claim
 | **Reach** | メッセージは書きかけの下書きに触れず、エージェントがコンテキストを圧縮している間は待つ | 2.0 の新機能。実際の Claude Code と Codex のエージェントで動作済み |
 | **Finish** | 時刻を指定したタスクが、その時刻にエージェントを起動 | 2.0.2 の新機能。実際の Claude Code と Codex のエージェントで動作済み。Linux では会話が開いている場合と閉じている場合、macOS では新しい会話で確認。[Finish ガイド](../finish.md) を参照。 |
 | **Finish** | 中断された作業が続き、タスクが圧縮のあとも残る | 2.0 の新機能。実際の Claude Code と Codex のエージェントで動作済み |
-| **Learn** | Self Learning と[チームのスキル](https://github.com/sno-ai/sno-station-skills) | `sno setup` でインストールされます。夜間ジョブはクリーンな Linux マシンで動作済み |
+| **Learn** | Self Learning と[チームのスキル](https://github.com/sno-ai/agent-skills) | `sno setup` でインストールされます。夜間ジョブはクリーンな Linux マシンで動作済み |
 | **Learn** | 承認した教訓が次の返答から効く | 2.0 の新機能。実際の Claude Code と Codex のエージェントで動作済み |
 | **インストール** | コマンド 1 つでインストール | `sno setup` が上記すべてをインストールします。クリーンな Linux マシンで実証済み |
 | **インストール** | エージェントの中での「Sno onboard」 | 利用可能。インストール後に始まり、話しかけても始まります |
