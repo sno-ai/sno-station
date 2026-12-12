@@ -94,7 +94,7 @@ Deshalb übernimmt in jedem der folgenden Teile ein zweiter Agent einen Teil der
 peer-review this
 ```
 
-Der Reviewer arbeitet in einer frischen Sitzung, die das Gespräch nie gesehen hat. Sobald Sie zwei Agenten haben, prüft der andere. Ein Review findet nicht immer ein Problem. Es findet aber immer wieder die, die der Autor nicht sehen konnte. [So funktioniert `peer-review` →](https://github.com/sno-ai/sno-station-skills/tree/main/skills/J-peer-review-and-audit/peer-review)
+Der Reviewer arbeitet in einer frischen Sitzung, die das Gespräch nie gesehen hat. Sobald Sie zwei Agenten haben, prüft der andere. Ein Review findet nicht immer ein Problem. Es findet aber immer wieder die, die der Autor nicht sehen konnte. [So funktioniert `peer-review` →](https://github.com/sno-ai/agent-skills/tree/main/skills/J-peer-review-and-audit/peer-review)
 
 **Geben Sie jetzt einen Stern. Wenn das nächste Mal um 2 Uhr nachts ein Agent hängen bleibt, wollen Sie wissen, wo das hier war.**
 
@@ -233,7 +233,7 @@ sno reach pair "Fix the login redirect"
 
 Beide laufen in tmux-Fenstern, die Sie öffnen und beobachten können. Sind zwei verschiedene Agenten angemeldet, bekommen Sie von jedem einen. Ist es nur einer, bekommen Sie das Paar trotzdem, in zwei getrennten Sitzungen, und der Befehl sagt Ihnen, dass die Prüfung beim selben Anbieter geblieben ist.
 
-**Nur mit einem Agenten sprechen.** Sagen Sie `/cos` in Claude Code oder `$cos` in Codex. Dieser Agent wird Ihr Stabschef. Auch er wird kontrolliert: Nach einer Nachtschicht geht er die Freigaben noch einmal durch, die sich die Projektleads selbst erteilt haben. Jede Anweisung, die er befolgt, steht in [sno-station-skills](https://github.com/sno-ai/sno-station-skills/tree/main/skills/T-delegation-and-work-orders).
+**Nur mit einem Agenten sprechen.** Sagen Sie `/cos` in Claude Code oder `$cos` in Codex. Dieser Agent wird Ihr Stabschef. Auch er wird kontrolliert: Nach einer Nachtschicht geht er die Freigaben noch einmal durch, die sich die Projektleads selbst erteilt haben. Jede Anweisung, die er befolgt, steht in [agent-skills](https://github.com/sno-ai/agent-skills/tree/main/skills/T-delegation-and-work-orders).
 
 **Sehen, wer Sie braucht.**
 
@@ -329,7 +329,7 @@ sno away-brief run
 
 **Noch nicht:** Geplante Aufgaben starten nur Claude Code und Codex. Ein vollständiger Neustart des Computers wurde noch nicht in einem echten Lauf getestet.
 
-[Finish verwenden →](../finish.md) · [Anleitung auf Chinesisch](../finish.zh-CN.md) · [`rotate-agent`](https://github.com/sno-ai/sno-station-skills/tree/main/skills/S-communication-and-handoff/rotate-agent)
+[Finish verwenden →](../finish.md) · [Anleitung auf Chinesisch](../finish.zh-CN.md) · [`rotate-agent`](https://github.com/sno-ai/agent-skills/tree/main/skills/S-communication-and-handoff/rotate-agent)
 
 ---
 
@@ -384,7 +384,7 @@ Ohne Ihre Freigabe ändert sich nichts.
 
 **Noch nicht:** Lektionen ab der nächsten Antwort funktionieren nur in Claude Code und Codex.
 
-[So funktioniert `rem-reflect` →](https://github.com/sno-ai/sno-station-skills/tree/main/skills/R-recursive-self-improvement/rem-reflect)
+[So funktioniert `rem-reflect` →](https://github.com/sno-ai/agent-skills/tree/main/skills/R-recursive-self-improvement/rem-reflect)
 
 ---
 
@@ -412,7 +412,7 @@ Ohne Ihre Freigabe ändert sich nichts.
 | „Ein Subagent hat zwei Wochen lang jeden Commit geprüft. 86 Läufe. Genau einen hat er gestoppt.“ | Eine Harness, die sich selbst prüft, findet nichts Echtes. Der Reviewer ist immer ein anderes Modell in einer anderen Harness und kennt nichts vom Chat des Autors. | **Station** · `peer-review` |
 | „Codex behandelt jedes Byte wie einen Verbrecher.“ | Spekulative Schutzmaßnahmen, Sperren und Hashes sind das Erste, was das Review löscht. Nichts kommt hinein, ohne dass ein beobachteter Fehler es verlangt. | **Station** · `less-is-more` |
 
-Die Gewohnheiten in der rechten Spalte sind Skills. Sno Station installiert sie in Claude Code und Codex, gepflegt werden sie in [sno-station-skills](https://github.com/sno-ai/sno-station-skills). Das Gedächtnis, die Übergabe und das nächtliche Träumen, auf die sie sich stützen, stecken in diesem Repository.
+Die Gewohnheiten in der rechten Spalte sind Skills. Sno Station installiert sie in Claude Code und Codex, gepflegt werden sie in [agent-skills](https://github.com/sno-ai/agent-skills). Das Gedächtnis, die Übergabe und das nächtliche Träumen, auf die sie sich stützen, stecken in diesem Repository.
 
 <a id="install"></a>
 
@@ -599,7 +599,7 @@ Einen Update-Schritt gibt es nicht: `sno` aktualisiert sich selbst, wenn es ein 
 | **Reach** | Nachrichten lassen Ihren halb geschriebenen Entwurf unberührt und warten, während ein Agent seinen Kontext komprimiert | Neu in 2.0. Mit echten Agenten von Claude Code und Codex gelaufen. |
 | **Finish** | Geplante Aufgaben starten einen Agenten zur genannten Zeit | Neu in 2.0.2. Mit echten Agenten von Claude Code und Codex gelaufen: unter Linux mit offener und geschlossener Unterhaltung, unter macOS in einer neuen Unterhaltung. Siehe die [Finish-Anleitung](../finish.md). |
 | **Finish** | Unterbrochene Arbeit geht weiter, und eine Aufgabe übersteht das Komprimieren | Neu in 2.0. Mit echten Agenten von Claude Code und Codex gelaufen. |
-| **Learn** | Self Learning und die [Skills für das Team](https://github.com/sno-ai/sno-station-skills) | Von `sno setup` installiert. Der nächtliche Job lief auf einer sauberen Linux-Maschine. |
+| **Learn** | Self Learning und die [Skills für das Team](https://github.com/sno-ai/agent-skills) | Von `sno setup` installiert. Der nächtliche Job lief auf einer sauberen Linux-Maschine. |
 | **Learn** | Eine freigegebene Lektion wirkt bei der nächsten Antwort | Neu in 2.0. Mit echten Agenten von Claude Code und Codex gelaufen. |
 | **Installation** | Installation mit einem Befehl | `sno setup` installiert alles oben Genannte. Auf einer sauberen Linux-Maschine nachgewiesen. |
 | **Installation** | „Sno onboard“ in Ihrem Agenten | Verfügbar. Startet nach der Installation oder wenn Sie es sagen. |

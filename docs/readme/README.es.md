@@ -93,7 +93,7 @@ Por eso cada una de estas piezas se apoya en un segundo agente:
 peer-review this
 ```
 
-El revisor trabaja en una sesión nueva que nunca vio la conversación, y es un agente distinto siempre que tengas dos. Una revisión no siempre encuentra un problema. Pero sigue encontrando los que el autor no podía ver. [Cómo funciona `peer-review` →](https://github.com/sno-ai/sno-station-skills/tree/main/skills/J-peer-review-and-audit/peer-review)
+El revisor trabaja en una sesión nueva que nunca vio la conversación, y es un agente distinto siempre que tengas dos. Una revisión no siempre encuentra un problema. Pero sigue encontrando los que el autor no podía ver. [Cómo funciona `peer-review` →](https://github.com/sno-ai/agent-skills/tree/main/skills/J-peer-review-and-audit/peer-review)
 
 **Dale una estrella ahora. La próxima vez que un agente se te quede parado a las 2 de la madrugada, querrás saber dónde estaba esto.**
 
@@ -232,7 +232,7 @@ sno reach pair "Fix the login redirect"
 
 Los dos corren en ventanas de tmux que puedes abrir y mirar. Con sesión iniciada en dos agentes distintos, tienes uno de cada uno. Con uno solo, sigues teniendo la pareja en dos sesiones separadas, y el comando te avisa de que la revisión se quedó en la misma familia.
 
-**Habla con un solo agente.** Di `/cos` en Claude Code, o `$cos` en Codex. Ese agente pasa a ser tu jefe de gabinete. También se revisa su trabajo: después de un turno de noche repasa las aprobaciones que los líderes de proyecto se dieron a sí mismos. Todas las instrucciones que sigue están en [sno-station-skills](https://github.com/sno-ai/sno-station-skills/tree/main/skills/T-delegation-and-work-orders).
+**Habla con un solo agente.** Di `/cos` en Claude Code, o `$cos` en Codex. Ese agente pasa a ser tu jefe de gabinete. También se revisa su trabajo: después de un turno de noche repasa las aprobaciones que los líderes de proyecto se dieron a sí mismos. Todas las instrucciones que sigue están en [agent-skills](https://github.com/sno-ai/agent-skills/tree/main/skills/T-delegation-and-work-orders).
 
 **Mira quién te necesita.**
 
@@ -328,7 +328,7 @@ sno away-brief run
 
 **Aún no:** las tareas programadas solo arrancan Claude Code y Codex. Un reinicio completo de la computadora aún no se ha probado en una ejecución real.
 
-[Empieza a usar Finish →](../finish.md) · [Guía en chino](../finish.zh-CN.md) · [`rotate-agent`](https://github.com/sno-ai/sno-station-skills/tree/main/skills/S-communication-and-handoff/rotate-agent)
+[Empieza a usar Finish →](../finish.md) · [Guía en chino](../finish.zh-CN.md) · [`rotate-agent`](https://github.com/sno-ai/agent-skills/tree/main/skills/S-communication-and-handoff/rotate-agent)
 
 ---
 
@@ -383,7 +383,7 @@ Si no aceptas una propuesta, no se aplica.
 
 **Aún no:** las lecciones que se aplican desde la próxima respuesta solo funcionan en Claude Code y Codex.
 
-[Cómo funciona `rem-reflect` →](https://github.com/sno-ai/sno-station-skills/tree/main/skills/R-recursive-self-improvement/rem-reflect)
+[Cómo funciona `rem-reflect` →](https://github.com/sno-ai/agent-skills/tree/main/skills/R-recursive-self-improvement/rem-reflect)
 
 ---
 
@@ -411,7 +411,7 @@ Si no aceptas una propuesta, no se aplica.
 | «Un subagente revisor comprobó cada commit durante dos semanas. De 86 ejecuciones, frenó justo un commit.» | Un harness que se revisa a sí mismo no encuentra nada de verdad. El revisor siempre es un modelo distinto en un harness distinto, sin nada del chat del autor. | **Station** · `peer-review` |
 | «Codex trata cada byte como si fuera un delincuente.» | Las salvaguardas especulativas, los bloqueos y los hashes son lo primero que borra la revisión. Nada entra sin un fallo observado que justifique añadirlo. | **Station** · `less-is-more` |
 
-Los hábitos de la columna derecha son habilidades que Sno Station instala en Claude Code y Codex y que se mantienen en [sno-station-skills](https://github.com/sno-ai/sno-station-skills). En este repositorio están la memoria, el relevo y el sueño nocturno en los que se apoyan.
+Los hábitos de la columna derecha son habilidades que Sno Station instala en Claude Code y Codex y que se mantienen en [agent-skills](https://github.com/sno-ai/agent-skills). En este repositorio están la memoria, el relevo y el sueño nocturno en los que se apoyan.
 
 <a id="install"></a>
 
@@ -599,7 +599,7 @@ No hay paso de actualización: `sno` se actualiza solo cuando encuentra una vers
 | **Reach** | Los mensajes no tocan tu borrador a medias y esperan mientras un agente compacta su contexto | Nuevo en 2.0. Se probó con agentes reales de Claude Code y Codex. |
 | **Finish** | Las tareas programadas arrancan un agente a la hora que dijiste | Nuevo en 2.0.2. Se probó con agentes reales de Claude Code y Codex, en Linux con la conversación abierta y cerrada, y en macOS en una conversación nueva. Consulta la [guía de Finish](../finish.md). |
 | **Finish** | El trabajo interrumpido continúa, y una tarea sobrevive a la compactación | Nuevo en 2.0. Se probó con agentes reales de Claude Code y Codex. |
-| **Learn** | Self Learning y las [habilidades del equipo](https://github.com/sno-ai/sno-station-skills) | Lo instala `sno setup`. El trabajo nocturno se ejecutó en una máquina Linux limpia. |
+| **Learn** | Self Learning y las [habilidades del equipo](https://github.com/sno-ai/agent-skills) | Lo instala `sno setup`. El trabajo nocturno se ejecutó en una máquina Linux limpia. |
 | **Learn** | Una lección aprobada funciona desde la próxima respuesta | Nuevo en 2.0. Se probó con agentes reales de Claude Code y Codex. |
 | **Instalación** | Instalación con un solo comando | `sno setup` instala todo lo anterior. Se probó en una máquina Linux limpia. |
 | **Instalación** | «Sno onboard» dentro de tu agente | Disponible. Arranca tras la instalación o cuando lo dices. |
