@@ -1,4 +1,4 @@
-// Generated from sno-station-skills-core/registry.yaml at 52c902964b0173406f9328b9322b1a79df43dbcd; entries for skills outside that registry are kept as they were.
+// Generated from the predecessor of agent-skills/registry.yaml at 52c902964b0173406f9328b9322b1a79df43dbcd; entries for skills outside that registry are kept as they were.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
