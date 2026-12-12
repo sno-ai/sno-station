@@ -94,7 +94,7 @@ Chaque partie ci-dessous s'appuie donc sur un deuxième agent :
 peer-review this
 ```
 
-La relecture se fait dans une nouvelle session qui n'a jamais vu la conversation. Si vous avez deux agents, c'est l'autre qui relit. Une relecture ne trouve pas toujours un problème. Mais elle trouve régulièrement ceux que l'auteur ne pouvait pas voir. [Comment fonctionne `peer-review` →](https://github.com/sno-ai/sno-station-skills/tree/main/skills/J-peer-review-and-audit/peer-review)
+La relecture se fait dans une nouvelle session qui n'a jamais vu la conversation. Si vous avez deux agents, c'est l'autre qui relit. Une relecture ne trouve pas toujours un problème. Mais elle trouve régulièrement ceux que l'auteur ne pouvait pas voir. [Comment fonctionne `peer-review` →](https://github.com/sno-ai/agent-skills/tree/main/skills/J-peer-review-and-audit/peer-review)
 
 **Mettez-lui une étoile maintenant. La prochaine fois qu'un agent se bloquera à 2 heures du matin, vous voudrez savoir où retrouver ce dépôt.**
 
@@ -233,7 +233,7 @@ sno reach pair "Fix the login redirect"
 
 Les deux tournent dans des fenêtres tmux que vous pouvez ouvrir pour les regarder. Avec deux agents différents connectés, vous en obtenez un de chaque. Avec un seul, vous avez quand même deux agents dans des sessions séparées. La commande vous indique que la relecture s'est faite dans la même famille d'agents.
 
-**Parlez à un seul agent.** Dites `/cos` dans Claude Code, ou `$cos` dans Codex. Cet agent devient votre chef de cabinet. Il est contrôlé lui aussi : après une nuit de travail, il repasse sur les approbations que les responsables de projet se sont accordées eux-mêmes. Toutes les instructions qu'il suit sont dans [sno-station-skills](https://github.com/sno-ai/sno-station-skills/tree/main/skills/T-delegation-and-work-orders).
+**Parlez à un seul agent.** Dites `/cos` dans Claude Code, ou `$cos` dans Codex. Cet agent devient votre chef de cabinet. Il est contrôlé lui aussi : après une nuit de travail, il repasse sur les approbations que les responsables de projet se sont accordées eux-mêmes. Toutes les instructions qu'il suit sont dans [agent-skills](https://github.com/sno-ai/agent-skills/tree/main/skills/T-delegation-and-work-orders).
 
 **Voyez qui a besoin de vous.**
 
@@ -329,7 +329,7 @@ sno away-brief run
 
 **Pas encore :** les tâches planifiées ne démarrent que Claude Code et Codex. Un redémarrage complet de l'ordinateur n'a pas encore fait l'objet d'un vrai test.
 
-[Commencer avec Finish →](../finish.md) · [Guide en chinois](../finish.zh-CN.md) · [`rotate-agent`](https://github.com/sno-ai/sno-station-skills/tree/main/skills/S-communication-and-handoff/rotate-agent)
+[Commencer avec Finish →](../finish.md) · [Guide en chinois](../finish.zh-CN.md) · [`rotate-agent`](https://github.com/sno-ai/agent-skills/tree/main/skills/S-communication-and-handoff/rotate-agent)
 
 ---
 
@@ -384,7 +384,7 @@ Rien ne change sans cet accord.
 
 **Pas encore :** l'application des leçons dès la réponse suivante est disponible uniquement dans Claude Code et Codex.
 
-[Comment fonctionne `rem-reflect` →](https://github.com/sno-ai/sno-station-skills/tree/main/skills/R-recursive-self-improvement/rem-reflect)
+[Comment fonctionne `rem-reflect` →](https://github.com/sno-ai/agent-skills/tree/main/skills/R-recursive-self-improvement/rem-reflect)
 
 ---
 
@@ -412,7 +412,7 @@ Rien ne change sans cet accord.
 | « Un sous-agent chargé de la relecture a vérifié chaque commit pendant deux semaines. 86 passages, un seul commit bloqué. » | Un harness qui se relit ne trouve pas de vrai problème. La relecture se fait toujours avec un autre modèle, dans un autre harness, sans accès à la conversation de l'auteur. | **Station** · `peer-review` |
 | « Codex traite chaque octet comme un criminel. » | La relecture commence par supprimer les garde-fous spéculatifs, les blocages et les hashs. Rien n'est ajouté sans un échec observé qui le justifie. | **Station** · `less-is-more` |
 
-Les habitudes de la colonne de droite sont des compétences. Sno Station les installe dans Claude Code et Codex, et elles sont tenues à jour dans [sno-station-skills](https://github.com/sno-ai/sno-station-skills). La mémoire, la passation et le rêve nocturne sur lesquels elles s'appuient se trouvent dans ce dépôt.
+Les habitudes de la colonne de droite sont des compétences. Sno Station les installe dans Claude Code et Codex, et elles sont tenues à jour dans [agent-skills](https://github.com/sno-ai/agent-skills). La mémoire, la passation et le rêve nocturne sur lesquels elles s'appuient se trouvent dans ce dépôt.
 
 <a id="install"></a>
 
@@ -600,7 +600,7 @@ Il n'y a pas d'étape de mise à jour : `sno` se met à jour lui-même quand il 
 | **Reach** | Les messages ne touchent pas à votre brouillon et attendent pendant qu'un agent compacte son contexte | Nouveau dans la 2.0. Testé avec de vrais agents Claude Code et Codex. |
 | **Finish** | Les tâches planifiées démarrent un agent à l'heure indiquée | Nouveau dans la 2.0.2. Testé avec de vrais agents Claude Code et Codex : sous Linux avec la conversation ouverte et fermée, et sous macOS dans une nouvelle conversation. Voir le [guide Finish](../finish.md). |
 | **Finish** | Le travail interrompu reprend, et une tâche survit à la compaction | Nouveau dans la 2.0. Testé avec de vrais agents Claude Code et Codex. |
-| **Learn** | Self Learning et les [compétences de l'équipe](https://github.com/sno-ai/sno-station-skills) | Installés par `sno setup`. La tâche nocturne a tourné sur une machine Linux vierge. |
+| **Learn** | Self Learning et les [compétences de l'équipe](https://github.com/sno-ai/agent-skills) | Installés par `sno setup`. La tâche nocturne a tourné sur une machine Linux vierge. |
 | **Learn** | Une leçon approuvée s'applique dès la réponse suivante | Nouveau dans la 2.0. Testé avec de vrais agents Claude Code et Codex. |
 | **Installation** | Installation en une commande | `sno setup` installe tout ce qui précède. Vérifié sur une machine Linux vierge. |
 | **Installation** | « Sno onboard » dans votre agent | Disponible. La configuration démarre après l'installation ou quand vous dites ces mots à votre agent. |
