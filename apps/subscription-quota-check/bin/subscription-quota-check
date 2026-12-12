@@ -471,6 +471,9 @@ claude_probe() {
 
 claude_report() {
 	local json="$1" freshness="$2" age="$3" model="$4"
+	# No model named: Claude Code runs its configured default, so judge that model's own limits.
+	[[ -n "$model" ]] || model="${ANTHROPIC_MODEL:-$(jq -r '.model // empty' \
+		"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null)}"
 	printf '%s' "$json" | jq -c \
 		--argjson now "$(now_epoch)" \
 		--argjson short "$SHORT_ONLY_REMAINING_PCT" \
@@ -1367,7 +1370,7 @@ agent_pick() {
 		if [[ "$PICK" == review ]]; then
 			AUTHOR_VENDOR="$vendor"
 			[[ -z "$AUTHOR_MODEL" ]] || AUTHOR_VENDOR="$(model_vendor '' "$AUTHOR_MODEL")"
-			if [[ -z "$AUTHOR_VENDOR" ]]; then
+			if [[ -z "$AUTHOR_VENDOR" || "$AUTHOR_VENDOR" == unknown ]]; then
 				printf '%s: review from %s: unknown author vendor\n' "$PROG" "$FROM" >&2
 				jq -n --argjson from "$from_json" --argjson order "$order" \
 					'{ok:false,operation:"pick",purpose:"review",from:$from,order:$order,
@@ -1396,7 +1399,7 @@ agent_pick() {
 agy_default_model() {
 	local name listed
 	name="$(jq -er '.model | strings | select(length > 0)' \
-		"${GEMINI_CLI_HOME:-$HOME}/.gemini/antigravity-cli/settings.json" 2>/dev/null)" || return 1
+		"$HOME/.gemini/antigravity-cli/settings.json" 2>/dev/null)" || return 1
 	listed="$(agent_command agy agy models)" || return 1
 	awk -F '\t' -v name="$name" '$2 == name { print $1; found = 1; exit } END { exit !found }' <<<"$listed"
 }

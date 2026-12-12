@@ -261,7 +261,17 @@ check 'Claude with Fable full offers Opus and names the window that skips Fable'
   "[$RC,[.candidates[] | [.agent,.model,.verdict]],[.skipped[] | [.model,.reason,.detail]]]" \
   '[0,[["claude-code","claude-opus-5-5","go"]],[["claude-fable-5-2","no-quota","weekly_scoped Fable at 100%"]]]'
 STUB_CLAUDE_PAYLOAD="$WORK/claude-fable-full.json" run --agent claude-code
-check 'Claude with no model named keeps judging every window' "[$RC,.vendor.verdict]" '[1,"wait"]'
+check 'Claude with no model named and no configured default keeps judging every window' "[$RC,.vendor.verdict]" '[1,"wait"]'
+mkdir -p "$HOME/.claude"
+printf '{"model":"opus[1m]"}\n' >"$HOME/.claude/settings.json"
+STUB_CLAUDE_PAYLOAD="$WORK/claude-fable-full.json" run --agent claude-code
+check 'Claude with no model named judges its configured default, so a full Fable limit does not block Opus' \
+  "[$RC,.vendor.verdict]" '[0,"go"]'
+printf '[agents.claude-code]\n[routes]\ndefault = [{claude-code=1}]\n' >"$ROUTING"
+STUB_CLAUDE_PAYLOAD="$WORK/claude-fable-full.json" run --pick handoff --from codex
+check 'A table entry without a model offers Claude on its configured default' \
+  "[[.candidates[] | [.agent,.model]],.skipped]" '[[["claude-code",null]],[]]'
+rm -r "$HOME/.claude"
 cat >"$WORK/bin/agy" <<EOF
 #!/bin/bash
 [[ "\$*" == 'usage --json' ]] || exit 2
@@ -382,6 +392,8 @@ run --pick review --from agy
 check 'Review defaults to the sender model' '[.chosen.agent,.from.model]' '["claude-code","gemini-4-neon-high"]'
 run --pick review --from agy --author-model unidentified
 check 'Review refuses an unknown author vendor' "[$RC,.ok,.reason]" '[3,false,"unknown author vendor"]'
+run --pick review --from agy --author-model opencode/big-pickle
+check 'Review refuses an author model of unknown make' "[$RC,.ok,.reason]" '[3,false,"unknown author vendor"]'
 run --pick pair --from codex
 check 'A strict caller row never uses the default row; untied Grok runs its CLI default model' \
   '[.order,[.candidates[] | [.agent,.model,.vendor]],.skipped]' '[["grok"],[["grok",null,"xai"]],[]]'
