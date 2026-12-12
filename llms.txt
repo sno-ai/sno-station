@@ -39,7 +39,7 @@ This repository has been public since 2026-09-18. Blocks in the README carry a "
 
 ## Related
 
-- https://github.com/sno-ai/sno-station-skills — the skills Sno Station installs: 39 skills in 30 units, each a plain-text SKILL.md
+- https://github.com/sno-ai/agent-skills — the skills Sno Station installs: 39 skills in 30 units, each a plain-text SKILL.md
   with its scripts; its README has the full catalog and one-skill install prompts
 
 ## Vocabulary

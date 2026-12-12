@@ -92,7 +92,7 @@ So every piece below leans on a second agent:
 peer-review this
 ```
 
-The reviewer works in a fresh session that never saw the conversation, and it is a different agent whenever you have two. A review does not always find a problem. It keeps finding the ones the author could not see. [How `peer-review` works →](https://github.com/sno-ai/sno-station-skills/tree/main/skills/J-peer-review-and-audit/peer-review)
+The reviewer works in a fresh session that never saw the conversation, and it is a different agent whenever you have two. A review does not always find a problem. It keeps finding the ones the author could not see. [How `peer-review` works →](https://github.com/sno-ai/agent-skills/tree/main/skills/J-peer-review-and-audit/peer-review)
 
 **Star it now. The next time an agent stalls on you at 2 a.m., you will want to know where this was.**
 
@@ -231,7 +231,7 @@ sno reach pair "Fix the login redirect"
 
 Both run in tmux windows you can open and watch. With two different agents signed in, you get one of each. With only one, you still get the pair in two separate sessions, and the command tells you the review stayed in the same family.
 
-**Talk to one agent only.** Say `/cos` in Claude Code, or `$cos` in Codex. That agent becomes your chief of staff. It gets checked too: after a night shift it goes back over the approvals the project leads gave themselves. Every instruction it follows is in [sno-station-skills](https://github.com/sno-ai/sno-station-skills/tree/main/skills/T-delegation-and-work-orders).
+**Talk to one agent only.** Say `/cos` in Claude Code, or `$cos` in Codex. That agent becomes your chief of staff. It gets checked too: after a night shift it goes back over the approvals the project leads gave themselves. Every instruction it follows is in [agent-skills](https://github.com/sno-ai/agent-skills/tree/main/skills/T-delegation-and-work-orders).
 
 **See who needs you.**
 
@@ -327,7 +327,7 @@ sno away-brief run
 
 **Not yet:** timed tasks start Claude Code and Codex only. A full restart of the computer has not been through a real test.
 
-[Start using Finish →](docs/finish.md) · [中文说明](docs/finish.zh-CN.md) · [`rotate-agent`](https://github.com/sno-ai/sno-station-skills/tree/main/skills/S-communication-and-handoff/rotate-agent)
+[Start using Finish →](docs/finish.md) · [中文说明](docs/finish.zh-CN.md) · [`rotate-agent`](https://github.com/sno-ai/agent-skills/tree/main/skills/S-communication-and-handoff/rotate-agent)
 
 ---
 
@@ -382,7 +382,7 @@ Nothing changes without that accept.
 
 **Not yet:** next-reply lessons run on Claude Code and Codex.
 
-[How `rem-reflect` works →](https://github.com/sno-ai/sno-station-skills/tree/main/skills/R-recursive-self-improvement/rem-reflect)
+[How `rem-reflect` works →](https://github.com/sno-ai/agent-skills/tree/main/skills/R-recursive-self-improvement/rem-reflect)
 
 ---
 
@@ -410,7 +410,7 @@ Nothing changes without that accept.
 | “A reviewer subagent checked every commit for two weeks. 86 runs, it stopped exactly one.” | A harness reviewing itself finds nothing real. The reviewer is always a different model in a different harness, with none of the author's chat. | **Station** · `peer-review` |
 | “Codex treats every byte like a criminal.” | Speculative safeguards, blockers and hashes are the first thing the review deletes. Nothing goes in without an observed failure asking for it. | **Station** · `less-is-more` |
 
-The habits in the right column are skills, installed into Claude Code and Codex by Sno Station and kept in [sno-station-skills](https://github.com/sno-ai/sno-station-skills); the memory, the handoff and the nightly dreaming they rely on are this repository.
+The habits in the right column are skills, installed into Claude Code and Codex by Sno Station and kept in [agent-skills](https://github.com/sno-ai/agent-skills); the memory, the handoff and the nightly dreaming they rely on are this repository.
 
 <a id="install"></a>
 
@@ -598,7 +598,7 @@ There is no update step: `sno` updates itself when it finds a newer release.
 | **Reach** | Messages leave your half-written draft alone, and wait while an agent compacts | New in 2.0; run with real Claude Code and Codex agents |
 | **Finish** | Timed tasks start an agent at the time you named | New in 2.0.2; run with real Claude Code and Codex agents: with the conversation open and closed on Linux, and in a new conversation on macOS. See the [Finish guide](docs/finish.md). |
 | **Finish** | Interrupted work carries on, and a task survives compaction | New in 2.0; run with real Claude Code and Codex agents |
-| **Learn** | Self Learning and the [squad skills](https://github.com/sno-ai/sno-station-skills) | Installed by `sno setup`; the nightly job ran on a clean Linux machine |
+| **Learn** | Self Learning and the [squad skills](https://github.com/sno-ai/agent-skills) | Installed by `sno setup`; the nightly job ran on a clean Linux machine |
 | **Learn** | An approved lesson works on the next reply | New in 2.0; run with real Claude Code and Codex agents |
 | **Install** | One-command install | `sno setup` installs everything above; proven on a clean Linux machine |
 | **Install** | "Sno onboard" inside your agent | Available; it starts after the install, or when you say it |
