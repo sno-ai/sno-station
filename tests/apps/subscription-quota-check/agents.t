@@ -101,6 +101,21 @@ EOF
   check 'Same-vendor takeover uses the tied OpenCode model instead of its own default' \
     "[$RC,.order,.chosen.agent,.chosen.model,.chosen.vendor]" \
     '[0,["opencode"],"opencode","gpt-pinned","openai"]'
+  printf '[agents.opencode]\nmodel=["openai/gpt-6.1-sol","opencode/deepseek-v4.1-flash-free"]\n[routes]\ndefault=[{opencode=1}]\n' >"$ROUTING"
+  sed -e 's/RESET_BLOCKED/1792000000/g' "$STUB_FIXTURES/codex-blocked.json" >"$WORK/codex-blocked.json"
+  STUB_CODEX_PAYLOAD="$WORK/codex-blocked.json" run --pick review --from claude-code
+  check 'OpenCode with its OpenAI model blocked offers its free model, made by DeepSeek' \
+    "[$RC,[.candidates[] | [.agent,.provider,.model,.vendor,.verdict]],[.skipped[] | [.model,.reason]]]" \
+    '[0,[["opencode","opencode","deepseek-v4.1-flash-free","deepseek","go"]],[["gpt-6.1-sol","no-quota"]]]'
+  printf '[agents.opencode]\nmodel="opencode/big-pickle"\n[routes]\ndefault=[{opencode=1}]\n' >"$ROUTING"
+  run --pick review --from claude-code
+  check 'A free model of unknown make is skipped for review' \
+    "[$RC,.candidates,[.skipped[] | [.model,.vendor,.reason]]]" '[0,[],[["big-pickle","unknown","vendor unknown"]]]'
+  run --pick pair
+  check 'A free model of unknown make is skipped for pair' '[.candidates,[.skipped[].reason]]' '[[],["vendor unknown"]]'
+  run --pick handoff --from codex
+  check 'A free model of unknown make is offered for handoff' \
+    '[.chosen.agent,.chosen.model,.chosen.vendor,.chosen.verdict]' '["opencode","big-pickle","unknown","go"]'
   printf '[routes]\ndefault=[{opencode=1}]\n' >"$ROUTING"
   mkdir -p "$WORK/no-opencode"
   for tool in awk bash cat codex date grep grok head jq mkfifo mktemp python3 rm sleep sqlite3 timeout uname; do
@@ -232,6 +247,102 @@ run --agent codex --model gpt-5.6-terra
 check 'Codex reuses quota probe' '[.model,.provider,.model_vendor,.vendor.verdict]' '["gpt-5.6-terra","openai","openai","go"]'
 run --agent claude-code
 check 'Claude fixed vendor with no model' '[.model,.provider,.model_vendor,.vendor.verdict]' '[null,"anthropic","anthropic","go"]'
+# Live shape, 2026-12-11: Fable's own weekly limit is the active, full one.
+jq '.rate_limits.limits |= map(if .kind == "weekly_scoped" then .percent = 100 | .is_active = true else .is_active = false end)' \
+  "$STUB_CLAUDE_PAYLOAD" >"$WORK/claude-fable-full.json"
+cat >"$ROUTING" <<'EOF'
+[agents.claude-code]
+model = ["claude-fable-5-2", "claude-opus-5-5"]
+[routes]
+default = [{claude-code=1}]
+EOF
+STUB_CLAUDE_PAYLOAD="$WORK/claude-fable-full.json" run --pick handoff --from codex
+check 'Claude with Fable full offers Opus and names the window that skips Fable' \
+  "[$RC,[.candidates[] | [.agent,.model,.verdict]],[.skipped[] | [.model,.reason,.detail]]]" \
+  '[0,[["claude-code","claude-opus-5-5","go"]],[["claude-fable-5-2","no-quota","weekly_scoped Fable at 100%"]]]'
+STUB_CLAUDE_PAYLOAD="$WORK/claude-fable-full.json" run --agent claude-code
+check 'Claude with no model named keeps judging every window' "[$RC,.vendor.verdict]" '[1,"wait"]'
+cat >"$WORK/bin/agy" <<EOF
+#!/bin/bash
+[[ "\$*" == 'usage --json' ]] || exit 2
+cat '$STUB_FIXTURES/agy-usage.json'
+EOF
+chmod +x "$WORK/bin/agy"
+cat >"$ROUTING" <<'EOF'
+[agents.agy]
+model = ["claude-sonnet-5-5-low", "gemini-4-neon-high"]
+[routes]
+default = [{agy=1}]
+EOF
+run --pick review --from claude-code
+check 'agy reviewing Claude work offers only its Gemini model' \
+  "[$RC,[.candidates[] | [.agent,.model,.vendor]],[.skipped[] | [.model,.vendor,.reason]]]" \
+  '[0,[["agy","gemini-4-neon-high","google"]],[["claude-sonnet-5-5-low","anthropic","same-vendor"]]]'
+rm "$ROUTING" "$WORK/bin/agy"
+jq -c '.result.rateLimitsByLimitId.codex_bengalfox |= (.primary.usedPercent = 100 | .rateLimitReachedType = "rate_limit_reached")' \
+  "$STUB_CODEX_PAYLOAD" >"$WORK/codex-spark-full.json"
+STUB_CODEX_PAYLOAD="$WORK/codex-spark-full.json" run --agent codex --model gpt-6.2-sol
+check 'A full Spark bucket does not block another Codex model' "[$RC,.vendor.verdict]" '[0,"go"]'
+STUB_CODEX_PAYLOAD="$WORK/codex-spark-full.json" run --agent codex --model gpt-5.3-codex-spark
+check 'A full Spark bucket blocks the Spark model' "[$RC,.vendor.verdict,.vendor.blocking.limit_name]" '[1,"wait","Spark"]'
+# Starter routing table. Installed here: codex, claude, grok and agy fakes; hermes has no seat to
+# report a model; OpenCode's recorded model (acme/active) has no readable quota.
+mkdir -p "$HOME/.gemini/antigravity-cli"
+printf '{"model":"Gemini 4 Neon (High)"}\n' >"$HOME/.gemini/antigravity-cli/settings.json"
+cat >"$WORK/bin/agy" <<EOF
+#!/bin/bash
+case "\$*" in
+'usage --json') cat '$STUB_FIXTURES/agy-usage.json' ;;
+models) printf 'gemini-4-neon-high\tGemini 4 Neon (High)\nclaude-sonnet-5-5-low\tClaude Sonnet 5.5 (Low)\n' ;;
+*) exit 2 ;;
+esac
+EOF
+chmod +x "$WORK/bin/agy"
+same() {
+  if [[ "$2" == "$3" ]]; then passed=$((passed+1)); printf 'ok %s - %s\n' "$((passed+failed))" "$1"
+  else failed=$((failed+1)); printf 'not ok %s - %s: expected %q, got %q\n' "$((passed+failed))" "$1" "$3" "$2"; fi
+}
+table() { OUT="$(python3 -c 'import json,sys,tomllib; print(json.dumps(tomllib.load(open(sys.argv[1],"rb"))))' "$ROUTING")"; }
+written="$("$PROBE" --write-routing 2>/dev/null)"
+same 'No table: the starter table names each kept agent and why the others were left out' "$written" \
+"left out hermes: no model reported (current-model-unknown)
+left out opencode: quota unreadable (OpenCode model is not openai/…)
+wrote $ROUTING
+added codex (its CLI default model)
+added claude-code (its CLI default model)
+added agy (model gemini-4-neon-high)
+added grok (its CLI default model)"
+table
+check 'The starter table ties agy to its default model and puts Codex and Claude first' '[.agents,.routes]' \
+  '[{"codex":{},"claude-code":{},"agy":{"model":"gemini-4-neon-high"},"grok":{}},{"default":[{"codex":1,"claude-code":1},{"agy":1,"grok":1}]}]'
+run --pick review --from codex
+check 'The starter table routes with no untied agent' '[([.candidates[].agent] | sort),[.skipped[] | [.agent,.reason]]]' '[["agy","claude-code","grok"],[["codex","same-vendor"]]]'
+cat >"$ROUTING" <<'EOF'
+# owner's table
+[agents.codex]
+
+[routes]
+default = [
+  { codex = 1 },  # mine
+  { claude-code = 2 },
+]
+codex = [ { claude-code = 1 }, "default" ]
+EOF
+written="$("$PROBE" --write-routing 2>/dev/null | grep -v '^left out')"
+same 'A present table gains only the agents it does not name' "$written" \
+"updated $ROUTING
+added agy (model gemini-4-neon-high)
+added grok (its CLI default model)"
+same 'Every line the owner wrote stays as written' \
+  "$(grep -c -Fx -e '# owner'"'"'s table' -e '  { codex = 1 },  # mine' -e 'codex = [ { claude-code = 1 }, "default" ]' "$ROUTING")" 3
+table
+check 'New agents join the second group of the default row' '[.routes,.agents.agy]' \
+  '[{"default":[{"codex":1},{"claude-code":2,"agy":1,"grok":1}],"codex":[{"claude-code":1},"default"]},{"model":"gemini-4-neon-high"}]'
+cp "$ROUTING" "$WORK/routing-before"
+written="$("$PROBE" --write-routing 2>/dev/null | grep -v '^left out')"
+same 'A second run adds nothing and leaves the file as it was' \
+  "$written $(cmp -s "$ROUTING" "$WORK/routing-before" && printf same)" "unchanged $ROUTING: no new agents same"
+rm -r "$ROUTING" "$WORK/bin/agy" "$HOME/.gemini"
 run --agent openclaw --seat test-claw
 check 'OpenClaw seat uses exact key' '[.model,.provider,.model_vendor,.vendor.tightest_window.used_pct]' '["gpt-5.6-terra","openai","openai",31]'
 export STUB_OPENCLAW_USAGE="$WORK/claw.json"
@@ -272,8 +383,8 @@ check 'Review defaults to the sender model' '[.chosen.agent,.from.model]' '["cla
 run --pick review --from agy --author-model unidentified
 check 'Review refuses an unknown author vendor' "[$RC,.ok,.reason]" '[3,false,"unknown author vendor"]'
 run --pick pair --from codex
-check 'A strict caller row skips an untied model and never uses the default row' \
-  '[.order,.chosen,.skipped[0].reason]' '[["grok"],null,"no model tied"]'
+check 'A strict caller row never uses the default row; untied Grok runs its CLI default model' \
+  '[.order,[.candidates[] | [.agent,.model,.vendor]],.skipped]' '[["grok"],[["grok",null,"xai"]],[]]'
 export STUB_HERMES_ANTHROPIC="$WORK/malformed.json"
 jq '.windows[1].used_percent="broken"' "$STUB_FIXTURES/hermes-usage-anthropic.json" >"$STUB_HERMES_ANTHROPIC"
 run --agent hermes --model claude-sonnet-5
