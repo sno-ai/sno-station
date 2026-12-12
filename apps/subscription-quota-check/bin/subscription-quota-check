@@ -36,6 +36,11 @@ readonly SHORT_ONLY_REMAINING_PCT=20
 # The Antigravity CLI's quota is what its status line last showed; older than this is not a reading.
 readonly GEMINI_QUOTA_MAX_AGE_SEC=900
 readonly OPENCODE_MODEL_UNKNOWN='OpenCode default model not found'
+# True when a limit named for a model (Claude "Fable", Codex "Spark") applies to model id $m.
+readonly SCOPED_JQ='
+	def words: ascii_downcase | gsub("[^a-z0-9]+"; "-") | sub("^-"; "") | sub("-$"; "");
+	def scopes($m): (words) as $w | $w != "" and ("-" + ($m | words) + "-" | contains("-" + $w + "-"));
+'
 
 usage() {
 	cat <<'EOF'
@@ -47,6 +52,7 @@ Usage:
   sno subscription-quota-check --agent <id> [--seat <address>] [--model <model>]
   sno subscription-quota-check --pick handoff|review|pair [--from <id>] [--seat <address>] [--model <model>]
                               [--author-model <model>] --json
+  sno subscription-quota-check --write-routing
   sno subscription-quota-check --vendor cursor [--seat <address>] [--json|--human]
   sno subscription-quota-check --vendor google [--seat <address>] [--json|--human]
 
@@ -66,6 +72,9 @@ Options:
   --from <id>    Sender: claude-code, codex, agy, grok, hermes, or opencode.
                  Omit for --pick pair to use the default row.
   --author-model <m>  In review, avoid this model's vendor. Defaults to the sender.
+  --write-routing  Write the routing table from every installed, signed-in agent with
+                 readable quota; when it exists, only add agents it does not name.
+                 Prints one line per agent added or left out.
   --json         One JSON object on stdout (default when stdout is not a terminal).
   --human        One line per vendor on stdout (default when stdout is a terminal).
   --quiet        Suppress the stderr progress note.
@@ -99,6 +108,7 @@ Notes:
   OPENAI_BASE_URL or on another machine.
   Routing table: ${XDG_CONFIG_HOME:-~/.config}/sno/agent-harness-routing.toml
   (Python 3.11+). Without a file, Codex and Claude Code have equal weight.
+  [agents.<id>] model is one model or an ordered list; the picker tries each in order.
 EOF
 	if [[ -n "${OPENAI_BASE_URL:-}" ]]; then
 		printf '%s\n' '  OPENAI_BASE_URL is configured; its account quota is not measured here.'
@@ -198,7 +208,7 @@ codex_logged_in() {
 
 # Builds the codex vendor object on stdout.
 codex_probe() {
-	local raw="" attempt=0 remaining deadline=$((SECONDS + ${1:-QUOTA_TIMEOUT_SEC}))
+	local model="${2:-}" raw="" attempt=0 remaining deadline=$((SECONDS + ${1:-QUOTA_TIMEOUT_SEC}))
 
 	if ! command -v codex >/dev/null 2>&1; then
 		jq -n '{vendor:"codex",state:"unreadable",verdict:"unknown",
@@ -206,7 +216,9 @@ codex_probe() {
 		return
 	fi
 
-	while ((attempt < 2 && SECONDS < deadline)); do
+	# One read per run: the picker judges several models from the same answer.
+	[[ ! -s "$SCRATCH/codex-rate.json" ]] || raw="$(<"$SCRATCH/codex-rate.json")"
+	while ((attempt < 2 && SECONDS < deadline)) && [[ -z "$raw" ]]; do
 		remaining=$((deadline - SECONDS))
 		raw="$(codex_rpc_read "$remaining")"
 		[[ -n "$raw" ]] && break
@@ -236,11 +248,13 @@ codex_probe() {
 			 reason:("unexpected payload: " + $r)}'
 		return
 	fi
+	printf '%s' "$raw" >"$SCRATCH/codex-rate.json"
 
 	printf '%s' "$raw" | jq -c \
 		--argjson now "$(now_epoch)" \
 		--argjson short "$SHORT_ONLY_REMAINING_PCT" \
-		--arg cli_version "$(codex --version 2>/dev/null | head -1)" '
+		--arg model "$model" \
+		--arg cli_version "$(codex --version 2>/dev/null | head -1)" "$SCOPED_JQ"'
 		def window($w):
 			if $w == null then null
 			else {
@@ -270,7 +284,9 @@ codex_probe() {
 				secondary: window($b.secondary)
 			};
 		.result as $r
-		| ($r.rateLimitsByLimitId // {}) as $all
+		# A bucket named for a model (Spark) limits only that model.
+		| ($r.rateLimitsByLimitId // {} | with_entries(select($model == "" or .value.limitName == null
+			or (.value.limitName | scopes($model))))) as $all
 		| [ $all | to_entries[] | bucket(.value) ] as $buckets
 		| ($buckets | map(select(.blocked))) as $blocked
 		| ($blocked | map(select(.owner_action))) as $owner_action
@@ -339,11 +355,16 @@ claude_unreadable() {
 }
 
 claude_probe() {
-	local json age="" freshness="unknown" fallback_deadline
+	local model="${1:-}" json age="" freshness="unknown" fallback_deadline
 
 	if ! command -v claude >/dev/null 2>&1; then
 		jq -n '{vendor:"claude",state:"unreadable",verdict:"unknown",
 		        reason:"claude command not found on PATH"}'
+		return
+	fi
+	# One read per run: the usage endpoint is rate limited and the picker judges several models.
+	if [[ -s "$SCRATCH/claude-usage.json" ]]; then
+		claude_report "$(<"$SCRATCH/claude-usage.json")" fresh "$(<"$SCRATCH/claude-usage.age")" "$model"
 		return
 	fi
 
@@ -443,13 +464,20 @@ claude_probe() {
 		fi
 
 	fi
+	printf '%s' "$json" >"$SCRATCH/claude-usage.json"
+	printf '%s' "$age" >"$SCRATCH/claude-usage.age"
+	claude_report "$json" "$freshness" "$age" "$model"
+}
 
+claude_report() {
+	local json="$1" freshness="$2" age="$3" model="$4"
 	printf '%s' "$json" | jq -c \
 		--argjson now "$(now_epoch)" \
 		--argjson short "$SHORT_ONLY_REMAINING_PCT" \
 		--arg freshness "$freshness" \
 		--arg age "${age:-}" \
-		--arg cli_version "$(claude --version 2>/dev/null | head -1)" '
+		--arg model "$model" \
+		--arg cli_version "$(claude --version 2>/dev/null | head -1)" "$SCOPED_JQ"'
 		def iso2epoch($t):
 			if $t == null then null
 			else ($t | sub("\\.[0-9]+";"")
@@ -467,8 +495,11 @@ claude_probe() {
 				                   else (iso2epoch($w.resets_at) - $now) end)
 			} end;
 		.rate_limits as $rl
-		| ($rl.limits // []) as $limits
-		| ($limits | map(select(.is_active)) | .[0]) as $binding
+		# For a named model, a per-model weekly limit counts only when it names that model.
+		| [($rl.limits // [])[] | select($model == "" or .kind != "weekly_scoped"
+			or (.scope.model.display_name // "" | scopes($model)))] as $limits
+		| ($limits | map(select(.is_active)) | .[0]
+		   // (if ($limits | length) < ($rl.limits // [] | length) then $limits | max_by(.percent) else null end)) as $binding
 		# is_active names the window that stops you first. When the server names none,
 		# fall back to whichever present window is fullest — never to just the 5-hour one,
 		# which reads "87% left" on a machine that is 73% through its week.
@@ -510,6 +541,7 @@ claude_probe() {
 			           then {limit_id: $binding.kind, used_pct: $binding.percent,
 			                 resets_at: $binding.resets_at,
 			                 seconds_to_reset: (iso2epoch($binding.resets_at) - $now)}
+			                + if $binding.scope.model.display_name then {model: $binding.scope.model.display_name} else {} end
 			           else null end)
 		  } ' 2>/dev/null || claude_unreadable "Claude usage response has unreadable quota values"
 }
@@ -789,6 +821,12 @@ model_vendor() {
 	openai | openai-codex | codex | chatgpt) printf 'openai'; return ;;
 	anthropic | claude) printf 'anthropic'; return ;;
 	custom* | local*) printf 'local:%s' "$provider"; return ;;
+	opencode)
+		case "$model" in
+		deepseek*) printf 'deepseek' ;; nemotron*) printf 'nvidia' ;; mimo*) printf 'xiaomi' ;; hy*) printf 'tencent' ;;
+		*) provider="$(model_vendor '' "$model")"; printf '%s' "${provider:-unknown}" ;;
+		esac
+		return ;;
 	esac
 	if [[ "$model" == */* ]]; then
 		model_vendor "${model%%/*}" "${model#*/}"
@@ -906,8 +944,13 @@ opencode_model() {
 }
 
 opencode_probe() {
-	local provider="$1" email codex_email quota reason deadline=$((SECONDS + QUOTA_TIMEOUT_SEC))
-	if [[ "$provider" != openai ]]; then
+	local provider="$1" model="${2:-}" email codex_email quota reason deadline=$((SECONDS + QUOTA_TIMEOUT_SEC))
+	if [[ "$provider" == opencode && ( "$model" == *-free || "$model" == big-pickle ) ]]; then
+		# Free models have no quota surface; a failure at send is the caller's normal failover.
+		jq -cn '{vendor:"opencode",state:"ok",verdict:"go",no_quota_surface:true,tightest_window:null,
+			reason:"OpenCode free model has no quota surface"}'
+		return
+	elif [[ "$provider" != openai ]]; then
 		reason='OpenCode model is not openai/…'
 	elif ! command -v sqlite3 >/dev/null 2>&1; then
 		reason='OpenCode database unreadable: sqlite3 not installed'
@@ -922,7 +965,7 @@ opencode_probe() {
 		| @base64d | fromjson | .email | strings | select(length > 0)' \
 		"${CODEX_HOME:-$HOME/.codex}/auth.json" 2>/dev/null)" || [[ "$email" != "$codex_email" ]]; then
 		reason='OpenCode is not using the same account as Codex'
-	elif ((SECONDS < deadline)) && quota="$(codex_probe "$((deadline - SECONDS))")" && jq -ce '
+	elif ((SECONDS < deadline)) && quota="$(codex_probe "$((deadline - SECONDS))" "$model")" && jq -ce '
 		select(.state == "ok" or .state == "blocked" or .state == "owner_action") | .vendor = "opencode"' <<<"$quota"; then
 		return
 	else
@@ -1012,7 +1055,12 @@ PY
 
 agy_probe() {
 	local model="$1" provider="$2" raw
-	raw="$(agent_command agy agy usage --json)" || return 1
+	# One read per run: the picker judges several agy models from the same answer.
+	if [[ -s "$SCRATCH/agy-usage.json" ]]; then raw="$(<"$SCRATCH/agy-usage.json")"
+	else
+		raw="$(agent_command agy agy usage --json)" || return 1
+		printf '%s' "$raw" >"$SCRATCH/agy-usage.json"
+	fi
 	jq -cse --arg model "$model" --arg provider "$provider" --argjson now "$(now_epoch)" \
 		--argjson short "$SHORT_ONLY_REMAINING_PCT" '
 		def normalize: ascii_downcase | gsub("[^a-z0-9]+"; "-") | sub("^-"; "") | sub("-$"; "");
@@ -1083,8 +1131,8 @@ agent_quota() {
 	local agent="$1" provider="$2" model="${3:-}" seat="${4:-}" raw
 
 	case "$agent" in
-	codex) QUOTA="$(codex_probe)" ;;
-	claude-code) QUOTA="$(claude_probe)" ;;
+	codex) QUOTA="$(codex_probe '' "$model")" ;;
+	claude-code) QUOTA="$(claude_probe "$model")" ;;
 	cursor) QUOTA="$(cursor_probe "$seat" "$model")" ;;
 	gemini) QUOTA="$(gemini_probe "$seat" "$model")" ;;
 	agy) QUOTA="$(agy_probe "$model" "$provider")" || return 1 ;;
@@ -1092,7 +1140,7 @@ agent_quota() {
 		raw="$(agent_command grok grok usage --json)" || return 1
 		QUOTA="$(usage_windows "$agent" "$provider" <<<"$raw")" || return 1
 		;;
-	opencode) QUOTA="$(opencode_probe "$provider")" ;;
+	opencode) QUOTA="$(opencode_probe "$provider" "$model")" ;;
 	hermes)
 		raw="$(agent_command hermes hermes usage --provider "$provider" --json)" || return 1
 		[[ "$raw" != 'No account usage available'* ]] || raw='{"windows":[]}'
@@ -1193,9 +1241,11 @@ for agent, definition in definitions.items():
         invalid(f"expected a model table for {agent!r}", agent)
     if "model" in definition:
         model = definition["model"]
-        if not isinstance(model, str) or not model.strip():
-            invalid(f"model for {agent!r} must be a nonblank string", agent)
-        models[agent] = model
+        listed = [model] if isinstance(model, str) else model
+        if (not isinstance(listed, list) or not listed
+                or not all(isinstance(item, str) and item.strip() for item in listed)):
+            invalid(f"model for {agent!r} must be a nonblank string or a list of them", agent)
+        models[agent] = list(dict.fromkeys(listed))
 
 routes = config.get("routes")
 if not isinstance(routes, dict) or "default" not in routes:
@@ -1234,16 +1284,22 @@ print(json.dumps({"models": models, "order": list(order)}))
 PY
 }
 
-tied_model() {
+# One model record per line, in the table's order; an empty model is the CLI's own default.
+tied_models() {
 	local agent="$1" table="$2" tied
-	tied="$(jq -r --arg agent "$agent" '.models[$agent] // ""' <<<"$table")"
-	case "$agent" in
-	claude-code) model_record "$tied" anthropic ;;
-	codex) model_record "$tied" openai ;;
-	opencode) if [[ -n "$tied" ]]; then model_record "$tied"; else opencode_model; fi ;;
-	hermes) [[ -n "$tied" ]] && model_record "$tied" ;;
-	*) [[ -n "$tied" ]] && model_record "$tied" | jq -c --arg model "$tied" '.model=$model' ;;
-	esac
+	local -a tied_list
+	mapfile -t tied_list < <(jq -r --arg agent "$agent" '.models[$agent][]?' <<<"$table")
+	((${#tied_list[@]})) || tied_list=('')
+	for tied in "${tied_list[@]}"; do
+		case "$agent" in
+		claude-code) model_record "$tied" anthropic ;;
+		codex) model_record "$tied" openai ;;
+		grok) model_record "$tied" xai ;;
+		opencode) if [[ -n "$tied" ]]; then model_record "$tied"; else opencode_model || return 1; fi ;;
+		hermes) [[ -n "$tied" ]] || return 1; model_record "$tied" ;;
+		*) [[ -n "$tied" ]] || return 1; model_record "$tied" | jq -c --arg model "$tied" '.model=$model' ;;
+		esac
+	done
 }
 
 pick_candidate() {
@@ -1255,16 +1311,20 @@ pick_candidate() {
 	if ! command -v "$cli" >/dev/null; then
 		reason='unavailable' detail="$cli command not found on PATH"
 		printf '%s: agent %s command lookup failed: %s\n' "$PROG" "$agent" "$detail" >&2
+	elif [[ "$PICK" != handoff && ( -z "$vendor" || "$vendor" == unknown ) ]]; then
+		# A model of unknown make may be served by the author's own vendor.
+		reason='vendor unknown'
 	elif ! agent_quota "$agent" "$provider" "$model"; then
 		reason='unavailable'
-	elif [[ "$PICK" == review && -z "$vendor" ]]; then
-		reason='unknown vendor'
 	else
 		verdict="$(jq -r '.verdict' <<<"$QUOTA")"
 		case "$verdict" in
-		wait | owner_action) reason='no-quota' ;;
+		wait | owner_action)
+			reason='no-quota'
+			detail="$(jq -r '.blocking | select(. != null)
+				| [.limit_id, (.model // .limit_name // empty), "at \(.used_pct)%"] | join(" ")' <<<"$QUOTA")" ;;
 		go | short_only)
-			if ! jq -e '(.tightest_window.used_pct | type) == "number"' <<<"$QUOTA" >/dev/null; then
+			if ! jq -e '.no_quota_surface or (.tightest_window.used_pct | type) == "number"' <<<"$QUOTA" >/dev/null; then
 				reason='unavailable' detail='no readable quota window'
 				printf '%s: agent %s quota read failed: %s\n' "$PROG" "$agent" "$detail" >&2
 			elif [[ "$PICK" == review && "$vendor" == "$AUTHOR_VENDOR" ]]; then reason='same-vendor'; fi ;;
@@ -1290,14 +1350,15 @@ pick_candidate() {
 }
 
 agent_pick() {
-	local table order agent entry from_json=null current provider vendor current_model_id AUTHOR_VENDOR=''
+	local table order agent entry entries from_json=null current provider vendor current_model_id AUTHOR_VENDOR=''
 	table="$(routing_table)" || return 2
 	order="$(jq -c '.order' <<<"$table")"
 	if [[ -n "$FROM" ]]; then
 		if [[ -n "$MODEL$SEAT" ]] && current="$(current_model "$FROM")" &&
 			jq -e '.model != null' <<<"$current" >/dev/null; then :
 		else
-			current="$(tied_model "$FROM" "$table")" || current='{"model":null,"provider":""}'
+			# The sender's first model is its default and names the author's vendor.
+			current="$(tied_models "$FROM" "$table")" && current="${current%%$'\n'*}" || current='{"model":null,"provider":""}'
 		fi
 		provider="$(jq -r '.provider' <<<"$current")"
 		current_model_id="$(jq -r '.model // ""' <<<"$current")"
@@ -1318,8 +1379,8 @@ agent_pick() {
 	: >"$SCRATCH/candidates"; : >"$SCRATCH/skipped"
 	while IFS= read -r agent; do
 		[[ "$PICK" != handoff || "$agent" != "$FROM" ]] || continue
-		if entry="$(tied_model "$agent" "$table")"; then
-			pick_candidate "$agent" "$entry"
+		if entries="$(tied_models "$agent" "$table")"; then
+			while IFS= read -r entry; do pick_candidate "$agent" "$entry"; done <<<"$entries"
 		else
 			jq -cn --arg agent "$agent" \
 				'{agent:$agent,model:null,provider:null,vendor:null,reason:"no model tied"}' >>"$SCRATCH/skipped"
@@ -1331,12 +1392,136 @@ agent_pick() {
 		candidates:$candidates,skipped:$skipped,chosen:($candidates[0] // null)}'
 }
 
+# agy's settings name its default model by display name; `agy models` maps it to the id.
+agy_default_model() {
+	local name listed
+	name="$(jq -er '.model | strings | select(length > 0)' \
+		"${GEMINI_CLI_HOME:-$HOME}/.gemini/antigravity-cli/settings.json" 2>/dev/null)" || return 1
+	listed="$(agent_command agy agy models)" || return 1
+	awk -F '\t' -v name="$name" '$2 == name { print $1; found = 1; exit } END { exit !found }' <<<"$listed"
+}
+
+# Starter table from every routed agent that is installed, signed in and has readable quota.
+write_routing() {
+	local file="${XDG_CONFIG_HOME:-$HOME/.config}/sno/agent-harness-routing.toml"
+	local agent cli read state reason model kept='[]'
+	command -v python3 >/dev/null || die "writing the routing table requires Python 3.11 or newer"
+	for agent in codex claude-code agy grok hermes opencode; do
+		cli="$agent" MODEL=''
+		[[ "$agent" != claude-code ]] || cli=claude
+		if ! command -v "$cli" >/dev/null; then
+			printf 'left out %s: %s is not installed\n' "$agent" "$cli"; continue
+		fi
+		if [[ "$agent" == agy ]] && ! MODEL="$(agy_default_model)"; then
+			printf 'left out agy: no default model found in its settings\n'; continue
+		fi
+		read="$(agent_read "$agent")" || true
+		state="$(jq -r '.vendor.state // ""' <<<"$read")"
+		reason="$(jq -r '.vendor.reason // .reason // "no reason given"' <<<"$read")"
+		case "$state" in
+		ok | blocked | owner_action) ;;
+		needs_auth) printf 'left out %s: not signed in (%s)\n' "$agent" "$reason"; continue ;;
+		'') printf 'left out %s: no model reported (%s)\n' "$agent" "$reason"; continue ;;
+		*) printf 'left out %s: quota unreadable (%s)\n' "$agent" "$reason"; continue ;;
+		esac
+		# claude-code, codex and grok keep following their CLI's own default model.
+		case "$agent" in
+		agy) model="$MODEL" ;;
+		opencode) model="$(jq -r '"\(.provider)/\(.model)"' <<<"$read")" ;;
+		*) model='' ;;
+		esac
+		kept="$(jq -c --arg agent "$agent" --arg model "$model" \
+			'. + [{agent:$agent, model:(if $model == "" then null else $model end)}]' <<<"$kept")"
+	done
+	python3 - "$file" "$kept" <<'PY_WRITE' || die "routing table $file was not changed"
+import json, os, pathlib, re, sys, tempfile
+
+path, kept = pathlib.Path(sys.argv[1]), json.loads(sys.argv[2])
+try:
+    import tomllib
+except ImportError:
+    sys.exit(f"{path}: writing the routing table requires Python 3.11 or newer")
+
+def block(entry):
+    model = f"model = {json.dumps(entry['model'])}\n" if entry["model"] else ""
+    return f"\n[agents.{entry['agent']}]\n{model}"
+
+def write(text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".agent-harness-routing.")
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        out.write(text)
+    os.replace(temporary, path)
+
+if not path.exists():
+    added = kept
+    if not added:
+        print(f"unchanged {path}: no agent could be kept")
+        sys.exit()
+    first = [entry["agent"] for entry in added if entry["agent"] in ("codex", "claude-code")]
+    rest = [entry["agent"] for entry in added if entry["agent"] not in first]
+    groups = ", ".join("{ " + ", ".join(f"{agent} = 1" for agent in group) + " }" for group in (first, rest) if group)
+    write("# Written by sno subscription-quota-check --write-routing. Edit freely; later runs only add new agents.\n"
+          + "".join(block(entry) for entry in added) + f"\n[routes]\ndefault = [ {groups} ]\n")
+    print(f"wrote {path}")
+else:
+    try:
+        source = path.read_text(encoding="utf-8")
+        config = tomllib.loads(source)
+    except (OSError, UnicodeError, ValueError) as error:
+        sys.exit(f"{path}: {error}")
+    named = set(config.get("agents", {})) | {
+        agent for row in config.get("routes", {}).values() for group in row if isinstance(group, dict) for agent in group}
+    added = [entry for entry in kept if entry["agent"] not in named]
+    if not added:
+        print(f"unchanged {path}: no new agents")
+        sys.exit()
+    routes = re.search(r"(?m)^[ \t]*\[[ \t]*routes[ \t]*\]", source)
+    default = routes and re.compile(r"(?m)^[ \t]*[\"']?default[\"']?[ \t]*=[ \t]*\[").search(source, routes.end())
+    if not default:
+        sys.exit(f"{path}: no default = [ ... ] row under [routes] to add {', '.join(e['agent'] for e in added)} to")
+    # Locate the default row's groups without touching anything else, skipping strings and comments.
+    index, depth, groups = default.end() - 1, 0, []
+    while True:
+        char = source[index]
+        if char in "\"'":
+            index += 1
+            while source[index] != char:
+                index += 2 if char == '"' and source[index] == "\\" else 1
+        elif char == "#":
+            index = source.find("\n", index)
+        elif char in "[{":
+            depth += 1
+            if depth == 2:
+                start = index
+        elif char in "]}":
+            if depth == 2:
+                groups.append((start, index))
+            depth -= 1
+            if depth == 0:
+                break
+        index += 1
+    names = ", ".join(f"{entry['agent']} = 1" for entry in added)
+    if len(groups) >= 2:
+        at, text = groups[1][1], f", {names} "
+    elif groups:
+        at, text = groups[0][1] + 1, f", {{ {names} }}"
+    else:
+        at, text = index, f"{{ {names} }}"
+    source = source[:at] + text + source[at:]
+    write(source.rstrip("\n") + "\n" + "".join(block(entry) for entry in added))
+    print(f"updated {path}")
+for entry in added:
+    print(f"added {entry['agent']} ({'model ' + entry['model'] if entry['model'] else 'its CLI default model'})")
+PY_WRITE
+}
+
 # ----------------------------------------------------------------- main ------
 
 VENDOR="both"
 FORMAT=""
 QUIET=0
-AGENT='' SEAT='' MODEL='' PICK='' FROM='' AUTHOR_MODEL='' VENDOR_SET=0
+AGENT='' SEAT='' MODEL='' PICK='' FROM='' AUTHOR_MODEL='' VENDOR_SET=0 WRITE_ROUTING=0
 
 while (($# > 0)); do
 	case "$1" in
@@ -1358,6 +1543,10 @@ while (($# > 0)); do
 		--pick) PICK="$2" ;; --from) FROM="$2" ;; --author-model) AUTHOR_MODEL="$2" ;;
 		esac
 		shift 2
+		;;
+	--write-routing)
+		WRITE_ROUTING=1
+		shift
 		;;
 	--json)
 		FORMAT="json"
@@ -1400,6 +1589,12 @@ readonly SCRATCH
 # script's exit status, which would report a good reading as a failure.
 trap 'rm -rf -- "$SCRATCH" 2>/dev/null || true' EXIT
 
+if ((WRITE_ROUTING)); then
+	[[ -z "$AGENT$PICK$SEAT$MODEL$FROM$AUTHOR_MODEL" && "$VENDOR_SET" == 0 ]] ||
+		die "--write-routing takes no other option"
+	write_routing
+	exit 0
+fi
 if [[ -n "$AGENT" || -n "$PICK" ]]; then
 	[[ "$VENDOR_SET" == 0 && "$FORMAT" != human ]] || die "--agent/--pick use JSON and cannot be combined with --vendor/--human"
 	[[ -z "$AGENT" || -z "$PICK" ]] || die "choose --agent or --pick"
@@ -1420,7 +1615,7 @@ if [[ -n "$AGENT" || -n "$PICK" ]]; then
 		[[ -z "$FROM$AUTHOR_MODEL" ]] || die "--from and --author-model require --pick"
 		if [[ "$AGENT" == agy && -z "$MODEL$SEAT" ]]; then
 			table="$(routing_table)" || exit 2
-			MODEL="$(jq -r '.models.agy // ""' <<<"$table")"
+			MODEL="$(jq -r '.models.agy[0] // ""' <<<"$table")"
 		fi
 		agent_read "$AGENT"
 	fi
