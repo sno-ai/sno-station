@@ -67,6 +67,20 @@ describe("chunk()", () => {
 	});
 
 	describe("prose content type", () => {
+		it("keeps surrogate pairs intact when force-splitting prose", () => {
+			const text = "a" + "😀".repeat(1000);
+			const chunks = chunk(text, { contentType: "prose" });
+
+			expect(chunks.length).toBeGreaterThan(1);
+			for (const { chunkText, startOffset, endOffset, tokenCount } of chunks) {
+				expect(chunkText).toBe(text.slice(startOffset, endOffset));
+				expect.soft(chunkText.at(-1), `endOffset ${endOffset}`).not.toMatch(/[\uD800-\uDBFF]/);
+				expect.soft(chunkText.at(0), `startOffset ${startOffset}`).not.toMatch(/[\uDC00-\uDFFF]/);
+				expect(tokenCount).toBeLessThanOrEqual(448);
+			}
+			expect(chunks.map((c) => c.chunkText).join("")).toBe(text);
+		});
+
 		it("splits on paragraph boundaries; chunks fit token bands", () => {
 			// 3 paragraphs, ~1200 tokens total (≈3600 chars).
 			const p1 = paragraph(20, "Alpha:");
