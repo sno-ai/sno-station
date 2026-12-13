@@ -74,10 +74,9 @@ function forceSplitOffset(
 			hi = mid - 1;
 		}
 	}
-	const end = lo;
 	// Try to snap back to a whitespace boundary while still >= targetTokens.
 	const minSnapTokens = Math.max(targetTokens, 1);
-	for (let i = end; i > start; i--) {
+	for (let i = lo; i > start; i--) {
 		const ch = text[i - 1];
 		if (ch === " " || ch === "\n" || ch === "\t") {
 			const snapped = countTokens(text.slice(start, i), tokenizerMode);
@@ -86,7 +85,12 @@ function forceSplitOffset(
 			}
 		}
 	}
-	return end > start ? end : Math.min(text.length, start + 1);
+	const end = lo > start ? lo : Math.min(text.length, start + 1);
+	// If the cut bisects a surrogate pair, back up unless that would leave an empty chunk.
+	if ((text.codePointAt(end - 1) ?? 0) > 0xffff) {
+		return end === start + 1 ? end + 1 : end - 1;
+	}
+	return end;
 }
 
 /** Per PRD §7.2. Never return a chunk end that violates maxTokens. */
