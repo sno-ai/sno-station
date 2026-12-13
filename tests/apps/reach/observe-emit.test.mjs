@@ -3,7 +3,7 @@
 // a private tmux server and a temporary SNO_REACH_ROOT. A stand-in `sno` first on PATH
 // validates nothing: it sleeps SNO_STANDIN_SLEEP seconds, appends its argv as one line to
 // SNO_CAPTURE and exits with SNO_STANDIN_EXIT, so each case reads the exact command line Reach
-// ran. The real `sno observe append` contract is proven by its own installed E2E test.
+// ran. The card storage case forwards to the built observe command instead.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -12,6 +12,8 @@ import {
 import { hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
+import Database from "better-sqlite3";
+import { writeObserveSettings } from "../../packages/observability/fixtures/temp-env.mjs";
 
 const REACH = resolve(import.meta.dirname, "../../../apps/reach/bin/sno-reach");
 const work = mkdtempSync(join(tmpdir(), "reach-observe-"));
@@ -35,7 +37,10 @@ before(() => {
 	mkdirSync(bin, { recursive: true });
 	writeFileSync(
 		join(bin, "sno"),
-		'#!/usr/bin/env bash\nsleep "${SNO_STANDIN_SLEEP:-0}"\nprintf \'%s\\n\' "$*" >> "$SNO_CAPTURE"\n[[ -z "${SNO_STANDIN_STORED:-}" ]] || echo stored\nexit "$SNO_STANDIN_EXIT"\n',
+		'#!/usr/bin/env bash\n' +
+		'if [[ $1 == observe && -n "$SNO_STANDIN_OBSERVE" ]]; then\n' +
+		'  exec env -i PATH="$PATH" HOME="$HOME" SNO_PROFILE_DIR="$HOME" node "$SNO_STANDIN_OBSERVE" "${@:2}"\n' +
+		'fi\nsleep "${SNO_STANDIN_SLEEP:-0}"\nprintf \'%s\\n\' "$*" >> "$SNO_CAPTURE"\n[[ -z "${SNO_STANDIN_STORED:-}" ]] || echo stored\nexit "$SNO_STANDIN_EXIT"\n',
 	);
 	chmodSync(join(bin, "sno"), 0o755);
 	// A fake `codex`: its process name stays `codex` and it idles reading the pane's input.
@@ -62,7 +67,7 @@ after(() => {
 
 // Run the public executable with an explicit harness marker: CLAUDECODE is set in this very
 // process when the suite runs inside Claude Code, so it is never inherited.
-function reach(args, { claudeCode = false, snoExit = 0, snoSleep = 0, snoStored = false, capture, as, input }) {
+function reach(args, { claudeCode = false, snoExit = 0, snoSleep = 0, snoStored = false, observe = "", capture, as, input }) {
 	const env = { ...process.env };
 	for (const key of ["CLAUDECODE", "SNO_REACH_ADDR", "SNO_TPM_REGISTRY", "TPM_REGISTRY",
 		"MAILBOX_TERMINAL_REGISTRY", "TMUX_PANE"]) delete env[key];
@@ -71,6 +76,7 @@ function reach(args, { claudeCode = false, snoExit = 0, snoSleep = 0, snoStored 
 		XDG_STATE_HOME: join(home, ".local/state"), SNO_REACH_ROOT: root, TMUX: tmuxEnv,
 		SNO_CAPTURE: capture, SNO_STANDIN_EXIT: String(snoExit), SNO_STANDIN_SLEEP: String(snoSleep),
 		SNO_STANDIN_STORED: snoStored ? "1" : "",
+		SNO_STANDIN_OBSERVE: observe,
 	});
 	if (as) env.SNO_REACH_ADDR = as;
 	if (claudeCode) env.CLAUDECODE = "1";
@@ -286,6 +292,26 @@ test("a question card and its accepted and completed replies carry roles, card_t
 			(({ kind, from_role, to_role, card_type, state }) => ({ kind, from_role, to_role, card_type, state }))(fields),
 			{ kind: "reply", from_role: "executor", to_role: "cos", card_type: cardType, state });
 	}
+});
+
+test("result and call cards are stored as reach.message with their original card_type", t => {
+	t.after(() => { failed ||= !t.passed; });
+	const setup = { capture: join(work, "storage-setup.log") };
+	const from = seat("sender", setup).address;
+	const to = seat("receiver", setup).address;
+	const observe = resolve(import.meta.dirname, "../../../packages/observability/dist/bin/sno-observe.js");
+	writeObserveSettings(home, { baseUrl: "http://127.0.0.1:9" });
+	for (const type of ["result", "call"]) {
+		const id = `${type}-${process.pid}@${hostname()}`;
+		const sent = reach(["send", "--as", from, "--no-ring"], { observe, input: workCard(id, from, to, type) });
+		assert.equal(sent.code, 0, sent.out);
+	}
+	const db = new Database(join(home, "buffer.db"), { readonly: true });
+	t.after(() => db.close());
+	const messages = db.prepare("SELECT payload FROM events ORDER BY rowid").all()
+		.map(row => JSON.parse(String(row.payload)))
+		.filter(event => event.event_type === "reach.message");
+	assert.deepEqual(messages.map(event => event.payload.card_type), ["result", "call"]);
 });
 
 test("an automatic Reach notice is sent from the system role", t => {
