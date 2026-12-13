@@ -170,7 +170,10 @@ describe("observe v2 event schemas", () => {
 			assert.equal(payload.from_role, role);
 			assert.equal(payload.to_role, role);
 		}
-		for (const card_type of ["question", "decision", "answer", "info", "status", "done", "cancel", "none"]) {
+		for (const card_type of [
+			"question", "decision", "answer", "info", "status", "done", "cancel",
+			"call", "result", "routine", "approval", "failure", "none",
+		]) {
 			assert.equal(parseEventInput(event("reach.message", { ...message, card_type })).payload.card_type, card_type);
 		}
 		for (const state of ["accepted", "running", "requires-action", "completed", "failed", "cancelled", "refused", "none"]) {

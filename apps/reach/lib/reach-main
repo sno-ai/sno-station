@@ -1197,7 +1197,7 @@ observe_message() {
         value="$(progress_header "$message" auto-submitted || true)"
         [[ -z "$value" || "${value,,}" == no ]] || from_role=system
         value="$(progress_header "$message" x-type || true)"
-        case "$value" in question|decision|answer|info|status|done|cancel|call) card_type="$value" ;; esac
+        case "$value" in question|decision|answer|info|status|done|cancel|call|result|routine|approval|failure) card_type="$value" ;; esac
         value="$(progress_header "$message" x-state || true)"
         case "$value" in accepted|running|requires-action|completed|failed|cancelled|refused) state="$value" ;; esac
     fi
