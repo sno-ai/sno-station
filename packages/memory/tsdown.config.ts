@@ -137,5 +137,5 @@ export default defineConfig([
   "internal/store/sqlite-runtime": "src/store/sqlite-runtime.ts",
   "internal/store/store": "src/store/store.ts"
 }, clean: true },
-{ ...sharedConfig, entry: { "sidecar/main": "src/sidecar/main.ts" }, clean: false, deps: { alwaysBundle: ["@snoai/embedder"] } }
+{ ...sharedConfig, entry: { "sidecar/main": "src/sidecar/main.ts", "sidecar/inference": "src/sidecar/inference.ts" }, clean: false, deps: { alwaysBundle: ["@snoai/embedder"] } }
 ]);
