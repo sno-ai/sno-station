@@ -23,18 +23,18 @@ it("shares one inference process, releases it while clients live and scores the 
 		expect(await first.scoreRelevance("warmup", ["warmup"])).toBeUndefined();
 		// The background model load must finish before the idle clock starts.
 		await vi.waitFor(() => {
-			vi.advanceTimersByTime(120_000);
+			vi.advanceTimersByTime(600_000);
 			expect(children()).toBe(before);
 		}, { timeout: 15_000 });
 		expect(second.countTokens(query)).toBe(tokens);
 		await second.resumeRanking();
 		const scores = await first.scoreRelevance(query, texts);
 		expect(scores?.[0]).toBeGreaterThan(scores?.[1] ?? Infinity);
-		vi.advanceTimersByTime(120_000);
+		vi.advanceTimersByTime(600_000);
 		await vi.waitFor(() => expect(children()).toBe(before), { timeout: 5000 });
 		const pending = second.embed(query);
 		const ranking = first.scoreRelevance(query, texts);
-		vi.advanceTimersByTime(5 * 60_000);
+		vi.advanceTimersByTime(10 * 60_000);
 		expect(await pending).toEqual(vector);
 		expect(await ranking).toEqual(scores);
 		const controller = new AbortController();

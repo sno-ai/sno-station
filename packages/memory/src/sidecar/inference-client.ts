@@ -117,7 +117,7 @@ export class InferenceClient {
 	private scheduleIdleExit(): void {
 		if (this.pending.size || this.preparing) return;
 		clearTimeout(this.idle);
-		this.idle = setTimeout(() => this.stop(), 2 * 60_000).unref();
+		this.idle = setTimeout(() => this.stop(), 10 * 60_000).unref();
 	}
 
 	async close(): Promise<void> {
