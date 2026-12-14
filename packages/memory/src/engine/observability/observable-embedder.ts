@@ -3,6 +3,7 @@
  * @boundary Preserves Embedder behavior; observability failures never affect embedding.
  */
 
+import type { InferenceClient } from "../../sidecar/inference-client";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Embedder, type EmbeddingConfig } from "../extraction/embedding-provider-client";
 import type { PluginObservability } from "./adapter";
@@ -18,8 +19,9 @@ export class ObservableEmbedder extends Embedder {
 		stateDir: string,
 		private readonly observability: PluginObservability,
 		private readonly sessionUuidProvider: SessionUuidProvider,
+		inference?: InferenceClient,
 	) {
-		super(config, stateDir);
+		super(config, stateDir, inference);
 	}
 
 	override async embed(text: string): Promise<Float32Array> {

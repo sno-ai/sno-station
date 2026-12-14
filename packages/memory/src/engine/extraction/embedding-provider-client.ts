@@ -7,6 +7,7 @@
 /** Local ONNX embedding with an LRU cache and oversized-text chunking. */
 
 import { CachedEmbeddingProvider, ensureModelDownloaded, LOCAL_EMBEDDING_MODEL, LOCAL_EMBEDDING_MODEL_REVISION, LocalReranker } from "@snoai/embedder";
+import type { InferenceClient } from "../../sidecar/inference-client";
 import { availableParallelism } from "node:os";
 import { chunk, type ChunkConfig } from "@snoai/chunking";
 import { createLogger } from "@snoai/utils/logger";
@@ -30,6 +31,14 @@ const log = createLogger("sno-station-mem:embed");
 
 export type { EmbeddingConfig, EmbeddingProviderKind };
 
+export function rerankerOptions(config: EmbeddingConfig): import("@snoai/embedder").LocalRerankerOptions {
+	return {
+		cacheDir: resolveEmbeddingCacheDir(config), offline: config.offline === true,
+		...(config.mirror ? { mirror: config.mirror } : {}),
+		intraOpNumThreads: config.sessionOptions?.intraOpNumThreads ?? Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2))),
+	};
+}
+
 export class Embedder {
 	private readonly provider: CachedEmbeddingProvider;
 	private readonly chunkingEnabled: boolean;
@@ -43,18 +52,18 @@ export class Embedder {
 	// the local ONNX model loaded.
 	private warmupPromise: Promise<void> | null = null;
 	private readonly modelDownload: Parameters<typeof ensureModelDownloaded>[0];
-	private readonly reranker: LocalReranker;
+	private readonly reranker: LocalReranker | InferenceClient;
 
 	/**
 	 * Initializes embedding generation collaborators while keeping runtime work in explicit
 	 * methods.
 	 */
-	constructor(config: EmbeddingConfig, _stateDir: string) {
+	constructor(config: EmbeddingConfig, _stateDir: string, inference?: InferenceClient) {
 		// Chunker config
 		this.chunkingEnabled = config.chunking !== false;
 
 		const providerKind: EmbeddingProviderKind = config.provider ?? "local-onnx";
-		const inner = buildProvider(config);
+		const inner = inference ?? buildProvider(config);
 		// The bundled model at its pinned revision downloads through the locked, marker-checked path;
 		// a custom model or revision loads directly.
 		this.modelDownload = (config.model && config.model !== LOCAL_EMBEDDING_MODEL) ||
@@ -67,11 +76,7 @@ export class Embedder {
 		this.model =
 			config.model && config.model.trim().length > 0 ? config.model : LOCAL_EMBEDDING_MODEL;
 
-		this.reranker = new LocalReranker({
-			cacheDir: resolveEmbeddingCacheDir(config), offline: config.offline === true,
-			...(config.mirror ? { mirror: config.mirror } : {}),
-			intraOpNumThreads: config.sessionOptions?.intraOpNumThreads ?? Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2))),
-		});
+		this.reranker = inference ?? new LocalReranker(rerankerOptions(config));
 
 		this.provider = new CachedEmbeddingProvider(inner, {
 			maxSize: CACHE_SIZE,
@@ -331,6 +336,10 @@ export class Embedder {
 		return this.warmupPromise;
 	}
 
+	async resumeRanking(): Promise<void> {
+		if ("resumeRanking" in this.reranker) await this.reranker.resumeRanking();
+	}
+
 	/**
 	 * Local relevance scores (raw logits, higher is more relevant) for each text against the query, or undefined while
 	 * the local reranker is not loaded; the first call starts loading it in the background.
@@ -344,7 +353,7 @@ export class Embedder {
 		const warmup = this.warmupPromise;
 		if (warmup) await warmup.catch(() => undefined);
 		await this.provider.dispose();
-		await this.reranker.dispose();
+		if ("dispose" in this.reranker) await this.reranker.dispose();
 	}
 }
 
