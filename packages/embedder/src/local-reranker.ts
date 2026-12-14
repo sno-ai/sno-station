@@ -49,7 +49,7 @@ interface Loaded {
 // One model per process: the memory service makes an embedder, and so a reranker, per registered agent, and each copy
 // would hold its own copy of the model. The first instance's options load it; the last dispose releases it.
 let shared: Loaded | undefined;
-let sharedLoading = false;
+let sharedLoading: Promise<Loaded | undefined> | undefined;
 let sharedUsers = 0;
 let sharedFailedAt: number | undefined;
 // Bumped by the last release: a load still downloading then discards its model instead of publishing it.
@@ -64,6 +64,16 @@ export class LocalReranker {
 		sharedUsers += 1;
 	}
 
+	/** A returning service can start reloading in parallel with query embedding. */
+	async prepare(): Promise<boolean> {
+		if (sharedFailedAt !== undefined && Date.now() - sharedFailedAt >= LOAD_RETRY_MS) {
+			sharedFailedAt = undefined;
+			sharedLoading = undefined;
+		}
+		sharedLoading ??= this.load();
+		return (await sharedLoading) !== undefined;
+	}
+
 	/**
 	 * Raw relevance logits, one per text (higher is more relevant), or undefined while the model is not loaded.
 	 * The first call starts the load and does not wait for it.
@@ -72,14 +82,7 @@ export class LocalReranker {
 		if (texts.length === 0) return [];
 		const loaded = shared;
 		if (!loaded) {
-			if (sharedFailedAt !== undefined && Date.now() - sharedFailedAt >= LOAD_RETRY_MS) {
-				sharedFailedAt = undefined;
-				sharedLoading = false;
-			}
-			if (!sharedLoading) {
-				sharedLoading = true;
-				void this.load();
-			}
+			void this.prepare();
 			return undefined;
 		}
 		const run = this.run(loaded, query, texts, signal);
@@ -99,7 +102,7 @@ export class LocalReranker {
 		const loaded = shared;
 		releases += 1;
 		shared = undefined;
-		sharedLoading = false;
+		sharedLoading = undefined;
 		sharedFailedAt = undefined;
 		await Promise.allSettled(scoring);
 		await loaded?.dispose();
@@ -164,7 +167,7 @@ export class LocalReranker {
 				event_name: "embedder.local_reranker.unavailable", file: "packages/embedder/src/local-reranker.ts",
 				function: "load", site_id: "embedder.local_reranker.unavailable",
 			});
-			sharedFailedAt = Date.now();
+			if (release === releases) sharedFailedAt = Date.now();
 			return undefined;
 		}
 	}
