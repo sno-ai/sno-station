@@ -30,7 +30,8 @@ import {
 async function embedQuery(embedder: MemoryRetrieverInternals["embedder"], query: string): Promise<Float32Array> {
 	await embedder.warmup();
 	try {
-		return await embedder.embed(query);
+		const [vector] = await Promise.all([embedder.embed(query), embedder.resumeRanking?.()]);
+		return vector;
 	} catch (error) {
 		if (!(error instanceof EmbeddingError)) throw error;
 		return embedder.embed(embedder.truncateToTokens(query, DEFAULT_MAX_CONTEXT_TOKENS));

@@ -1,3 +1,6 @@
+import { LOCAL_EMBEDDING_MODEL, LOCAL_EMBEDDING_MODEL_REVISION } from "@snoai/embedder";
+import { rerankerOptions } from "../engine/extraction/embedding-provider-client";
+import { InferenceClient } from "./inference-client";
 import { getSnoProfileDir } from "@snoai/observability";
 import { forwardObserveLedgerUntilIdle } from "../engine/telemetry/observe-ledger";
 import { readMaintenanceOverrides } from "./config";
@@ -111,6 +114,7 @@ export class MemoryRuntimePool {
 		readonly settings: Settings,
 		private readonly observability: PluginObservability,
 		private readonly embedder: ObservableEmbedder,
+		private readonly inference?: InferenceClient,
 	) {
 		this.usageOutbox = new MemoryTelemetryUsageOutbox({ sqlite: store.sqlite, dbPath: storePath });
 		store.sqlite.exec("CREATE TABLE IF NOT EXISTS pending_captures (id TEXT PRIMARY KEY, skin_id TEXT NOT NULL, request TEXT NOT NULL)");
@@ -180,10 +184,13 @@ export class MemoryRuntimePool {
 		const stateDir = getSnoStationMemStateDir();
 		const observability = new PluginObservability(config, stateDir, engineLogger, {}, settings.telemetry.redactionRules);
 		const routed = routedObservability(observability);
-		const embedder = new ObservableEmbedder(config.embedding, stateDir, routed, observeSessionUuid);
+		const { model, revision } = config.embedding;
+		const inference = (!model || model === LOCAL_EMBEDDING_MODEL) && (!revision || revision === LOCAL_EMBEDDING_MODEL_REVISION)
+			? new InferenceClient(config.embedding, rerankerOptions(config.embedding)) : undefined;
+		const embedder = new ObservableEmbedder(config.embedding, stateDir, routed, observeSessionUuid, inference);
 		const store = new ObservableMemoryStore({ dbPath: storePath, vectorDim: embedder.dimensions, embedder, memoryTelemetry: config.memoryTelemetry }, routed, observeSessionUuid, config.embedding);
 		store.cancelScheduledLegacyChunkBackfill();
-		const pool = new MemoryRuntimePool(storePath, store, config, settings, observability, embedder);
+		const pool = new MemoryRuntimePool(storePath, store, config, settings, observability, embedder, inference);
 		return pool;
 	}
 
@@ -216,7 +223,7 @@ export class MemoryRuntimePool {
 			reachable: () => chain.reachable?.() ?? Promise.resolve(false),
 		};
 		const observability = new PluginObservability(config, this.stateDir, engineLogger, {}, this.settings.telemetry.redactionRules);
-		const embedder = new ObservableEmbedder(config.embedding, this.stateDir, observability, observeSessionUuid);
+		const embedder = new ObservableEmbedder(config.embedding, this.stateDir, observability, observeSessionUuid, this.inference);
 		const retriever = new ObservableMemoryRetriever(this.store, embedder, engineLogger, { ...DEFAULT_RETRIEVAL_CONFIG, ...config.retrieval }, observability, observeSessionUuid, config.embedding);
 		const tracker = new AccessTracker({ store: this.store, recallLifecycle: config.recallLifecycle });
 		retriever.setAccessTracker(tracker);
@@ -557,6 +564,7 @@ export class MemoryRuntimePool {
 		await this.usageFlush;
 		await this.store.close();
 		await this.embedder.dispose();
+		await this.inference?.close();
 		await this.observability.shutdown();
 	}
 }
