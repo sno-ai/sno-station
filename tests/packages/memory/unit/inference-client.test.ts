@@ -22,11 +22,17 @@ it("rejects both outstanding calls on exit and ignores late messages from the re
 		{ status: "rejected", reason: new Error("Inference process exited: 1") },
 		{ status: "rejected", reason: new Error("Inference process exited: 1") },
 	]);
+	vi.useFakeTimers();
 	const next = inference.score("third", ["three"]);
 	const id = fresh.send.mock.calls.at(-1)?.[0].id;
 	old.emit("message", { id, result: [-1] });
 	fresh.emit("message", { id, result: [1] });
 	expect(await next).toEqual([1]);
+	vi.advanceTimersByTime(599_999);
+	expect(fresh.kill).not.toHaveBeenCalled();
+	vi.advanceTimersByTime(1);
+	expect(fresh.kill).toHaveBeenCalledOnce();
+	vi.useRealTimers();
 	await inference.close();
 	expect(fresh.kill).toHaveBeenCalledOnce();
 });
