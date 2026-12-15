@@ -416,9 +416,9 @@ The habits in the right column are skills, installed into Claude Code and Codex 
 
 <a id="install"></a>
 
-## Install: one line, then two words
+## Install: one line
 
-*Last updated 2026-10-30.*
+*Last updated 2026-12-14.*
 
 **Easiest: tell your agent.**
 
@@ -587,7 +587,7 @@ There is no update step: `sno` updates itself when it finds a newer release.
 
 ## What you can use today, and where it stops
 
-*Last updated 2026-11-24.*
+*Last updated 2026-12-14.*
 
 | Part | Piece | Status |
 |---|---|---|

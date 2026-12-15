@@ -416,9 +416,9 @@ Die Gewohnheiten in der rechten Spalte sind Skills. Sno Station installiert sie 
 
 <a id="install"></a>
 
-## Installation: eine Zeile, dann zwei Wörter
+## Installation: eine Zeile
 
-*Zuletzt aktualisiert am 2026-10-30.*
+*Zuletzt aktualisiert am 2026-12-14.*
 
 **Am einfachsten sagen Sie es Ihrem Agenten.**
 
@@ -586,7 +586,7 @@ Einen Update-Schritt gibt es nicht: `sno` aktualisiert sich selbst, wenn es ein 
 
 ## Was Sie heute nutzen können, und wo Schluss ist
 
-*Zuletzt aktualisiert am 2026-11-24.*
+*Zuletzt aktualisiert am 2026-12-14.*
 
 | Bereich | Funktion | Status |
 |---|---|---|

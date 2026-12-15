@@ -416,9 +416,9 @@ Los hábitos de la columna derecha son habilidades que Sno Station instala en Cl
 
 <a id="install"></a>
 
-## Instalación: una línea y luego dos palabras
+## Instalación: una línea
 
-*Última actualización 2026-10-30.*
+*Última actualización 2026-12-14.*
 
 **Lo más fácil es decírselo a tu agente.**
 
@@ -587,7 +587,7 @@ No hay paso de actualización: `sno` se actualiza solo cuando encuentra una vers
 
 ## Qué puedes usar hoy y hasta dónde llega
 
-*Última actualización 2026-11-24.*
+*Última actualización 2026-12-14.*
 
 | Parte | Pieza | Estado |
 |---|---|---|
