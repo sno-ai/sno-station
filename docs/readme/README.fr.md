@@ -345,7 +345,7 @@ Au départ, les agents sont livrés avec les mêmes instructions pour tout le mo
 
 | | |
 | --- | --- |
-| **Une relecture de toute la journée, chaque nuit** | Self Learning lit les sessions de la journée de tous vos agents et repère les erreurs qui se répètent. |
+| **Relecture nocturne** | Par défaut, Self Learning relit chaque nuit jusqu'à trois sessions par outil d'agent pour repérer les erreurs récurrentes. |
 | **Des propositions, pas de surprises** | Self Learning propose des changements aux compétences des agents eux-mêmes. Rien ne change tant que vous n'avez pas donné votre accord. |
 | **Une erreur, une règle pour tous** | Ce qu'un agent a mal fait devient une règle pour tous les agents que vous faites tourner. |
 | **Dès la réponse suivante, sans attendre une nouvelle session** | Dans Claude Code et Codex, une leçon acceptée s'applique dès la réponse suivante. |
@@ -407,7 +407,7 @@ Rien ne change sans cet accord.
 | « J'ai perdu 10 heures de travail pendant la nuit à cause d'un “ce modèle est à saturation”. » | À 2 % de son quota, l'agent qui travaille rédige une note de passation et réveille l'agent de l'autre fournisseur, qui continue à partir du commit exact. Vous dormiez. | **Finish** · `rotate-agent` |
 | « Il a dit que c'était fini. Rien ne s'est passé. » | Chaque tâche a une liste écrite de vérifications. Une vraie exécution indique pour chacune si elle a réussi ou échoué. Un agent qui dit « terminé », ça ne compte pour rien. | **Finish** · ordres de travail de `pl` |
 | « Codex ne finit jamais une relecture. » | La compétence fixe des limites strictes : 3 tours sur du code, 5 sur un plan, 1 sur des tests. Ensuite, l'agent s'arrête et attend une personne. Une exécution qui n'a rien écrit depuis 15 minutes est arrêtée parce qu'elle est considérée comme bloquée. | **Finish** · `peer-review`, `codex-coder`, `heartbeat` |
-| « Demain, il fera la même erreur qu'aujourd'hui. » | Chaque nuit, un modèle distinct lit les sessions de la journée et transforme vos corrections en leçons d'une ligne. Vous approuvez ce qui reste. C'est nous qui ralentissons le tout. | **Learn** · Self Learning (compétences `R`) |
+| « Demain, il fera la même erreur qu'aujourd'hui. » | Chaque nuit, Self Learning transforme vos corrections en leçons d'une ligne. Vous approuvez ce qui reste. C'est nous qui ralentissons le tout. | **Learn** · Self Learning (compétences `R`) |
 | « 1 100 fichiers, 30 000 lignes. Je n'ai pas assez de tokens pour relire leurs PR. » | Avant de pousser, l'auteur fait relire son travail par un agent de l'autre fournisseur, dans une nouvelle session qui n'a jamais vu la conversation. Il corrige ce qui remonte avant que quelqu'un d'autre y regarde. | **Station** · `peer-review` |
 | « Un sous-agent chargé de la relecture a vérifié chaque commit pendant deux semaines. 86 passages, un seul commit bloqué. » | Un harness qui se relit ne trouve pas de vrai problème. La relecture se fait toujours avec un autre modèle, dans un autre harness, sans accès à la conversation de l'auteur. | **Station** · `peer-review` |
 | « Codex traite chaque octet comme un criminel. » | La relecture commence par supprimer les garde-fous spéculatifs, les blocages et les hashs. Rien n'est ajouté sans un échec observé qui le justifie. | **Station** · `less-is-more` |
@@ -460,7 +460,7 @@ REM tourne au plus une fois par jour pour chaque partie de votre mémoire, gén�
 |---|---|
 | **REM Enhanced** | Le texte de votre mémoire et les leçons que vos agents apprennent vont dans votre propre espace dans le cloud de Sno. Un programme Sno les traite pour vous seul. |
 | **Local First** | Aucun texte de mémoire n'est envoyé. |
-| **Agent Native** | C'est le modèle de votre propre agent qui fait le travail. Par défaut, ce mode envoie tout de même chaque nuit les sessions de la journée à Sno pour Self Learning. Il peut aussi ramener une leçon du cloud au premier prompt d'une session. Vous pouvez désactiver les deux dans `~/.sno/settings.json`. |
+| **Agent Native** | Par défaut, le modèle de votre agent traite la mémoire et exécute Self Learning chaque nuit sur votre machine. Self Learning n'envoie aucune session à Sno et n'y récupère aucune leçon. Sno ne reçoit que des statistiques d'utilisation. Pour utiliser le cloud et les modèles de Sno, demandez à votre agent d'exécuter `sno onboarding apply --engine rem-enhanced`. |
 
 **Votre espace dans le cloud de Sno fonctionne comme votre propre stockage en ligne.**
 
