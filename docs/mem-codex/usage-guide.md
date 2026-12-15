@@ -84,8 +84,7 @@ REM is how your agents dream: overnight they strengthen their memory and settle 
 | Summing up the day | No model reflection; local session memory remains | Same | Same |
 | Turning "tomorrow" into a date | No model call | Your Codex CLI | Your Codex CLI |
 
-Model-assisted writes run in the background
-capture worker. A Sno model call that is refused, for example because your weekly allowance is used up, is answered by your own agent's model; if that also fails, that request uses the Local First behavior.
+Model-assisted writes run in the background capture worker. A Sno model call that is refused, for example because your weekly allowance is used up, is answered by your own agent's model; if that also fails, that request uses the Local First behavior.
 
 In REM Enhanced, the selected mode fixes each model call's destination as shown above.
 

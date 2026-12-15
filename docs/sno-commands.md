@@ -15,7 +15,7 @@ Global options on every command: `--json` (machine-readable output), `-h` / `--h
 | `sno update [--reach-version V] [--skills-version V] [--memory-mode M] [--harness H]` | Updates the CLI and everything installed; removes leftover command files an older setup wrote | you or a timer |
 | `sno uninstall [PRODUCT] [--yes] [--purge-state]` | Removes one product or all; without a name it lists what is installed | you |
 | `sno doctor` | Checks CLI version, installed products, skills, Station state | you or an agent |
-| `sno onboarding status` / `apply` / `verify` | Shows, configures, and proves the Station setup (writes and reads a test memory, delivers a test Reach message) | an agent |
+| `sno onboarding status` / `apply [--engine local-first\|agent-native\|rem-enhanced]` / `verify` | Shows, configures, and proves the Station setup (writes and reads a test memory, delivers a test Reach message) | an agent |
 | `sno skills` / `sno skills [NAME]` | Lists the instructions your agent can read, or prints one | an agent |
 | `sno products [PRODUCT] [yes\|no\|later]` | Records your answer to an offer of an optional product; with no answer, lists the offers waiting | an agent |
 | `sno usage` | Shows the remaining weekly allowance and your balance | you |
