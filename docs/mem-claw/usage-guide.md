@@ -66,7 +66,7 @@ Agent Native is the default. It sends every model-assisted memory-writing call t
 agent's configured model.
 
 Agent Native collects no key: it always borrows the host agent's model.
-Agent Native runs extraction only. The reflection summary (LLM mode `extraction+reflection`) is
+For memory capture, Agent Native runs extraction only. The reflection summary (LLM mode `extraction+reflection`) is
 available in REM Enhanced.
 
 Calls run inline.
@@ -90,7 +90,7 @@ REM is how your agents dream: overnight they strengthen their memory and settle 
 | Summing up the day | No model reflection; local session memory remains | Same as Local First | Host model |
 | Turning "tomorrow" into a date | No model call | Host model | Host model |
 
-No call is off in Agent Native or REM Enhanced. Model-assisted writes happen inline. A Sno model call that is refused, for example because your weekly allowance is used up, is answered by your own agent's model; if that also fails, that request uses the Local First behavior.
+Model-assisted writes happen inline. A Sno model call that is refused, for example because your weekly allowance is used up, is answered by your own agent's model; if that also fails, that request uses the Local First behavior.
 
 In REM Enhanced, the selected mode fixes each model call's destination as shown above.
 
@@ -106,8 +106,8 @@ remain mode-dependent.
 ## Change modes
 
 The mode is the `mode` value in `~/.sno/settings.json` (`local-first`, `agent-native` or
-`rem-enhanced`), the same for every plugin. Edit it, keep the existing `store.encryptionKey`, and
-restart OpenClaw. The installer has no flags for this.
+`rem-enhanced`), the same for every plugin. To switch to REM Enhanced and use Sno's models, ask your agent to run
+`sno onboarding apply --engine rem-enhanced`. Keep the existing `store.encryptionKey` and restart OpenClaw.
 
 ## Daily operation
 
@@ -189,8 +189,8 @@ The wipe command deletes memory data. It is not part of normal mode switching or
 
 - Memory data is stored in encrypted local SQLite storage.
 - Local First sends no memory text to an LLM service.
-- Agent Native uses the host agent's model; no key is collected. By default it also uploads the day's sessions to Sno each night for Self Learning and can bring one cloud lesson back on a session's first prompt; you can turn both off in `~/.sno/settings.json`.
-- REM Enhanced uses Sno for the memory-specialized calls listed above and for the same Self Learning session upload. The memory text for those calls goes to your own space in Sno's cloud, which works like your own cloud drive: a Sno program processes it for you alone, and you can delete it whenever you want.
+- Agent Native uses the host agent's model; no key is collected. Self Learning runs locally each night on the same model. By default, only usage counts go to Sno. No sessions, prompts or skills are uploaded, and the first prompt does not fetch a lesson from Sno.
+- REM Enhanced uses Sno's models for the specialized memory calls listed above and uploads sessions to Sno each night for Self Learning. The memory text for those calls goes to your own space in Sno's cloud, which works like your own cloud drive: a Sno program processes it for you alone, and you can delete it whenever you want.
 - Settings and the encryption key live in `~/.sno/settings.json` (mode 0600); keep a private backup.
 - Public setup never requires a private hostname, virtual-machine name, local repository path, or
   internal service token.

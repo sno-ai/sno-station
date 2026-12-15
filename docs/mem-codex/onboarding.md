@@ -20,9 +20,10 @@ The memory service setup writes `<profile root>/settings.json`; the install comm
 The profile root is `SNO_PROFILE_DIR` or `~/.sno`. Keep a private backup of the
 settings file because it holds the only key for the encrypted store.
 
-## Step 1: choose the memory mode
+## Step 1: understand the memory modes
 
-The first-release setup selects Local First in `<profile root>/settings.json`
+New installs default to Agent Native without prompting. The manual memory service example
+sets Local First in `<profile root>/settings.json`
 (the profile root is `SNO_PROFILE_DIR` or `~/.sno`). If you change the mode manually,
 keep the existing `store.path` and `store.encryptionKey`; replacing the key makes existing
 memories unreadable. Keep a private backup of `settings.json`.
@@ -41,11 +42,15 @@ local cache.
 
 ### Agent Native
 
-Choose Agent Native to use your own Codex CLI as the memory model.
+Agent Native uses your own Codex CLI as the memory model.
 
 The capture worker runs `codex exec` in an ephemeral, read-only, hooks-disabled session on your
 existing Codex subscription. No API key is collected and no key is stored. Every model-assisted
 memory decision goes through that child process.
+
+Self Learning runs locally each night on your agent's own model. By default, only usage counts
+go to Sno. No sessions, prompts or skills are uploaded, and the first prompt does not fetch a
+lesson from Sno.
 
 ### REM Enhanced
 
@@ -164,7 +169,8 @@ Running `sno setup --harness codex` again to refresh the integration is idempote
 foreign hook entries at their original position, rewrites its trust entries, rules file, and
 skill, and touches nothing else.
 
-To change the memory mode, edit `settings.json` and keep the same store and encryption key.
+To switch to REM Enhanced and use Sno's models, ask your agent to run
+`sno onboarding apply --engine rem-enhanced`. Keep the same store and encryption key.
 
 Normal reinstall preserves the memory library.
 
@@ -172,7 +178,7 @@ Normal reinstall preserves the memory library.
 
 Onboarding is complete when:
 
-- the memory mode is recorded in `settings.json` and Local First is selected by the first-release setup;
+- `settings.json` records the memory mode, which defaults to Agent Native on a new install;
 - Local First completes without an LLM credential;
 - Agent Native runs on the existing Codex subscription and collects no key;
 - REM Enhanced explains the Sno-covered and Codex-covered work in public terms;
