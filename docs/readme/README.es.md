@@ -345,7 +345,7 @@ Al instalarlo, todos reciben las mismas instrucciones para cada agente. Cada noc
 
 | | |
 | --- | --- |
-| **Cada noche se revisa el día entero** | Self Learning lee las sesiones del día de todos tus agentes y detecta los errores que se repiten. |
+| **Revisión nocturna** | Por defecto, Self Learning revisa cada noche hasta tres sesiones por herramienta de agente para detectar errores recurrentes. |
 | **Tú decides qué cambia** | Propone cambios en las habilidades de los propios agentes. Nada cambia hasta que los aceptas. |
 | **Un error, una regla para todos** | Lo que un agente hizo mal se convierte en una regla para todos los agentes que usas. |
 | **Desde la próxima respuesta** | En Claude Code y Codex, una lección aceptada se aplica desde la próxima respuesta, sin esperar a otra sesión. |
@@ -407,7 +407,7 @@ Si no aceptas una propuesta, no se aplica.
 | «Perdí 10 horas de trabajo durante la noche porque “este modelo no tiene capacidad disponible”.» | Al 2% de su cuota, el agente que trabaja escribe una nota de relevo y despierta al agente del otro proveedor, que continúa desde el commit exacto. Tú dormías. | **Finish** · `rotate-agent` |
 | «Dijo que había terminado. No pasó nada.» | La tarea lleva una lista escrita de comprobaciones. Una ejecución real determina si cada una se cumple o falla. Que un agente diga «hecho» no cuenta para nada. | **Finish** · órdenes de trabajo de `pl` |
 | «Codex nunca termina una revisión.» | La habilidad fija límites estrictos: 3 rondas para código, 5 para un plan y 1 para pruebas. Después se detiene y espera a una persona. Si una ejecución pasa 15 minutos sin escribir nada, se da por atascada y se termina. | **Finish** · `peer-review`, `codex-coder`, `heartbeat` |
-| «Mañana comete el mismo error que cometió hoy.» | Cada noche un modelo aparte lee las sesiones del día, convierte tus correcciones en lecciones de una línea, y tú apruebas lo que se queda. El cuello de botella somos nosotros. | **Learn** · Self Learning (habilidades `R`) |
+| «Mañana comete el mismo error que cometió hoy.» | Cada noche Self Learning convierte tus correcciones en lecciones de una línea, y tú apruebas lo que se queda. El cuello de botella somos nosotros. | **Learn** · Self Learning (habilidades `R`) |
 | «1.100 archivos, 30.000 líneas. No tengo tokens suficientes para revisar sus PR.» | Quien hace push revisa primero. El autor lanza una revisión con el agente del otro proveedor, en una sesión nueva que nunca vio la conversación. Corrige lo que encuentre la revisión antes de que lo vea nadie más. | **Station** · `peer-review` |
 | «Un subagente revisor comprobó cada commit durante dos semanas. De 86 ejecuciones, frenó justo un commit.» | Un harness que se revisa a sí mismo no encuentra nada de verdad. El revisor siempre es un modelo distinto en un harness distinto, sin nada del chat del autor. | **Station** · `peer-review` |
 | «Codex trata cada byte como si fuera un delincuente.» | Las salvaguardas especulativas, los bloqueos y los hashes son lo primero que borra la revisión. Nada entra sin un fallo observado que justifique añadirlo. | **Station** · `less-is-more` |
@@ -460,7 +460,7 @@ Cada parte de tu memoria se procesa como máximo una vez al día. Suele ser de n
 |---|---|
 | **REM Enhanced** | El texto de tu propia memoria y las lecciones que aprenden tus agentes van a tu propio espacio en la nube de Sno, y un programa de Sno los procesa solo para ti. |
 | **Local First** | No se sube ningún texto de memoria. |
-| **Agent Native** | El trabajo pasa al modelo de tu propio agente. Por defecto, sigue subiendo cada noche las sesiones del día a Sno para Self Learning y puede traer una lección de la nube en el primer prompt de una sesión. Puedes desactivar ambas cosas en `~/.sno/settings.json`. |
+| **Agent Native** | Por defecto, el modelo de tu agente se encarga de la memoria y de Self Learning en tu equipo cada noche. Self Learning no sube sesiones ni descarga lecciones de Sno. Sno solo recibe cifras de uso. Para usar la nube y los modelos de Sno, pide a tu agente que ejecute `sno onboarding apply --engine rem-enhanced`. |
 
 **Tu espacio en la nube de Sno funciona como tu propia unidad en la nube.**
 

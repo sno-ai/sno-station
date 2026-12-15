@@ -345,7 +345,7 @@ Out of the box, every agent ships to everyone with the same instructions. Yours 
 
 | | |
 | --- | --- |
-| **A nightly read of the whole day** | Self Learning reads the day's sessions from all your agents and finds the mistakes that keep repeating. |
+| **Nightly review** | By default, Self Learning reviews up to three sessions per agent tool each night to find recurring mistakes. |
 | **Proposals, not surprises** | It proposes changes to the agents' own skills. Nothing changes until you accept. |
 | **One mistake, a rule for all** | What one agent got wrong becomes a rule for every agent you run. |
 | **The next reply, not the next session** | In Claude Code and Codex, an accepted lesson applies from the next reply. |
@@ -407,7 +407,7 @@ Nothing changes without that accept.
 | “Lost 10 hours of overnight work to ‘this model is at capacity’.” | At 2% of its quota the working agent writes a handover brief and wakes the other vendor's agent, which continues from the exact commit. You were asleep. | **Finish** · `rotate-agent` |
 | “It said done. Nothing happened.” | A task carries a written list of success checks, each answered pass or fail by a real run. An agent saying “done” counts for nothing. | **Finish** · `pl` work orders |
 | “Codex never finishes a review.” | Hard caps written into the skill: 3 rounds on code, 5 on a plan, 1 on tests, then it stops and waits for a person. A run that has written nothing for 15 minutes is killed as stalled. | **Finish** · `peer-review`, `codex-coder`, `heartbeat` |
-| “Tomorrow it makes the same mistake it made today.” | Every night a separate model reads the day's sessions, turns your corrections into one-line lessons, and you approve what stays. The bottleneck is us. | **Learn** · Self Learning (`R` skills) |
+| “Tomorrow it makes the same mistake it made today.” | Every night Self Learning turns your corrections into one-line lessons, and you approve what stays. The bottleneck is us. | **Learn** · Self Learning (`R` skills) |
 | “1,100 files, 30,000 lines. I don't have the token budget to review their PRs.” | Whoever pushes, reviews first: the author runs a review by the other vendor, in a fresh session that never saw the conversation, and fixes what comes back before anyone else looks. | **Station** · `peer-review` |
 | “A reviewer subagent checked every commit for two weeks. 86 runs, it stopped exactly one.” | A harness reviewing itself finds nothing real. The reviewer is always a different model in a different harness, with none of the author's chat. | **Station** · `peer-review` |
 | “Codex treats every byte like a criminal.” | Speculative safeguards, blockers and hashes are the first thing the review deletes. Nothing goes in without an observed failure asking for it. | **Station** · `less-is-more` |
@@ -460,7 +460,7 @@ It runs at most once a day for each part of your memory: usually overnight, or e
 |---|---|
 | **REM Enhanced** | Your own memory text and the lessons your agents learn go to your own space in Sno's cloud, and a Sno program processes them for you alone. |
 | **Local First** | No memory text is uploaded. |
-| **Agent Native** | The work goes to your own agent's model instead. By default it still uploads the day's sessions to Sno each night for Self Learning, and can bring one cloud lesson back on a session's first prompt. You can turn both off in `~/.sno/settings.json`. |
+| **Agent Native** | By default, your agent's own model handles memory and nightly Self Learning locally. Self Learning uploads no sessions and fetches no lessons from Sno. Only usage counts go to Sno. To use Sno's cloud and models, ask your agent to run `sno onboarding apply --engine rem-enhanced`. |
 
 **Your space in Sno's cloud works like your own cloud drive.**
 
