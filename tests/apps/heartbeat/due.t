@@ -161,7 +161,7 @@ notice() {
 
 # Keep all tools needed by interval and until-file heartbeats, but no jq.
 mkdir -p "$work/no-jq"
-for tool in bash timeout tail flock awk sha256sum dirname mkdir rm mv date mktemp head cat sleep id true; do
+for tool in bash timeout tail flock awk sha256sum dirname mkdir rm mv date mktemp head cat sleep id true ps tr; do
   ln -s "$(type -P "$tool")" "$work/no-jq/$tool"
 done
 status=0
@@ -292,10 +292,15 @@ expect 'missed repeat moves to first future day' "$record" 'at: 2026-11-04 07:00
 unset DUE_TEST_NOW
 
 new_record
+export DUE_TEST_NOW=1793741400 # 2026-11-03 13:30 PST
+set_due '2026-11-03 13:30 America/Los_Angeles' 'repeat on time' hourly
+tick; finished
+expect 'hourly keeps the scheduled minute' "$record" 'at: 2026-11-03 14:30 America/Los_Angeles'
+new_record
 export DUE_TEST_NOW=1793725320 # 2026-11-03 17:02 UTC, 22:32 in Kolkata
 set_due '2026-10-31 07:15 Asia/Kolkata' 'repeat hourly' hourly
 tick; finished
-expect 'hourly advances to the next local whole hour' "$record" 'at: 2026-11-03 23:00 Asia/Kolkata'
+expect 'missed hours advance to the first future occurrence' "$record" 'at: 2026-11-03 23:15 Asia/Kolkata'
 expect 'hourly repeat is preserved' "$record" 'repeat: hourly'
 tick
 equal 'the next hour does not run early' "$(calls)" 1
@@ -303,7 +308,7 @@ new_record
 export DUE_TEST_NOW=1793521800 # 2026-11-01 01:30 PDT, before the repeated 01:00 PST
 set_due '2026-10-31 07:15 America/Los_Angeles' 'repeat across fallback' hourly
 tick; finished
-expect 'repeated local hour is saved as an unambiguous future time' "$record" 'at: 2026-11-01 09:00 UTC'
+expect 'repeated local hour is saved as an unambiguous future time' "$record" 'at: 2026-11-01 09:15 UTC'
 tick
 equal 'the repeated hour does not run early' "$(calls)" 1
 unset DUE_TEST_NOW

@@ -105,6 +105,7 @@ Two shapes, and nothing else should ever be hand-written:
   --list        every heartbeat running on this machine, yours marked "you"
   --due-set     add or update a timed task in a progress record's "## Due" section
                 (match by action; optionally repeat hourly, daily or weekly)
+                Hourly tasks keep their scheduled minute.
   --due-cancel  remove a timed task by action, or remove the entire "## Due"
                 section when no action is given
   --due         list timed tasks; --problems shows only tasks with recorded problems
@@ -439,12 +440,8 @@ due_lock() {
 due_next() {
   local at="$1" repeat="$2" now="$3" zone="${1##* }" day="${1%% *}" clock step=1 candidate
   if [[ $repeat == hourly ]]; then
-    local minute second next
-    read -r minute second < <(TZ="$zone" date -d "@$now" '+%M %S')
-    candidate=$((now + 3600 - 10#$minute * 60 - 10#$second))
-    minute="$(TZ="$zone" date -d "@$candidate" +%M)"
-    # A fractional-hour offset change can leave the candidate between whole hours.
-    if [[ $minute != 00 ]]; then candidate=$((candidate + 3600 - 10#$minute * 60)); fi
+    local epoch="$4" next
+    candidate=$((epoch + ((now - epoch) / 3600 + 1) * 3600))
     next="$(TZ="$zone" date -d "@$candidate" "+%Y-%m-%d %H:%M $zone")"
     # The record format cannot distinguish two occurrences of the same local hour.
     if [[ $(due_epoch "$next") != "$candidate" ]]; then
@@ -567,7 +564,7 @@ DUE_RESULT done|unfinished <why>|waiting-for-you <need>"
         if $runtime == "claude-code" then .type == "assistant" and .message.model != "<synthetic>"
         else .type == "item.completed" and .item.type != "error" end' <<<"$line" >/dev/null 2>&1; then
         started=1; now="$(date +%s)"
-        [[ -z $repeat ]] || next="$(due_next "$at" "$repeat" "$now")"
+        [[ -z $repeat ]] || next="$(due_next "$at" "$repeat" "$now" "$epoch")"
         pending="$(TZ="$zone" date -d "@$now" '+%Y-%m-%d %H:%M') $zone started, $how, $lateness, result pending"
         due_edit "$record" start "$entry" "$next" "$pending"
       fi

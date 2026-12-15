@@ -24,8 +24,9 @@ at: 2026-11-17 09:00 America/Los_Angeles
 do: check the build result
 ```
 
-`at` requires `YYYY-MM-DD HH:MM` and an IANA time zone. `repeat` is optional (`daily` or `weekly`),
-and preserves the local clock time across daylight saving changes. `do` is a required single-line
+`at` requires `YYYY-MM-DD HH:MM` and an IANA time zone. `repeat` is optional (`hourly`, `daily`
+or `weekly`). Hourly keeps the minute of `at`; daily and weekly keep the local clock time across daylight
+saving changes. `do` is a required single-line
 action independent of the record's current next step. Heartbeat owns `last`; leave it alone.
 
 ```sh
