@@ -20,9 +20,10 @@ The memory service setup writes `<profile root>/settings.json`; the install comm
 The profile root is `SNO_PROFILE_DIR` or `~/.sno`. Keep a private backup of the
 settings file because it holds the only key for the encrypted store.
 
-## Step 1: choose the memory mode
+## Step 1: understand the memory modes
 
-The first-release setup selects Local First in `<profile root>/settings.json`
+New installs default to Agent Native without prompting. The manual memory service example
+sets Local First in `<profile root>/settings.json`
 (the profile root is `SNO_PROFILE_DIR` or `~/.sno`). If you change the mode manually,
 keep the existing `store.path` and `store.encryptionKey`; replacing the key makes existing
 memories unreadable. Keep a private backup of `settings.json`.
@@ -41,12 +42,16 @@ local cache.
 
 ### Agent Native
 
-Choose Agent Native to use your own Claude Code as the memory model.
+Agent Native uses your own Claude Code as the memory model.
 
 The capture worker runs `claude -p` as a single-turn child with hooks disabled, no tools, no
 settings, and no session persisted, on your existing Claude Code subscription. No API key is
 collected and no key is stored. Every model-assisted memory decision goes through that child
 process.
+
+Self Learning runs locally each night on your agent's own model. By default, only usage counts
+go to Sno. No sessions, prompts or skills are uploaded, and the first prompt does not fetch a
+lesson from Sno.
 
 ### REM Enhanced
 
@@ -168,7 +173,8 @@ Running `sno setup --harness claude` again to refresh the integration is idempot
 foreign hook groups at their original position, keeps exactly one permission rule of its own,
 rewrites its skill, and touches nothing else.
 
-To change the memory mode, edit `settings.json` and keep the same store and encryption key.
+To switch to REM Enhanced and use Sno's models, ask your agent to run
+`sno onboarding apply --engine rem-enhanced`. Keep the same store and encryption key.
 
 Normal reinstall preserves the memory library.
 
@@ -182,7 +188,7 @@ are not covered.
 
 Onboarding is complete when:
 
-- the memory mode is recorded in `settings.json` and Local First is selected by the first-release setup;
+- `settings.json` records the memory mode, which defaults to Agent Native on a new install;
 - Local First completes without an LLM credential;
 - Agent Native runs on the existing Claude Code subscription and collects no key;
 - REM Enhanced explains the Sno-covered and Claude-covered work in public terms;

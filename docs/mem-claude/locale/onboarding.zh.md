@@ -19,9 +19,9 @@ curl -fsSL https://sno.ai/install | sh
 记忆服务安装步骤写入 `<配置根目录>/settings.json`，插件安装命令配置 Claude Code。配置根目录是
 `SNO_PROFILE_DIR`，未设置时为 `~/.sno`。请私下备份这个文件，里面有记忆库的唯一密钥。
 
-## 第一步：选 memory mode
+## 第一步：了解记忆模式
 
-首发安装步骤在 `<配置根目录>/settings.json` 中选择 Local First；配置根目录是
+全新安装默认使用 Agent Native，无需选择模式。手动安装记忆服务的示例在 `<配置根目录>/settings.json` 中指定了 Local First。配置根目录是
 `SNO_PROFILE_DIR`，未设置时为 `~/.sno`。以后若手动修改 mode，必须保留原来的
 `store.path` 和 `store.encryptionKey`；换掉密钥就无法读取旧记忆。请私下备份 `settings.json`。
 
@@ -44,7 +44,7 @@ capture worker 用 `claude -p` 起一个单轮、关掉 hooks、没有工具、�
 跑在你已有的 Claude Code subscription 上。不收 API key，也不存 key。所有需要模型判断的 memory
 决定都经过这个子进程。
 
-默认每晚会把当天会话上传到 Sno 做自我学习，会话的第一个提示也可能带回一条云端经验；你可以在配置根目录的 `settings.json` 中关闭这两项。
+自我学习每晚在本地运行，使用 Claude Code 自己的模型。默认只向 Sno 发送用量统计，不上传会话、提示词或技能。每次会话首次提问时也不会向 Sno 查询经验。
 
 ### REM Enhanced
 
@@ -54,7 +54,7 @@ REM 是你的 agent 做梦的方式：夜里它们加强记忆，并把当天学
 
 ## 第二步：确认其他默认值
 
-下表列出插件的标准配置；首发安装步骤会把 Memory mode 设为 Local First，实际值以 `settings.json` 为准。
+下表列出插件的默认配置，实际值以 `settings.json` 为准。
 
 | Setting | Default |
 | --- | --- |
@@ -164,7 +164,7 @@ sno setup --harness claude --json
 单独重跑 `sno setup --harness claude` 更新插件配置是幂等的：原位更新自己的 hook 组，别人的 hook 组留在原来的位置，只保留
 自己的一条 permission 规则，重写 skill，其他一概不动。
 
-要改 memory mode，手动修改 `settings.json`，并保留原记忆库和密钥。
+要切换到 REM Enhanced 使用 Sno 的模型，请让 Claude Code 运行 `sno onboarding apply --engine rem-enhanced`。请保留原记忆库和密钥。
 
 正常 reinstall 会保留 memory library。
 
@@ -177,7 +177,7 @@ Linux 命令行安装和 hook 失败路径有真实的验收记录。macOS 命�
 
 以下条件全部满足，onboarding 才算完成：
 
-- memory mode 记录在 `settings.json`，首发安装步骤选择 Local First；
+- `settings.json` 记录记忆模式，全新安装默认使用 Agent Native；
 - Local First 无需 LLM credential 即可完成；
 - Agent Native 跑在已有的 Claude Code subscription 上，不收任何 key；
 - REM Enhanced 用公开语言说明 Sno 与 Claude 各自负责的工作；
