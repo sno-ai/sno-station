@@ -416,9 +416,9 @@ Les habitudes de la colonne de droite sont des compétences. Sno Station les ins
 
 <a id="install"></a>
 
-## Installation : une ligne, puis deux mots
+## Installation : une ligne
 
-*Dernière mise à jour le 2026-10-30.*
+*Dernière mise à jour le 2026-12-14.*
 
 **Le plus simple : dites-le à votre agent.**
 
@@ -587,7 +587,7 @@ Il n'y a pas d'étape de mise à jour : `sno` se met à jour lui-même quand il 
 
 ## Ce que vous pouvez utiliser aujourd'hui, et où ça s'arrête
 
-*Dernière mise à jour le 2026-11-24.*
+*Dernière mise à jour le 2026-12-14.*
 
 | Partie | Fonction | Statut |
 |---|---|---|
