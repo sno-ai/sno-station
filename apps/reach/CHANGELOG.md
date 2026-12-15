@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.8
+
+Reach usage reports now distinguish calls, results, routine updates, approvals and failures.
+
 ## 2.7
 
 Pair takes its two agents from your routing table, `~/.config/sno/agent-harness-routing.toml`. The first
