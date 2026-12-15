@@ -2,7 +2,7 @@
 
 > **The promise**: your local memory store is encrypted on your machine with a key generated once during [memory service setup](memory-setup.md) and kept in your local `settings.json`. Sno does not receive your database or your Data Encryption Key (DEK).
 >
-> **REM Enhanced uploads memory text to your own space in Sno's cloud.** REM is how your agents dream: the overnight step that strengthens their memory across all your sessions at once and settles what they learned. It runs at most once a day for each part of your memory: usually overnight, or earlier the same day once about 100 new memories have piled up. In REM Enhanced mode your memory text and the lessons your agents learn go to your own space in Sno's cloud. That space works like your own cloud drive: everything in it is yours, and a Sno program processes it for you alone. You can open it and delete things, keep them, or choose to have them processed. Nothing is deleted automatically, and Sno does not give any of it to another person, company or account. In Local First mode no memory text leaves your machine and Sno is not in the model path. In Agent Native mode memory work runs on your own agent's model, but by default the nightly step still uploads the day's sessions to Sno for Self Learning, and a session's first prompt can bring one cloud lesson back; you can turn both off in `~/.sno/settings.json`. When you ask a model you configured to answer with memory context, only the selected text goes to that provider. In every mode, search first retrieves and orders memories locally, then the local `Horizon-Labs/multilingual-reranker-small` model reranks at most 32 candidates. Reranking sends no prompt or memory text to Sno GPU. Set `rerank.mode` to `none` to keep the initial ranking without the model. Other memory-writing, REM and Self Learning calls retain their mode-dependent destinations.
+> **REM Enhanced uploads memory text to your own space in Sno's cloud.** REM is how your agents dream: the overnight step that strengthens their memory across all your sessions at once and settles what they learned. It runs at most once a day for each part of your memory: usually overnight, or earlier the same day once about 100 new memories have piled up. In REM Enhanced mode your memory text and the lessons your agents learn go to your own space in Sno's cloud. That space works like your own cloud drive: everything in it is yours, and a Sno program processes it for you alone. You can open it and delete things, keep them, or choose to have them processed. Nothing is deleted automatically, and Sno does not give any of it to another person, company or account. In Local First mode no memory text leaves your machine and Sno is not in the model path. Agent Native uses your agent's own model for memory and nightly Self Learning. By default, it sends Sno only usage counts, never session text, prompts or skills. To use Sno's cloud and models, ask your agent to run `sno onboarding apply --engine rem-enhanced`. When you ask a model you configured to answer with memory context, only the selected text goes to that provider. In every mode, search first retrieves and orders memories locally, then the local `Horizon-Labs/multilingual-reranker-small` model reranks at most 32 candidates. Reranking sends no prompt or memory text to Sno GPU. Set `rerank.mode` to `none` to keep the initial ranking without the model. Other memory-writing, REM and Self Learning calls retain their mode-dependent destinations.
 
 This document explains what we do, why the design is strong, and where the security boundary ends.
 
@@ -10,7 +10,7 @@ This document explains what we do, why the design is strong, and where the secur
 
 ## Abstract
 
-- **Local memory is the source of truth, and it is encrypted by default.** SNO Station Core memory databases are encrypted at rest from first use; outside a model request you make, REM Enhanced uploads to your own space in Sno's cloud, and Agent Native's default Self Learning session upload, actual memory content stays on the local machine.
+- **Local memory is the source of truth, and it is encrypted by default.** SNO Station Core memory databases are encrypted at rest from first use; memory content stays on your machine except when sent to your chosen model or uploaded to your own space in Sno's cloud in REM Enhanced mode.
 - **The key is local and persistent.** First-release setup generates the 256-bit DEK once as 64 lowercase hex characters in `<profile root>/settings.json`. Do not run that one-time settings command again for an existing store.
 - **Recovery needs the original settings file.** Keep a private, durable copy of `settings.json` with the encrypted store; restore its original `store.encryptionKey` if the active file is lost. Sno does not receive the copy.
 - **The database format is standard, not proprietary obfuscation.** SQLite pages are encrypted through `better-sqlite3-multiple-ciphers` / SQLite3MultipleCiphers in SQLCipher v4-compatible mode, while AES, GCM, and SQLite bring standards-backed component assurance.
@@ -43,8 +43,7 @@ Those explicit actions include:
 
 - asking a configured AI model to answer with selected memory context;
 - exporting selected memory to a file you keep;
-- using REM Enhanced mode, which uploads your memory text and lessons to your own space in Sno's cloud so they can be processed across all your sessions;
-- using Agent Native mode with its default settings, which uploads the day's sessions to Sno each night for Self Learning and can bring one cloud lesson back on a session's first prompt; both can be turned off in `~/.sno/settings.json`.
+- using REM Enhanced mode, which uploads your memory text and lessons to your own space in Sno's cloud so they can be processed across all your sessions.
 
 In those cases, SNO Station Core should send the minimum content needed for the requested action and keep the scope visible to the user. Whatever goes to the cloud goes to your own space, like your own cloud drive: it is your own data, a Sno program processes it for you alone, and Sno does not give it to anyone. Outside those flows, memory content is not mirrored to Sno, synced to a hidden cloud memory store, or reconstructed from telemetry.
 
@@ -121,7 +120,7 @@ and backup rule applies; no interactive unlock step is required.
 | Disk extraction from a powered-off machine | If `settings.json` is on that disk, the attacker can obtain both the database and its key. Use full-disk encryption to protect the whole device. |
 | Another OS user reading the DB file | The DB is encrypted; mode-`0600` settings restrict access to the key. |
 | Sno reading the local memory database | Sno does not receive the DB file or DEK. |
-| Hidden cloud replication of memory content | Local memory is the authoritative store; actual memory content is not mirrored to Sno outside model-request, REM Enhanced and Agent Native Self Learning upload flows, where it is your own data and stays yours. |
+| Hidden cloud replication of memory content | Local memory is the authoritative store; actual memory content is not mirrored to Sno outside model requests and REM Enhanced uploads, where it is your own data and stays yours. |
 | Tampering with encrypted DB pages | Page authentication detects modification and fails closed instead of silently returning changed plaintext. |
 
 ---
@@ -139,7 +138,7 @@ We do not hide these boundaries:
 - **Lost settings and backups.** There is no Sno escrow, backdoor, or support override for a lost key.
 - **Coerced unlock.** Cryptography cannot prevent a person from being forced to unlock a system.
 - **The user's chosen LLM provider.** If you configure Anthropic, OpenAI, a local model server, or another provider, the relevant prompt context sent to that provider is governed by that provider and your configuration.
-- **Future cloud features.** Your encryption key stays on your machine. What you upload in REM Enhanced mode or through Agent Native’s default Self Learning session upload is kept in your own space in Sno's cloud, like files in your own cloud drive, and a Sno program processes it for you alone. If cloud sync of the whole local store is added later, it must be explicit opt-in and documented separately.
+- **Future cloud features.** Your encryption key stays on your machine. What you upload in REM Enhanced mode is kept in your own space in Sno's cloud, like files in your own cloud drive, and a Sno program processes it for you alone. If cloud sync of the whole local store is added later, it must be explicit opt-in and documented separately.
 
 ---
 
@@ -148,7 +147,7 @@ We do not hide these boundaries:
 | Pathway | Carries memory content? | Notes |
 |---|---|---|
 | Your local database file and key | **No** | Sno does not receive the database file or the key. |
-| Sno's cloud (REM Enhanced, and Agent Native's Self Learning session upload) | **Yes: your own memory text and lessons** | Memory text is uploaded when you choose REM Enhanced. It goes to your own space in Sno's cloud, which works like your own cloud drive: everything in it is yours, and a Sno program processes it for you alone. You can open it and delete things, keep them, or choose to have them processed across all your sessions. Nothing is deleted automatically, and Sno does not give any of it to anyone. Local First sends nothing here. By default, Agent Native uploads the day's sessions each night for Self Learning; you can turn that off in `~/.sno/settings.json`. |
+| Sno's cloud (REM Enhanced) | **Yes: your own memory text and lessons** | Memory text is uploaded when you choose REM Enhanced. It goes to your own space in Sno's cloud, which works like your own cloud drive: everything in it is yours, and a Sno program processes it for you alone. You can open it and delete things, keep them, or choose to have them processed across all your sessions. Nothing is deleted automatically, and Sno does not give any of it to anyone. By default, Agent Native and Local First run Self Learning locally and send no session content to Sno. |
 | Search reranking (all modes) | **No** | The program first retrieves and orders memories locally, then the local Horizon model reranks at most 32 candidates. No prompt or memory text is sent to Sno GPU for reranking. Set `rerank.mode` to `none` to retain the initial ranking without the model. |
 | Sno telemetry | **No memory content** | Telemetry is on by default. Events carry hashes, counts and identifiers, never memory content. |
 | Crash reports | **No by default** | Production crash reporting must not upload memory content. |
@@ -202,7 +201,7 @@ or:
 sudo tcpdump -i any -A 'host not <your-LLM-provider> and not <your-DNS>'
 ```
 
-You may see calls to the LLM provider you configured. You should not see memory database uploads to Sno. In REM Enhanced mode you will also see requests to Sno's cloud that carry your memory text. With Agent Native’s default settings, you will also see a nightly session upload for Self Learning and a cloud lesson request on a session’s first prompt; both can be turned off in `~/.sno/settings.json`.
+You may see calls to the LLM provider you configured. You should not see memory database uploads to Sno. In REM Enhanced mode you will also see requests to Sno's cloud that carry your memory text. With Agent Native’s default settings, Self Learning neither uploads sessions to Sno at night nor requests a cloud lesson on the first prompt.
 
 ### 3. Confirm the Settings and Recovery Copy
 
@@ -219,15 +218,15 @@ settings from your private backup; do not generate a replacement key.
 
 **Q: Can Sno read my memory database?**
 
-A: Not your local database or key: Sno does not receive your DB file or DEK. In REM Enhanced mode and through Agent Native’s default Self Learning session upload, what you upload goes to your own space in Sno's cloud, which works like your own cloud drive. A Sno program processes it for you alone, and Sno does not give it to anyone.
+A: Not your local database or key: Sno does not receive your DB file or DEK. In REM Enhanced mode, what you upload goes to your own space in Sno's cloud, which works like your own cloud drive. A Sno program processes it for you alone, and Sno does not give it to anyone.
 
 **Q: Does my memory ever leave my machine?**
 
-A: The local database and DEK do not leave your machine through Sno. Selected content leaves when you ask a configured LLM provider to answer with memory context, export it, or choose REM Enhanced mode, and Agent Native's default settings upload the day's sessions to Sno each night for Self Learning (you can turn that off in `~/.sno/settings.json`). In REM Enhanced mode your memory text and lessons go to your own space in Sno's cloud, which works like your own cloud drive: you can delete them, keep them, or choose to have them processed.
+A: The local database and DEK do not leave your machine through Sno. Selected content leaves when you ask a configured LLM provider to answer with memory context, export it, or choose REM Enhanced mode. In REM Enhanced mode your memory text and lessons go to your own space in Sno's cloud, which works like your own cloud drive: you can delete them, keep them, or choose to have them processed.
 
 **Q: Is the local database the source of truth?**
 
-A: Yes. For personal memory, the encrypted local database is the authoritative store. Sno does not rebuild your memory from telemetry. What you upload in REM Enhanced mode or through Agent Native’s default Self Learning session upload lives in your own space in Sno's cloud, which works like your own cloud drive.
+A: Yes. For personal memory, the encrypted local database is the authoritative store. Sno does not rebuild your memory from telemetry. What you upload in REM Enhanced mode lives in your own space in Sno's cloud, which works like your own cloud drive.
 
 **Q: What about metadata?**
 

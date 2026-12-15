@@ -1,8 +1,9 @@
 # Set up the memory service for the first release
 
 Codex, Claude Code, OpenClaw, and Hermes use the same npm memory service and the same
-`~/.sno/settings.json`. Complete this setup once before installing an agent plugin. The first
-release uses Local First mode. This service setup does not need the Sno CLI; installing an agent
+`~/.sno/settings.json`. Complete this setup once before installing an agent plugin. This manual
+example selects Local First. New installations with `sno` default to Agent Native.
+This service setup does not need the Sno CLI; installing an agent
 plugin does: install `sno` (see the README), then run `sno setup --harness <agent>`.
 
 Install Node.js 22.22.3+, 24.15.0+, or 25.9.0+, then run the commands below. With npm 12 or newer
@@ -61,7 +62,12 @@ uses Sno GPU. The default `rerank.mode` is `lightweight`; set it to `none` to di
 reranking. Existing `cross-encoder` settings are read as `lightweight` without changing
 unrelated memory-writing or REM settings.
 
-Self Learning uses `modelCalls.R5` for local lesson and skill-reminder
-generation. Its destinations are `host` in Local First and `off` in Agent Native and REM
-Enhanced. Existing settings without this row use those defaults; supplied values are
-preserved. Set `modelCalls.R5["local-first"]` to `off` to disable this model call.
+Self Learning defaults to `host` for `modelCalls.R5` in Agent Native and Local First.
+Each night, each agent tool uses its own model to review up to three sessions locally,
+write lessons and propose skill reminders. It uploads no sessions to Sno and fetches
+no cloud lesson on the first prompt. New installs in either mode send only usage counts
+(`metadata-only`). To use Sno's cloud and models, ask your agent to run
+`sno onboarding apply --engine rem-enhanced`. REM Enhanced sets consent to `full`
+and defaults to `off` for local lesson generation. Existing settings without the
+`modelCalls.R5` row use the mode defaults. Supplied values are preserved.
+Set `modelCalls.R5["local-first"]` to `off` to disable this call in the example above.
