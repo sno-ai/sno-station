@@ -68,9 +68,9 @@ export const MODEL_CALLS: Record<ModelCallId, ModelCall> & Record<RsiModelCallId
 	T1: { description: "active task classification and match", occasion: "profileActiveTaskClassify", destinations: host, snoPreset: chat, transport: { host: "agent-host-seam", snoGpu: "chat-completions" }, promptVariant: { host: "standard", snoGpu: "standard" }, replyParser: { host: "json", snoGpu: "json" } },
 	R1: { description: "session reflection", occasion: "summaryBuild", destinations: host, snoPreset: chat, transport: { host: "agent-host-seam", snoGpu: "chat-completions" }, promptVariant: { host: "standard", snoGpu: "standard" }, replyParser: { host: "text", snoGpu: "text" } },
 	R2: { description: "label local sessions before the Self Learning cloud upload", calledBy: "Self Learning", destinations: host },
-	R3: { description: "upload sessions nightly for Self Learning", calledBy: "Self Learning", destinations: { "local-first": "off", "agent-native": "sno-gpu", "rem-enhanced": "sno-gpu" } },
-	R4: { description: "recall one relevant cloud experience on a session's first prompt", calledBy: "Self Learning", destinations: { "local-first": "off", "agent-native": "sno-gpu", "rem-enhanced": "sno-gpu" } },
-	R5: { description: "generate local lessons and skill reminders nightly for Self Learning", calledBy: "Self Learning", destinations: { "local-first": "host", "agent-native": "off", "rem-enhanced": "off" } },
+	R3: { description: "upload sessions nightly for Self Learning", calledBy: "Self Learning", destinations: { "local-first": "off", "agent-native": "off", "rem-enhanced": "sno-gpu" } },
+	R4: { description: "recall one relevant cloud experience on a session's first prompt", calledBy: "Self Learning", destinations: { "local-first": "off", "agent-native": "off", "rem-enhanced": "sno-gpu" } },
+	R5: { description: "generate local lessons and skill reminders nightly for Self Learning", calledBy: "Self Learning", destinations: { "local-first": "host", "agent-native": "host", "rem-enhanced": "off" } },
 };
 
 /** Sno GPU workload label per call (GPU_REQUEST_METADATA_STANDARD): what the caller is doing, one stable value per group. */

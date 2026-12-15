@@ -173,7 +173,7 @@ it("reads the local lesson generation destination from shipped settings", async 
 	writeSettingsFixture(root);
 
 	expect((await readSettings()).modelCalls.R5).toEqual({
-		"local-first": "host", "agent-native": "off", "rem-enhanced": "off",
+		"local-first": "host", "agent-native": "host", "rem-enhanced": "off",
 	});
 });
 
@@ -196,7 +196,7 @@ it("reads published settings without the local lesson row and preserves supplied
 	expect(Object.keys(calls)).toHaveLength(34);
 	const read = await readSettings();
 	expect(read.modelCalls.R5).toEqual({
-		"local-first": "host", "agent-native": "off", "rem-enhanced": "off",
+		"local-first": "host", "agent-native": "host", "rem-enhanced": "off",
 	});
 	const { R5, ...supplied } = read.modelCalls;
 	expect(supplied).toEqual(calls);
@@ -210,6 +210,7 @@ it("honors an explicit disabled local lesson row in settings and plugin configur
 	});
 	const read = await readSettings();
 	expect(read.modelCalls.R5["local-first"]).toBe("off");
+	expect(read.modelCalls.R5["agent-native"]).toBe("off");
 	expect(pluginConfigSchema.parse({ mode: "local-first", modelCalls: read.modelCalls }).modelCalls)
 		.toEqual(read.modelCalls);
 });
@@ -233,7 +234,7 @@ it("parses the shipped default once sno fills the key and the four machine paths
 	expect(read.user.id).toBe("");
 	expect(read.modelCalls.R3).toEqual({
 		"local-first": "off",
-		"agent-native": "sno-gpu",
+		"agent-native": "off",
 		"rem-enhanced": "sno-gpu",
 	});
 	expect(read.store.encryptionKey).toBe(group(settings, "store").encryptionKey);

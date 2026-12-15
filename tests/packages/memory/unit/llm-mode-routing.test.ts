@@ -154,9 +154,9 @@ describe("model call table", () => {
 		expect(shipped.modelCalls).toEqual({
 			...EXPECTED,
 			R2: { "local-first": "off", "agent-native": "host", "rem-enhanced": "host" },
-			R3: { "local-first": "off", "agent-native": "sno-gpu", "rem-enhanced": "sno-gpu" },
-			R4: { "local-first": "off", "agent-native": "sno-gpu", "rem-enhanced": "sno-gpu" },
-			R5: { "local-first": "host", "agent-native": "off", "rem-enhanced": "off" },
+			R3: { "local-first": "off", "agent-native": "off", "rem-enhanced": "sno-gpu" },
+			R4: { "local-first": "off", "agent-native": "off", "rem-enhanced": "sno-gpu" },
+			R5: { "local-first": "host", "agent-native": "host", "rem-enhanced": "off" },
 		});
 	});
 
