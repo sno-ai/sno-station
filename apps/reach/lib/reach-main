@@ -1093,6 +1093,11 @@ run_rebind() {
 
 run_doctor() {
     local root state config machine
+    if [[ $# == 1 && ( "$1" == --help || "$1" == -h ) ]]; then
+        printf '%s\n' 'usage: sno reach doctor --as <address>' \
+            'Check a registered address, its mailbox and the local transport.'
+        return
+    fi
     parse_as_only "$@"
     root="$(mailbox_root)"
     if [[ -n "$(printenv SNO_MBOX_ROOT || true)" || -n "$(printenv SNO_EXECUTOR_ADDR || true)" ]]; then
