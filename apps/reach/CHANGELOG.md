@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.9
+
+Run `sno reach doctor --help` to see how to check an agent's address and mailbox.
+
 ## 2.8
 
 Reach usage reports now distinguish calls, results, routine updates, approvals and failures.
