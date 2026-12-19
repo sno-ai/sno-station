@@ -35,6 +35,8 @@ surface)
   pass 'exact public vocabulary, retired aliases, old-flag diagnostics and version'
   ;;
 init)
+  invoke doctor --help; expect_rc 0; has "$WORK/out" 'sno reach doctor --as <address>'
+  invoke doctor -h; expect_rc 0; has "$WORK/out" 'sno reach doctor --as <address>'
   initialize "$SENDER" Fjord
   identity="$STATE/$SENDER/seat.json"
   jq -e --arg address "$SENDER" --arg host "$HOST" --arg machine "$(env HOME="$TEST_HOME" XDG_STATE_HOME="$TEST_HOME/.local/state" "$APP/lib/reach-machine-id")" '

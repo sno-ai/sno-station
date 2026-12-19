@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { readFile, rm } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { CODING_SKIN_HOOKS, codingSkinHookCommand, observeAgentEvent, snoProgramPath } from "@snoai/memory/coding-skin";
 import { z } from "zod";
 import { writeJsonAtomic } from "./files.js";
@@ -67,10 +68,6 @@ export async function configureGrok(action: string, home?: string): Promise<stri
 		if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
 		throw error;
 	});
-	if (action === "doctor") {
-		const present = current !== undefined && JSON.stringify(JSON.parse(current)).includes("memory hook stop --harness grok");
-		return `hooks: stop=${present ? "present" : "absent"}`;
-	}
 	if (action === "uninstall") {
 		if (current !== undefined) await rm(path);
 		return "Sno memory for Grok removed";
@@ -81,6 +78,14 @@ export async function configureGrok(action: string, home?: string): Promise<stri
 		hooks: [{ type: "command", command: codingSkinHookCommand(sno, hook.subcommand, "grok"), timeout: hook.timeout }],
 	}]]));
 	const settings = { hooks: entries };
+	if (action === "doctor") {
+		if (current === undefined) return "hooks: grok=absent";
+		try {
+			return isDeepStrictEqual(JSON.parse(current), settings) ? "hooks: grok=present" : "hooks: grok=absent";
+		} catch {
+			return "hooks: grok=unparsable";
+		}
+	}
 	if (current !== `${JSON.stringify(settings, null, 2)}\n`) await writeJsonAtomic(path, settings);
 	return "Sno memory for Grok installed";
 }
