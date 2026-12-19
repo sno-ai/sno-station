@@ -1,8 +1,8 @@
 import { readFile, stat } from "node:fs/promises";
-import { CODING_SKIN_AGY_HOOKS, CODING_SKIN_GEMINI_CLI_HOOKS, isCodingSkinHookCommand } from "@snoai/memory/coding-skin";
+import { CODING_SKIN_AGY_HOOKS, CODING_SKIN_GEMINI_CLI_HOOKS, codingSkinHookCommand, isCodingSkinHookCommand } from "@snoai/memory/coding-skin";
 import { z } from "zod";
 import type { Runtime } from "./conversation.js";
-import { AGY_GROUP, isOwnedPermissionRule, paths, readAgyHooks, readAgySettings, readGeminiSettings } from "./install.js";
+import { AGY_GROUP, isOwnedStatusLine, paths, readAgyHooks, readAgySettings, readGeminiSettings, statusLineCommand } from "./install.js";
 import { connectMemory, isDegradedConnection } from "./memory-client.js";
 import { sidecarDiscoveryPath } from "./paths.js";
 import { manualScope, workspaceRoot } from "./scope.js";
@@ -30,11 +30,14 @@ async function hookStates(geminiHome: string, runtime: Runtime): Promise<string[
 		const group = z.record(z.string(), z.array(z.unknown())).safeParse(hooks?.[AGY_GROUP]);
 		return Object.entries(CODING_SKIN_AGY_HOOKS).map(([event, { subcommand }]) => {
 			if (hooks === undefined) return `agy.${event}=unparsable`;
-			const present = group.success && (group.data[event] ?? []).some(entry => {
-				const parsed = commandSchema.safeParse(entry);
-				return parsed.success && isCodingSkinHookCommand(parsed.data.command, subcommand, "gemini");
-			});
-			return `agy.${event}=${present ? "present" : "absent"}`;
+			const entries = group.success ? group.data[event] : undefined;
+			const entry = commandSchema.safeParse(entries?.[0]);
+			if (!entry.success || !isCodingSkinHookCommand(entry.data.command, subcommand, "gemini")) return `agy.${event}=absent`;
+			const sno = process.env["SNO_EXECUTABLE"];
+			if (entries?.length !== 1 || (sno && entry.data.command !== codingSkinHookCommand(sno, subcommand, "gemini"))) {
+				return `agy.${event}=stale-command`;
+			}
+			return `agy.${event}=present`;
 		});
 	}
 	const settings = await readGeminiSettings(geminiHome).catch(() => undefined);
@@ -50,7 +53,10 @@ async function permissionState(geminiHome: string, runtime: Runtime): Promise<"p
 	if (runtime === "agy") {
 		const settings = await readAgySettings(geminiHome).catch(() => undefined);
 		if (settings === undefined) return "unparsable";
-		return settings?.permissions?.allow?.some(isOwnedPermissionRule) ? "present" : "absent";
+		const allow = settings?.permissions?.allow ?? [];
+		const sno = process.env["SNO_EXECUTABLE"];
+		return allow.includes("command(sno)") && allow.includes(`read_file(${paths(geminiHome).skill})`)
+			&& (!sno || allow.includes(`command(${sno})`)) ? "present" : "absent";
 	}
 	return await stat(paths(geminiHome).geminiPolicy).then(() => "present" as const, () => "absent" as const);
 }
@@ -64,6 +70,15 @@ export async function doctor(geminiHome: string, runtimes: readonly Runtime[]): 
 		`hooks: ${runtimes.length > 0 ? hooks.join(" ") : "absent (neither agy nor gemini is on PATH)"}`,
 		`permission rule: ${permission}`,
 	];
+	if (runtimes.includes("agy")) {
+		const settings = await readAgySettings(geminiHome).catch(() => undefined);
+		const sno = process.env["SNO_EXECUTABLE"];
+		if (settings && settings.statusLine === undefined) lines.push("hooks: agy.statusLine=absent");
+		else if (sno && isOwnedStatusLine(settings?.statusLine)
+			&& commandSchema.parse(settings?.statusLine).command !== statusLineCommand(sno)) lines.push("hooks: agy.statusLine=stale-command");
+		const skill = await stat(paths(geminiHome).skill).catch(() => undefined);
+		if (!skill?.isFile() || !skill.size) lines.push("hooks: agy.skill=absent");
+	}
 	try {
 		const client = await connectMemory();
 		if (isDegradedConnection(client)) lines.push(`precision: ${client.error ?? client.reason}`);
