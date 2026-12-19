@@ -44,6 +44,14 @@ it("installs Grok hooks beside a foreign file and removes only its own file", ()
 	expect(JSON.parse(installed).hooks.Stop[0].hooks[0].command).toContain("memory hook stop --harness grok");
 	expect(JSON.parse(installed).hooks.PermissionRequest).toBeUndefined();
 	expect(installed).not.toContain("rem-reflect");
+	const diagnose = () => run(["doctor", "--grok-home", grok]);
+	expect(diagnose()).toBe("hooks: grok=present");
+	const partial = JSON.parse(installed);
+	delete partial.hooks.SessionStart;
+	writeFileSync(sno, JSON.stringify(partial));
+	expect(diagnose()).toBe("hooks: grok=absent");
+	writeFileSync(sno, installed.slice(0, 20));
+	expect(diagnose()).toBe("hooks: grok=unparsable");
 	run(["install", "--grok-home", grok]);
 	expect(readFileSync(sno, "utf8")).toBe(installed);
 	expect(readFileSync(foreign, "utf8")).toBe(original);

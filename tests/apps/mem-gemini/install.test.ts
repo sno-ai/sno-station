@@ -10,6 +10,7 @@ import { doctor } from "../../../apps/mem-gemini/src/doctor.ts";
 import { installGemini, uninstallGemini } from "../../../apps/mem-gemini/src/install.ts";
 
 const SNO = "/opt/sno/bin/sno";
+const skillRead = () => `read_file(${join(home, "skills", "sno-mem-gemini", "SKILL.md")})`;
 const ours = (subcommand: string, path = SNO) => `'${path}' memory hook ${subcommand} --harness gemini`;
 const ORCA_AGY = { "orca-status": { PreInvocation: [{ type: "command", command: "/bin/sh '/opt/orca/agent-hooks/antigravity-hook.sh'", timeout: 10 }],
 	Stop: [{ type: "command", command: "/bin/sh '/opt/orca/agent-hooks/antigravity-hook.sh'", timeout: 10 }] } };
@@ -32,6 +33,8 @@ const text = (path: string) => readFile(join(home, path), "utf8");
 
 beforeEach(async () => {
 	home = await mkdtemp(join(tmpdir(), "mem-gemini-install-"));
+	vi.stubEnv("HOME", home);
+	vi.stubEnv("SNO_REACH_ROOT", "");
 	// An empty profile: doctor finds no memory service and never starts one.
 	vi.stubEnv("SNO_PROFILE_DIR", join(home, "profile"));
 	output.length = 0;
@@ -48,6 +51,37 @@ afterEach(async () => {
 });
 
 describe("agy", () => {
+	it("detects partial Agy permission grants, missing skill and bad event entries, then repairs them", async () => {
+		vi.stubEnv("SNO_EXECUTABLE", SNO);
+		await install(["agy"]);
+		const settings = await read("antigravity-cli/settings.json");
+		settings.permissions.allow = ["command(git)", "command(sno)", `command(${SNO})`];
+		await writeFile(join(home, "antigravity-cli/settings.json"), JSON.stringify(settings));
+		expect(await doctor(home, ["agy"])).toContain("permission rule: absent");
+		settings.permissions.allow = ["command(git)", "command(sno)", skillRead()];
+		settings.statusLine.command = settings.statusLine.command.replace(SNO, "/old/sno");
+		await writeFile(join(home, "antigravity-cli/settings.json"), JSON.stringify(settings));
+		const hooks = await read("config/hooks.json");
+		const group = hooks["sno-memory"];
+		delete group.Stop;
+		group.PreInvocation.push(group.PreInvocation[0]);
+		group.SessionStart[0].command = ours("session-start", "/old/sno");
+		await writeFile(join(home, "config/hooks.json"), JSON.stringify(hooks));
+		await rm(join(home, "skills/sno-mem-gemini/SKILL.md"));
+		const errors = await doctor(home, ["agy"]);
+		expect(errors).toContain("hooks: agy.SessionStart=stale-command agy.PreInvocation=stale-command agy.Stop=absent");
+		expect(errors).toContain("permission rule: absent");
+		expect(errors).toContain("hooks: agy.statusLine=stale-command");
+		expect(errors).toContain("hooks: agy.skill=absent");
+		delete settings.statusLine;
+		await writeFile(join(home, "antigravity-cli/settings.json"), JSON.stringify(settings));
+		expect(await doctor(home, ["agy"])).toContain("hooks: agy.statusLine=absent");
+		await install(["agy"]);
+		expect((await doctor(home, ["agy"])).filter(line => /^(hooks|permission rule):/.test(line))).toEqual([
+			"hooks: agy.SessionStart=present agy.PreInvocation=present agy.Stop=present", "permission rule: present",
+		]);
+	});
+
 	it("adds the sno-memory group beside Orca's, allows sno, sets the status line, and a second run changes nothing", async () => {
 		await install(["agy"]);
 		const hooks = await read("config/hooks.json");
@@ -59,7 +93,7 @@ describe("agy", () => {
 			Stop: [{ type: "command", command: ours("stop"), timeout: 5 }],
 		});
 		expect(await read("antigravity-cli/settings.json")).toEqual({ model: "Gemini 4 Hydrogen (High)", trustedWorkspaces: ["/work"],
-			permissions: { allow: ["command(git)", `command(${SNO})`, "command(sno)"], ask: ["command(*)"] },
+			permissions: { allow: ["command(git)", `command(${SNO})`, "command(sno)", skillRead()], ask: ["command(*)"] },
 			statusLine: { type: "command", command: `'${SNO}' memory status-line --harness gemini` } });
 		expect(await text("skills/sno-mem-gemini/SKILL.md")).toContain("--harness gemini");
 		const before = [await text("config/hooks.json"), await text("antigravity-cli/settings.json")];
@@ -76,7 +110,7 @@ describe("agy", () => {
 		await writeFile(join(home, "antigravity-cli", "settings.json"), JSON.stringify({ ...settings, statusLine: foreign }));
 		await install(["agy"]);
 		expect(output).toContain("Antigravity CLI already has a status line from another tool; Sno's status line was not added");
-		expect(await read("antigravity-cli/settings.json")).toMatchObject({ permissions: { allow: ["command(git)", `command(${SNO})`, "command(sno)"] }, statusLine: foreign });
+		expect(await read("antigravity-cli/settings.json")).toMatchObject({ permissions: { allow: ["command(git)", `command(${SNO})`, "command(sno)", skillRead()] }, statusLine: foreign });
 		expect((await read("config/hooks.json"))["sno-memory"].Stop[0].command).toBe(ours("stop"));
 		await uninstall();
 		expect(await read("config/hooks.json")).toEqual(ORCA_AGY);
@@ -88,8 +122,6 @@ describe("agy", () => {
 
 describe("Gemini CLI", () => {
 	it("places one handler per event beside Orca's and Reach's, lists the skills and Reach folders, writes the policy, and is idempotent", async () => {
-		vi.stubEnv("HOME", home);
-		vi.stubEnv("SNO_REACH_ROOT", "");
 		await install(["gemini"]);
 		const settings = await read("settings.json");
 		expect(settings.security).toEqual(GEMINI_SETTINGS.security);
@@ -103,6 +135,9 @@ describe("Gemini CLI", () => {
 		// Reach's cards and its guide, which a seat reads with shell commands, are readable too (default Reach folder here).
 		expect(settings.context.includeDirectories).toEqual(["/work/shared", join(home, "skills"), join(home, ".local", "state", "sno-reach"),
 			join(home, ".local", "lib", "sno-reach")]);
+		for (const directory of settings.context.includeDirectories.slice(1)) {
+			expect((await stat(directory)).isDirectory()).toBe(true);
+		}
 		const policy = await text("policies/sno.toml");
 		expect(policy).toContain('toolName = "run_shell_command"');
 		expect(policy).toContain(`commandPrefix = ["sno", "${SNO}"]`);
@@ -118,10 +153,11 @@ describe("Gemini CLI", () => {
 		const shared = { ...GEMINI_SETTINGS, hooks: { ...GEMINI_SETTINGS.hooks,
 			AfterAgent: [{ hooks: [ORCA_HANDLER, { type: "command", command: ours("stop", "/old/sno"), timeout: 5000 }, REACH_HANDLER] }] } };
 		await writeFile(join(home, "settings.json"), JSON.stringify(shared));
-		vi.stubEnv("HOME", home);
-		vi.stubEnv("SNO_REACH_ROOT", "/srv/reach");
+		const customReach = join(home, "custom reach");
+		vi.stubEnv("SNO_REACH_ROOT", customReach);
 		await install(["gemini"]);
-		expect((await read("settings.json")).context.includeDirectories).toEqual(["/work/shared", join(home, "skills"), "/srv/reach", join(home, ".local", "lib", "sno-reach")]);
+		expect((await read("settings.json")).context.includeDirectories).toEqual(["/work/shared", join(home, "skills"), customReach, join(home, ".local", "lib", "sno-reach")]);
+		expect((await stat(customReach)).isDirectory()).toBe(true);
 		expect((await read("settings.json")).hooks.AfterAgent).toEqual([{ hooks: [ORCA_HANDLER,
 			{ type: "command", command: ours("stop"), timeout: 5000, name: "sno-memory-stop" }, REACH_HANDLER] }]);
 		await uninstall();
@@ -144,7 +180,7 @@ it("uninstall returns files that had no rules or listed folders to exactly their
 	await writeFile(join(home, "antigravity-cli", "settings.json"), JSON.stringify(agy));
 	await writeFile(join(home, "settings.json"), JSON.stringify(gemini));
 	await install();
-	expect((await read("antigravity-cli/settings.json")).permissions.allow).toEqual([`command(${SNO})`, "command(sno)"]);
+	expect((await read("antigravity-cli/settings.json")).permissions.allow).toEqual([`command(${SNO})`, "command(sno)", skillRead()]);
 	expect((await read("settings.json")).context.includeDirectories).toContain(join(home, "skills"));
 	await uninstall();
 	expect(JSON.stringify(await read("antigravity-cli/settings.json"))).toBe(JSON.stringify(agy));

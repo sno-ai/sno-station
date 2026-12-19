@@ -105,9 +105,10 @@ export function updateAgyHooks(file: AgyHooks, programPath: string | undefined):
 }
 
 /** Our permission rules and status line; a status line another tool set is reported and kept. */
-export function updateAgySettings(settings: AgySettings, programPath: string | undefined, output: Output): AgySettings {
-	const allow = (settings.permissions?.allow ?? []).filter(rule => !isOwnedPermissionRule(rule));
-	if (programPath !== undefined) allow.push(`command(${programPath})`, "command(sno)");
+export function updateAgySettings(settings: AgySettings, programPath: string | undefined, skill: string, output: Output): AgySettings {
+	const readSkill = `read_file(${skill})`;
+	const allow = (settings.permissions?.allow ?? []).filter(rule => !isOwnedPermissionRule(rule) && rule !== readSkill);
+	if (programPath !== undefined) allow.push(`command(${programPath})`, "command(sno)", readSkill);
 	const updated: AgySettings = { ...settings };
 	const permissions = withList({ ...settings.permissions }, "allow", allow);
 	if (Object.keys(permissions).length > 0) updated.permissions = permissions;
@@ -196,11 +197,16 @@ async function apply(geminiHome: string, runtime: Runtime, programPath: string |
 	if (runtime === "agy") {
 		const hooks = await rewrite(files.agyHooks, await readAgyHooks(geminiHome), value => updateAgyHooks(value, programPath), {}, installing, output);
 		const settings = await rewrite(files.agySettings, await readAgySettings(geminiHome),
-			value => updateAgySettings(value, programPath, output), {}, installing, output);
+			value => updateAgySettings(value, programPath, files.skill, output), {}, installing, output);
 		return hooks && settings;
 	}
+	const directories = [files.skills, files.reachRoot, files.reachProgram];
+	// Gemini refuses to start when an included folder is missing, even before onboarding creates a seat.
+	if (installing && !output.dryRun) {
+		for (const directory of directories) await mkdir(directory, { recursive: true, mode: 0o700 });
+	}
 	const settings = await rewrite(files.geminiSettings, await readGeminiSettings(geminiHome),
-		value => updateGeminiSettings(value, programPath, [files.skills, files.reachRoot, files.reachProgram]), {}, installing, output);
+		value => updateGeminiSettings(value, programPath, directories), {}, installing, output);
 	if (output.dryRun) output.writeOutput(`would ${installing ? "write" : "remove"} ${files.geminiPolicy}`);
 	else if (programPath === undefined) await rm(files.geminiPolicy, { force: true });
 	else {
