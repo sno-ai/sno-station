@@ -27,6 +27,8 @@ Start with work you would otherwise babysit. One builds. Another reviews. They s
 **Read in other languages:** **English** · [中文](docs/readme/README.zh-CN.md) · [Deutsch](docs/readme/README.de.md) · [Español](docs/readme/README.es.md) · [Français](docs/readme/README.fr.md) · [Русский](docs/readme/README.ru.md) · [한국어](docs/readme/README.ko.md) · [日本語](docs/readme/README.ja.md) · [繁體中文](docs/readme/README.zh-TW.md)
 
 > [!TIP]
+> [Before you install, see what Sno downloads, what it changes, and how to uninstall it.](#what-the-installer-changes)
+>
 > **To get it, tell your agent:**
 >
 > ### `install sno.ai from GitHub`
@@ -438,6 +440,27 @@ curl -fsSL https://sno.ai/install | sh
 | **What it installs** | `sno`, then Sno Station. It connects every agent it finds on your computer. |
 | **What it needs** | No account, no API key. |
 | **Another agent later** | Run `sno setup` again to connect it too. |
+
+### What the installer changes
+
+The one-line command downloads [the installer](https://sno.ai/install) and runs it immediately. **Sno connects every supported agent it finds without asking you to approve each one.** To read the script first, download it without running it, then open `sno-installer.sh` in a text editor.
+
+```bash
+curl -fsSL https://sno.ai/install -o sno-installer.sh
+```
+
+Run `sh sno-installer.sh` when you're ready. The script checks the downloaded archive against the checksum for your platform, installs the Sno CLI, then runs `sno setup`. Here's what the default installation adds to your account.
+
+| What | Where |
+|---|---|
+| Sno CLI, Reach messaging, scheduled tasks, time reporting and quota checks from GitHub Releases | Commands in `~/.local/bin` and supporting files in `~/.local/lib`. Sno may add `~/.local/bin` to `PATH` in your shell startup files. |
+| Shared memory, agent connectors and their dependencies from npm | By default, packages go under `~/.local/lib/node_modules`. Setup can also download Node.js if needed. |
+| Skills, hooks and permissions that let agents work together | Sno updates each detected agent's settings and skills, for example `~/.codex/config.toml`, `~/.codex/hooks.json` and `~/.codex/skills/`. It also schedules background work such as nightly learning when your system supports it. |
+| Memories, settings and messages | Sno keeps memories and settings in `~/.sno` by default and Reach mail in `~/.local/state/sno-reach`. |
+
+**To uninstall**, run `sno uninstall` to list installed products without removing anything. Run `sno uninstall sno-station` to remove Station, or `sno uninstall all` to remove all Sno products. By default, Sno keeps your messages, memories and settings. Adding `--purge-state` to `sno uninstall all` deletes those too.
+
+### Check your setup
 
 **That's the whole setup.** The install finishes by itself. To see how Sno is set up, check it or change it, say this inside any Codex, Claude Code, Hermes, Cursor, Gemini or OpenClaw conversation:
 
