@@ -14,6 +14,7 @@ beforeEach(() => {
 	const program = join(root, "sno");
 	writeFileSync(program, `#!/bin/sh
 cat >/dev/null
+if [ "$1 $2" = "rem-reflect recall" ] && [ -n "$DUE_TEST_LESSONS" ]; then cat "$DUE_TEST_LESSONS"; exit 0; fi
 if [ "$*" = "heartbeat --due --problems" ]; then
   touch "$SNO_PROFILE_DIR/problems-read"
   case "$DUE_TEST_RESULT" in
@@ -92,5 +93,23 @@ describe.each(["claude", "codex"] as const)("%s timed-task session context", har
 		expect(text).not.toContain("## Due");
 		expect(text).not.toContain("Daily report: not started: login expired");
 		expect(text).toContain("## Next\nCheck the release report.\n");
+	});
+
+	it.each(["SessionStart", "UserPromptSubmit"] as const)("%s keeps memory readable beside a long brief and long lessons", async event => {
+		const brief = join(root, "station", "handoff", "due-session.md");
+		writeFileSync(brief, `## Next\nCheck the release report.\n${"One more dated step of the task log.\n".repeat(4000)}`);
+		const lessons = join(root, "lessons.json");
+		writeFileSync(lessons, JSON.stringify({ hookSpecificOutput: { additionalContext: `Lesson: count the invoices.\n${"One more lesson. ".repeat(4000)}` } }));
+		vi.stubEnv("DUE_TEST_LESSONS", lessons);
+		const memory = `Sno memory:\n${"The release owner is Sam. ".repeat(80)}END_OF_MEMORY`;
+		const output = await composeContinuityContext(harness, event, { session_id: "due-session", cwd: root },
+			async () => JSON.stringify({ hookSpecificOutput: { additionalContext: memory } }));
+		const text: string = JSON.parse(output).hookSpecificOutput.additionalContext;
+		// Claude Code replaces hook text over 10,000 characters with its first 2,000 characters.
+		expect.soft(text.length).toBeLessThanOrEqual(10_000);
+		expect.soft(text.startsWith(memory)).toBe(true);
+		expect.soft(text).toContain("## Next\nCheck the release report.\n");
+		expect.soft(text).toContain(brief);
+		expect.soft(text).toContain("Lesson: count the invoices.");
 	});
 });
