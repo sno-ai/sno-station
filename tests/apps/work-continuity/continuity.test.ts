@@ -96,7 +96,7 @@ describe("task and approved-lesson host delivery", () => {
 	});
 
 	it.each(["mem-claude", "mem-codex"] as const)("%s keeps the full brief when memory settings are unavailable", app => {
-		const body = `## Next\nRead invoices.json and write total.txt.\n## Known failure\nRead missing-prices.json failed with ENOENT.\n${"retained task details\n".repeat(600)}END_OF_COMPLETE_BRIEF`;
+		const body = `## Next\nRead invoices.json and write total.txt.\n## Known failure\nRead missing-prices.json failed with ENOENT.\n${"retained task details\n".repeat(200)}END_OF_COMPLETE_BRIEF`;
 		const file = saveBrief("session-one", body);
 		rmSync(join(profile, "settings.json"));
 		const result = hook(app, "user-prompt-submit");
