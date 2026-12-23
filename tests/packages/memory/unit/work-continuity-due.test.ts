@@ -101,7 +101,7 @@ describe.each(["claude", "codex"] as const)("%s timed-task session context", har
 		const lessons = join(root, "lessons.json");
 		writeFileSync(lessons, JSON.stringify({ hookSpecificOutput: { additionalContext: `Lesson: count the invoices.\n${"One more lesson. ".repeat(4000)}` } }));
 		vi.stubEnv("DUE_TEST_LESSONS", lessons);
-		const memory = `Sno memory:\n${"The release owner is Sam. ".repeat(80)}END_OF_MEMORY`;
+		const memory = `Sno memory:\n${"The release owner is Sam. ".repeat(180)}END_OF_MEMORY`;
 		const output = await composeContinuityContext(harness, event, { session_id: "due-session", cwd: root },
 			async () => JSON.stringify({ hookSpecificOutput: { additionalContext: memory } }));
 		const text: string = JSON.parse(output).hookSpecificOutput.additionalContext;
