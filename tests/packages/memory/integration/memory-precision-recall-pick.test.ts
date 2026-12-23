@@ -54,11 +54,11 @@ afterEach(async () => {
 	}
 });
 
-async function start(mode: "rem-enhanced" | "local-first" = "rem-enhanced") {
+async function start(mode: "rem-enhanced" | "local-first" = "rem-enhanced", rerank: "none" | "lightweight" = "none") {
 	const settings = defaultSettings();
 	settings.mode = mode;
 	settings.snoGpu = { baseUrl: `${recorder.url}/v1`, apiKey: "fixture" };
-	settings.rerank.mode = "none";
+	settings.rerank.mode = rerank;
 	settings.telemetry.observe.enabled = false;
 	const config = settingsToPluginConfig(settings, "research");
 	const retriever = createRetriever(store, embedder, undefined, config.retrieval);
@@ -89,7 +89,7 @@ it("delivers exactly the model's two picks in order, retaining assistant provena
 	}))));
 });
 
-it("delivers the full first sentence containing e.g. without the second sentence", async () => {
+it("delivers every sentence of a picked memory", async () => {
 	const row = await store.store({
 		text: "If the owner's checkout has uncommitted files of other agents (e.g. untracked docs), stage only your own paths. Then report.",
 		category: "episodic", projectId: scope.project, importance: 0.7,
@@ -100,8 +100,33 @@ it("delivers the full first sentence containing e.g. without the second sentence
 	const result = await runtime.getRecall("Stage only your own paths when the owner's checkout has uncommitted files of other agents.",
 		scope, { source: "auto", injectionPhase: "prompt", limit });
 	expect(result.contextText.split("\n").slice(1)).toEqual([
-		`If the owner's checkout has uncommitted files of other agents (e.g. untracked docs), stage only your own paths. [id:${row.id}]`,
+		`If the owner's checkout has uncommitted files of other agents (e.g. untracked docs), stage only your own paths. Then report. [id:${row.id}]`,
 	]);
+});
+
+it("shortens one very long picked memory so the other picks still fit", async () => {
+	const long = await store.store({ text: `The project release checklist requires owner approval. ${"Every step is recorded. ".repeat(100)}`,
+		category: "episodic", projectId: scope.project, importance: 0.7, metadata: JSON.stringify({ precision_kind: "fact" }) });
+	answer = JSON.stringify({ ids: [long.id, rows[1].id] });
+	const { runtime } = await start();
+	const result = await runtime.getRecall(query, scope, { source: "auto", injectionPhase: "prompt", limit });
+	const lines = result.contextText.split("\n").slice(1);
+	expect.soft(lines).toHaveLength(2);
+	expect.soft(lines[0]).toMatch(/^The project release checklist requires owner approval\. Every step is recorded\./u);
+	expect.soft(lines[0]?.length).toBeLessThanOrEqual(500);
+	expect.soft(lines[1]).toBe(`${rows[1].text} [id:${rows[1].id}]`);
+});
+
+it("does not wait for the local relevance model when a model picks the memories", async () => {
+	answer = JSON.stringify({ ids: [rows[2].id] });
+	const scoring = vi.spyOn(embedder, "scoreRelevance").mockImplementation(async (_query, texts) => texts.map(() => 0));
+	try {
+		const { runtime } = await start("rem-enhanced", "lightweight");
+		const result = await runtime.getRecall(query, scope, { source: "auto", injectionPhase: "prompt", limit });
+		expect.soft(result.memoryIds).toEqual([rows[2].id]);
+		// Startup warms the model with its own text; only this message matters here.
+		expect(scoring.mock.calls.filter(([text]) => text === query)).toEqual([]);
+	} finally { scoring.mockRestore(); }
 });
 
 it("sends exactly twenty candidates to the model for a prompt recall limit of two", async () => {
