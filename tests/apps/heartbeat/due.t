@@ -228,9 +228,20 @@ if "$SCRIPT" --due-set "$record" '2026-11-01 07:00 UTC' $'two\nlines' >/dev/null
 set_due '2026-10-31 07:00 America/Los_Angeles' 'write the promised report'
 set_due '2026-10-31 07:00 America/Los_Angeles' 'check the build'
 printf '\n## Notes\nat: keep this unrelated text\n' >>"$record"
+export DUE_TEST_MODE=hold
 tick
+equal 'first tick launches only the report' "$(cat "$work/tick.out")" 'task.md | write the promised report | runner launched'
+wait_for "$record" 'result pending'
+"$SCRIPT" --due >"$work/list"
+equal 'only the report is running' "$(sed -n 's/.* | do: \(.*\) | next: .* | running since .*/\1/p' "$work/list")" 'write the promised report'
+tick
+equal 'another tick waits while the report runs' "$(cat "$work/tick.out")" ''
+touch "$work/release"
 finished
-# Wait for both results rather than just the faster of the two concurrent updates.
+wait_exit "$(cat "$(last_call)/runner")"
+export DUE_TEST_MODE=reply
+tick
+equal 'next tick launches only the build check' "$(cat "$work/tick.out")" 'task.md | check the build | runner launched'
 for ((i=0;i<200;i++)); do [[ $(grep -c 'DUE_RESULT done' "$record") == 2 ]] && break; sleep 0.05; done
 equal 'both entries run once' "$(calls)" 2
 equal 'both entries finish without lost writes' "$(grep -c 'DUE_RESULT done' "$record")" 2
@@ -253,6 +264,20 @@ expect 'used-up entries stay visible' "$work/list" 'write the promised report'
 expect 'listing next time absent' "$work/list" 'next: none'
 "$SCRIPT" --due --problems >"$work/problems"
 equal 'successful entries are not problems' "$(cat "$work/problems")" ''
+
+new_record
+set_due '2026-10-31 07:00 UTC' 'check the build'
+other="$SNO_PROFILE_DIR/station/handoff/other.md"
+cp -- "$record" "$other"
+export DUE_TEST_MODE=hold
+tick
+wait_for "$record" 'result pending'
+wait_for "$other" 'result pending'
+equal 'one tick starts both records while neither has finished' "$(calls)" 2
+touch "$work/release"
+finished
+wait_for "$other" 'DUE_RESULT done'
+rm -- "$other"
 
 new_record
 set_due '2099-01-01 07:00 UTC' 'future action'

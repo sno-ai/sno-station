@@ -39,8 +39,8 @@ sno heartbeat --due-tick
 ```
 
 Setting an action again updates its time; cancelling without an action removes the section.
-`--due-tick` starts detached agents for due entries and returns promptly. A per-entry lock prevents
-a second run while an agent is working. Open conversations are forked; closed conversations are
+`--due-tick` starts detached agents for due entries and returns promptly. Entries in the same
+record run one at a time. Open conversations are forked; closed conversations are
 resumed; absent context starts a fresh conversation of the same runtime (Claude first if the
 record has no runtime). Agents run in `checkout`, with stdin closed, under your own settings,
 without added permission flags or a run time limit. Agent JSON streams require `jq`.

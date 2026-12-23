@@ -488,6 +488,7 @@ due_open_home() {
 
 due_notice() {
   local lock_fd="$1" action="$2" reason="$3" details="$4" status=0
+  exec 9>&-
   [[ ! $lock_fd =~ ^[0-9]+$ ]] || exec {lock_fd}>&-
   sno reach notify --type failure --subject "$reason: $action" --body "$details" || status=$?
   if ((status != 0)); then
@@ -547,10 +548,10 @@ DUE_RESULT done|unfinished <why>|waiting-for-you <need>"
     esac
     printf 'operation: %s %s\n' "$operation" "$id"
     # A process substitution keeps stream consumption in this shell, while wait retains the
-    # agent exit status. The runner and its agent both inherit the entry lock.
+    # agent exit status.
     exec {output_fd}< <(
-      # The runner holds the entry lock until the agent exits; the agent must not inherit it, or a
-      # background process it leaves behind would hold the lock and block every later run.
+      # Background children must not keep either lock after the runner exits.
+      exec 9>&-
       [[ ! $lock_fd =~ ^[0-9]+$ ]] || exec {lock_fd}>&-
       cd -- "$checkout" || exit 1
       if [[ $runtime == codex && $operation == fork ]]; then export CODEX_HOME="$open"; fi
@@ -641,12 +642,18 @@ due_rewake() {
 }
 
 due_scan() {
-  local mode="$1" problems="${2:-}" record entry at action repeat last epoch lock entry_fd running next now detach
+  local mode="$1" problems="${2:-}" record entry at action repeat last epoch lock entry_fd running next now detach launched
   mkdir -p -- "$STATE_ROOT/due" "$STATE_ROOT/log"
   if [[ $mode == tick ]]; then due_rewake </dev/null & fi
   now="$(date +%s)"
   for record in "$DUE_ROOT"/*.md; do
     [[ -f $record ]] || continue
+    if [[ $mode == tick ]]; then
+      # The runner inherits the record lock on fd 9 along with its entry lock.
+      exec 9>>"$STATE_ROOT/due/$(registry_key "$record").lock"
+      flock -n 9 || { exec 9>&-; continue; }
+      launched=0
+    fi
     while IFS= read -r -d '' entry; do
       at="$(due_field "$entry" at)"; action="$(due_field "$entry" 'do')"; repeat="$(due_field "$entry" repeat)"; last="$(due_field "$entry" last)"
       lock="$(due_lock "$record" "$action")"
@@ -679,6 +686,9 @@ due_scan() {
           due_edit "$record" failure "$entry" '' "$(date '+%Y-%m-%d %H:%M %Z') not started: repeat not understood: $repeat"
           exec {entry_fd}>&-; continue
         fi
+        # Keep reporting malformed entries after the first launch.
+        if ((launched)); then exec {entry_fd}>&-; continue; fi
+        launched=1
         touch -- "$lock"
         # macOS ships no setsid; nohup alone still detaches the runner there.
         detach=(); if command -v setsid >/dev/null 2>&1; then detach=(setsid); fi
@@ -687,6 +697,7 @@ due_scan() {
         exec {entry_fd}>&-
       fi
     done < <(due_document entries <"$record")
+    if [[ $mode == tick ]]; then exec 9>&-; fi
   done
 }
 
