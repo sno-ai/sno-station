@@ -448,7 +448,8 @@ export class MemoryContractRuntime implements MemoryContract {
 			const hits = await retrieveForAutoRecall(this.services.retriever, {
 				// The model pick needs a wider candidate set: a related rule often ranks 9th–15th; otherwise over-fetch before relevance filtering.
 				query: current === "session-start" ? CODING_SKIN_SESSION_QUERY : query, limit: current === "prompt" ? limit * (pick ? 10 : 4) : limit, minScore: minimum, trackAccess: false,
-				scopeFilter: context.scopePolicy.getAccessibleScopes(), signal: retrievalSignal, rerankDeadlineAt: recallStartedAt + cfg.timeoutMs / 2,
+				scopeFilter: context.scopePolicy.getAccessibleScopes(), signal: retrievalSignal,
+				rerankDeadlineAt: current === "prompt" && pick ? recallStartedAt : recallStartedAt + cfg.timeoutMs / 2,
 				nowMs: Date.now(), sessionId: key,
 			});
 			let entries = hits.map(hit => hit.entry);
@@ -503,8 +504,9 @@ export class MemoryContractRuntime implements MemoryContract {
 						const text = normalizePrecisionText(current.text);
 						if (batch.selection && texts.has(text)) continue;
 						const metadata: Record<string, unknown> = JSON.parse(current.metadata);
-						const line = batch.selection ? `${text} [id:${current.id}]`
-							: memoryLine(current) + (batch.phase === "prompt" && metadata.asserted_by !== undefined ? " (said by the assistant, not confirmed)" : "");
+						const attribution = batch.phase === "prompt" && metadata.asserted_by !== undefined ? " (said by the assistant, not confirmed)" : "";
+						const suffix = ` [id:${current.id}]${attribution}`;
+						const line = (batch.selection ? text : text.slice(0, Math.max(0, 500 - suffix.length)).trimEnd()) + suffix;
 						if (!fits(line)) {
 							if (batch.selection) notFit[current.projectId === "global" ? "shared" : "project"] += 1;
 							continue;
