@@ -155,6 +155,11 @@ run --agent agy
 check 'Antigravity reads both windows without a status-line file' \
   "$RC $(jqv '[.agent,.model,.model_vendor,.vendor.verdict,[.vendor.buckets[].limit_id]] | @json')" \
   '0 ["agy","gemini-4-neon-high","google","go",["weekly","5h"]]'
+jq '.command.data.groups[0].description="Models within this group: Gemini Neon, Gemini Carbon"' "$HERE/fixtures/agy-usage.json" >"$AGY_USAGE"
+run --agent agy --model gemini-4-neon-xhigh
+check 'Antigravity reads a group whose description leaves out the model version' \
+  "$RC $(jqv '[.vendor.verdict,[.vendor.buckets[].limit_id]] | @json')" '0 ["go",["weekly","5h"]]'
+cp "$HERE/fixtures/agy-usage.json" "$AGY_USAGE"
 run --agent agy --model claude-sonnet-5-5-high
 check 'Claude on Antigravity reads its own group and omits the epoch reset' \
   "$RC $(jqv '[.model_vendor,.vendor.verdict,.vendor.tightest_window.resets_at] | @json')" '0 ["anthropic","go",null]'
