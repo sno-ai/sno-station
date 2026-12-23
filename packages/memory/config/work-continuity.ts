@@ -117,9 +117,13 @@ export async function composeContinuityContext(harness: ContinuityHarness, event
 	const compose = (body: string, advice: string) => [...parts, briefHeader + body, advice, problemText].filter(Boolean).join("\n\n");
 	let additionalContext = compose(briefText, lessonText);
 	if (additionalContext.length > 10_000) {
+		const briefOmitted = `\nRest of brief omitted. Complete file: ${path}`;
+		const lessonsOmitted = "\nRemaining lessons omitted.";
+		const room = 10_000 - compose(briefOmitted, lessonsOmitted).length;
+		const share = Math.max(0, Math.min(2_000, Math.floor(room / 2)));
 		additionalContext = compose(
-			briefText.length > 2_000 ? `${briefText.slice(0, 2_000)}\nRest of brief omitted. Complete file: ${path}` : briefText,
-			lessonText.length > 2_000 ? `${lessonText.slice(0, 2_000)}\nRemaining lessons omitted.` : lessonText,
+			briefText.length > share ? briefText.slice(0, share) + briefOmitted : briefText,
+			lessonText.length > share ? lessonText.slice(0, share) + lessonsOmitted : lessonText,
 		);
 	}
 	return JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } });
