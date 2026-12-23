@@ -428,7 +428,7 @@ describe("precision night through the public daily entry", () => {
 				writeFileSync(path, text);
 				return { path, bytes: Buffer.byteLength(text), sha256: createHash("sha256").update(text).digest("hex") };
 			});
-			store.setPlaceLoadedFiles({ skinId: "codex", projectId: "global", surface: "", files, updatedAt: 1_794_729_600_000 });
+			if (stage === "loaded-files") store.setPlaceLoadedFiles({ skinId: "codex", projectId: "global", surface: "", files, updatedAt: 1_794_729_600_000 });
 			const complete = agentPort.complete.bind(agentPort);
 			agentPort.complete = async request => {
 				if (request.callId !== "E15") return complete(request);
@@ -466,6 +466,37 @@ describe("precision night through the public daily entry", () => {
 			expect.soft(JSON.stringify(notices)).toMatch(/\b3\b/);
 			expect.soft(JSON.stringify(notices)).toContain("next night");
 		});
+
+	it("chooses the session-start list on a night whose comparisons use up their calls", async () => {
+		const admitted = createHash("sha256").update(WORK_MEMORY_ADMISSION).digest("hex").slice(0, 12);
+		for (let index = 0; index < 103; index += 1) {
+			await plant(`compared-${String(index).padStart(3, "0")}`, `The invented Juniper archive stores release record number ${index}.`,
+				1_794_556_800_000, { precision_kind: "fact", precision_admission: admitted, precision_check: "pending" });
+		}
+		await plant("new-rule", "The owner requires every report to start with its conclusion.", 1_794_556_800_000,
+			{ precision_admission: admitted, start_label: undefined });
+		await night("comparisons-exhausted");
+		expect.soft(journal("comparisons-exhausted").filter(entry => entry.stage === "pending").map(entry => entry.reason))
+			.toEqual(["Nightly call budget exhausted; 3 rows left for next night"]);
+		expect.soft(metadata("new-rule")).toMatchObject({ start_label: "core", start_rank: 1 });
+	});
+
+	it("does not compare an already checked row again only because the time it speaks about lies ahead", async () => {
+		const previousAt = 1_794_643_200_000;
+		const admitted = createHash("sha256").update(WORK_MEMORY_ADMISSION).digest("hex").slice(0, 12);
+		// The event is in the future; the statement itself was made before the last check.
+		await plant("future-visit", "The owner's scan is booked for March 2027.", 1_803_859_200_000, { precision_kind: "fact",
+			source_order: { valid_from: 1_803_859_200_000, session_moment: 1_794_556_800_000, session_ordinal: 0,
+				global_turn_index: 0, rowid: 0, conversation_id: "future-visit" } });
+		await plant("near-visit", "The owner's scan needs a referral letter.", 1_794_556_800_000, { precision_kind: "fact" });
+		database.sqlite.prepare(`UPDATE nodix_memories SET metadata = json_set(metadata, '$.precision_admission', ?,
+			'$.precision_night', json_object('at', ?, 'text', content_hash))`).run(admitted, previousAt);
+		database.sqlite.exec("CREATE TABLE IF NOT EXISTS nodix_memory_migration_markers (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL, payload TEXT NOT NULL)");
+		database.sqlite.prepare("INSERT INTO nodix_memory_migration_markers(name, applied_at, payload) VALUES ('memory-precision-last-night', ?, ?)")
+			.run(previousAt, JSON.stringify({ day: "2026-11-14", waveId: "prior-night" }));
+		await night("future-rows");
+		expect(modelCalls.filter(call => call.callId === "E21")).toEqual([]);
+	});
 
 	it("admits 39 rows from a mixed 40-row E16 batch and leaves only the unreadable row undecided", async () => {
 		const replies = [

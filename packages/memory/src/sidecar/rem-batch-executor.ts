@@ -90,7 +90,8 @@ export async function runPrecisionNightly(input: {
 							}
 						};
 						const budget = precisionNightBudget(runtime.llm);
-						let deferred: NightBudgetExhausted | undefined;
+						const selectionBudget = input.full ? budget : precisionNightBudget(runtime.llm);
+						const deferrals: NightBudgetExhausted[] = [];
 						try {
 							if (input.full) {
 								if (!await beforeMutation()) return;
@@ -101,40 +102,43 @@ export async function runPrecisionNightly(input: {
 								}
 							}
 							await runPrecisionNightSteps({ store: runtime.store, waveId: input.waveId, complete: budget.complete, beforeMutation, previousAt });
-							if (backup === false) return;
+						} catch (error) {
+							if (!(error instanceof NightBudgetExhausted)) throw error;
+							deferrals.push(error);
+						}
+						if (backup === false) return;
+						if (!input.full || !deferrals.length) {
 							for (const [stage, run] of [
-								["session-start", () => chooseNightlySessionStart(runtime.store, budget.llm)],
-								["loaded-files", () => judgeNightlyLoadedFiles(runtime.store, budget.llm, stateDir, input.waveId, previousAt)],
+								["session-start", () => chooseNightlySessionStart(runtime.store, selectionBudget.llm)],
+								["loaded-files", () => judgeNightlyLoadedFiles(runtime.store, selectionBudget.llm, stateDir, input.waveId, previousAt)],
 							] as const) {
 								if (input.full && stage === "session-start") continue;
 								try { await run(); }
 								catch (error) {
 									if (error instanceof NightBudgetExhausted) {
 										error.stage = stage;
-										throw error;
+										deferrals.push(error);
+										break;
 									}
 									const rows = runtime.store.listPrecisionProjects().flatMap(project => runtime.store.readActivePrecisionRows(project));
 									journalPrecisionNight(runtime.store, input.waveId, stage, "failed", rows, error);
 									logPrecisionFailure(stage, identity, error);
 								}
 							}
-						} catch (error) {
-							if (!(error instanceof NightBudgetExhausted)) throw error;
-							deferred = error;
 						}
-						if (deferred) {
-							const remaining = deferred.remaining;
-							const stage = deferred.stage;
-							log.info(input.full ? "Full cleanup pass call limit reached" : "Nightly call limit reached; remaining rows deferred until tomorrow", { operation: stage, remaining_rows: remaining }, {
+						for (const { stage, remaining } of deferrals) {
+							// Full cleanup resumes file comparisons from their existing journal entry.
+							const fullFiles = input.full && stage === "loaded-files";
+							if (!fullFiles) log.info(input.full ? "Full cleanup pass call limit reached" : "Nightly call limit reached; remaining rows deferred until tomorrow", { operation: stage, remaining_rows: remaining }, {
 								event_name: "memory.precision.nightly.deferred", file: "packages/memory/src/sidecar/rem-batch-executor.ts", function: "runPrecisionNightly", site_id: "memory.precision.nightly.deferred",
 							});
 							journalPrecisionNight(runtime.store, input.waveId, stage, "undecided", [],
-								input.full ? `Full cleanup pass budget exhausted; ${remaining} rows deferred to next pass` : `Nightly call budget exhausted; ${remaining} rows left for next night`, "global");
+								input.full && !fullFiles ? `Full cleanup pass budget exhausted; ${remaining} rows deferred to next pass` : `Nightly call budget exhausted; ${remaining} rows left for next night`, "global");
 						}
-						if (!budget.exhausted) journalPrecisionNight(runtime.store, input.waveId, "night", "fine", [], undefined, "global");
+						if (!budget.exhausted && !selectionBudget.exhausted) journalPrecisionNight(runtime.store, input.waveId, "night", "fine", [], undefined, "global");
 						if (input.full) {
 							const after = progress.get(input.waveId) as { changed: number; judged: number; deferred: number };
-							if (deferred || after.deferred > before.deferred) {
+							if (deferrals.length || after.deferred > before.deferred) {
 								if (after.changed === before.changed && after.judged === before.judged) {
 									const reason = "Full cleanup stopped: deferred pass changed nothing and judged no new row";
 									log.info(reason, { operation: "precision-nightly" }, {

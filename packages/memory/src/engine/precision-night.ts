@@ -95,7 +95,6 @@ export class NightBudgetExhausted extends Error {
 	remaining = 0;
 }
 
-/** One budget also wraps the unchanged ordering and file-comparison callers. */
 export function precisionNightBudget(llm: LlmClient): { llm: LlmClient; complete: PrecisionComplete; readonly exhausted: boolean } {
 	let calls = 0;
 	const completeText: LlmClient["completeText"] = async request => {
@@ -579,7 +578,7 @@ async function orderedPairs(night: Night): Promise<void> {
 		const shared = typeof sharedId === "string" ? night.store.getById(sharedId) : undefined;
 		return !night.visited.has(row.id) && !night.splitParts.has(row.id) && !(shared && typeof meta(shared).superseded_by === "string");
 	});
-	const changed = new Set(rows.filter(row => changedAt(row) > night.previousAt).map(row => row.id));
+	const changed = new Set(rows.filter(row => changedAt(row, night.now) > night.previousAt).map(row => row.id));
 	const nearestChanged = new Set(changed);
 	const changedNeighbours = new Map<string, MemoryEntry[]>();
 	for (const row of rows.filter(row => changed.has(row.id))) {
@@ -597,7 +596,7 @@ async function orderedPairs(night: Night): Promise<void> {
 			const mark = z.object({ at: z.number(), text: z.string() }).safeParse(meta(row).precision_night);
 			if (mark.success && mark.data.text === row.contentHash && !((meta(row).precision_recheck_with as string[] | undefined)?.length) && !nearestChanged.has(row.id)) continue;
 			const neighbours = changedNeighbours.get(row.id) ?? await candidates(night, row, new Set([row.id]));
-			if (mark.success && mark.data.text === row.contentHash && !((meta(row).precision_recheck_with as string[] | undefined)?.length) && !neighbours.some(peer => changedAt(peer) > mark.data.at)) continue;
+			if (mark.success && mark.data.text === row.contentHash && !((meta(row).precision_recheck_with as string[] | undefined)?.length) && !neighbours.some(peer => changedAt(peer, night.now) > mark.data.at)) continue;
 			due.push({ fact: fact(row), rows: neighbours, row });
 		}
 		night.remaining = rows.length - cursor + due.length;
@@ -657,10 +656,11 @@ export function orderPrecisionNightRows(rows: MemoryEntry[], previousAt: number,
 		|| order(b, a));
 }
 
-function changedAt(row: MemoryEntry): number {
+function changedAt(row: MemoryEntry, now = Date.now()): number {
 	const data = meta(row); const mark = z.object({ at: z.number(), text: z.string() }).safeParse(data.precision_night);
 	return mark.success && mark.data.text !== row.contentHash ? Infinity
-		: Math.max(row.timestamp, Number(data.rem_updated_at ?? 0), readMemorySourceOrderOrOldest(row.metadata).session_moment ?? 0);
+		: Math.max(0, ...[row.timestamp, Number(data.rem_updated_at ?? 0), readMemorySourceOrderOrOldest(row.metadata).session_moment ?? 0]
+			.filter(time => time <= now));
 }
 function sessionCandidate(row: MemoryEntry): boolean {
 	const data = meta(row);

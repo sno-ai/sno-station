@@ -110,9 +110,9 @@ export async function judgeNightlyLoadedFiles(store: MemoryStore, llm: LlmClient
 				if (waveId) journalPrecisionNight(store, waveId, "loaded-file", "fine", [row]);
 			} catch (error) {
 				if (error instanceof NightBudgetExhausted) {
-					if (waveId) journalPrecisionNight(store, waveId, "loaded-files", "undecided", [],
-						`Nightly call budget exhausted; ${pending.length - index} rows left for next night`, "global");
-					return calls - 1;
+					if (!waveId) return calls - 1;
+					error.remaining = pending.length - index;
+					throw error;
 				}
 				logFailure(store, place, files.map(file => file.path).join(", "), error, waveId, [row]);
 			}
