@@ -1066,8 +1066,9 @@ agy_probe() {
 	fi
 	jq -cse --arg model "$model" --arg provider "$provider" --argjson now "$(now_epoch)" \
 		--argjson short "$SHORT_ONLY_REMAINING_PCT" '
-		def normalize: ascii_downcase | gsub("[^a-z0-9]+"; "-") | sub("^-"; "") | sub("-$"; "");
-		($model | normalize | sub("-(minimal|low|medium|high|max|thinking|fast)$"; "")) as $family
+		# The usage groups name families without version numbers ("Gemini Hydrogen" for gemini-4-hydrogen).
+		def normalize: ascii_downcase | gsub("[^a-z0-9]+"; "-") | gsub("(?<=-)[0-9]+(-|$)"; "") | sub("^-"; "") | sub("-$"; "");
+		($model | normalize | sub("-(minimal|low|medium|high|xhigh|max|thinking|fast)$"; "")) as $family
 		| if any(.[]; (.result.status // .status // "SUCCESS") != "SUCCESS" or .event == "error" or (.result.error // "") != "")
 		  then error("Antigravity refused the usage request") else . end
 		| (map(.command.data.groups // .result.command.data.groups // empty) | last) as $groups
