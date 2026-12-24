@@ -34,6 +34,14 @@ wait_openclaw_idle() {
     printf 'reach: openclaw seat never reached idle: %s; delivering anyway\n' "$pane" >&2
 }
 
+# A highlighted answer can look like a draft. Only the last visible line identifies the question.
+screen_waiting_for_answer() {
+    perl -CSD -ne '
+        s/\e\[[0-?]*[ -\/]*[@-~]//g;
+        $last = $_ if /\S/;
+        END { exit($last =~ /^\s*enter\s+(?:to\s+)?(?:confirm|continue)\b/i ? 0 : 1) }'
+}
+
 # Reads a screen on stdin and prints what the input box of a coding agent holds: the text after
 # the last prompt mark (› or ❯), with dimmed spans removed. An empty box shows a dimmed
 # placeholder or suggestion, while typed text is not dimmed (measured on Claude Code 2.1 and

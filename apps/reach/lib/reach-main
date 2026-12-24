@@ -1092,7 +1092,7 @@ run_rebind() {
 }
 
 run_doctor() {
-    local root state config machine
+    local root state config machine pane
     if [[ $# == 1 && ( "$1" == --help || "$1" == -h ) ]]; then
         printf '%s\n' 'usage: sno reach doctor --as <address>' \
             'Check a registered address, its mailbox and the local transport.'
@@ -1118,6 +1118,12 @@ run_doctor() {
         present$'\t'*) ;;
         *) die 65 "registration missing or stale for $CALLER; run sno reach register --as $CALLER --channel <channel> --handle <locator>" ;;
     esac
+    # shellcheck source=reach-tmux.sh
+    source "$REPO_ROOT/lib/reach-tmux.sh"
+    if pane="$(jq -er 'select(.channel == "tmux" and .identity.kind == "tmux-pane") | .identity.value' "$root/$CALLER/reachable.json")" &&
+       timeout --foreground 2 tmux capture-pane -p -t "$pane" 2>/dev/null | screen_waiting_for_answer; then
+        die 65 "$CALLER is waiting for an answer on its screen; answer it in that window, then run doctor again"
+    fi
     config="$HOME/.config/sno-reach/agents.json"
     "$REPO_ROOT/lib/reach-transport" for-kind codex >/dev/null
     if [[ -f "$config" ]] && jq -e 'length > 0' "$config" >/dev/null; then
