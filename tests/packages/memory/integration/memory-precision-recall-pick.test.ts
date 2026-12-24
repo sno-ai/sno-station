@@ -147,6 +147,19 @@ it("sends exactly twenty candidates to the model for a prompt recall limit of tw
 	expect(payload.memories).toHaveLength(20);
 });
 
+it("offers the model only memories this conversation has not received yet", async () => {
+	answer = JSON.stringify({ ids: [rows[0].id] });
+	const { runtime } = await start();
+	const first = await runtime.getRecall(query, scope, { source: "auto", injectionPhase: "prompt", limit });
+	expect(first.memoryIds).toEqual([rows[0].id]);
+	answer = JSON.stringify({ ids: [rows[2].id] });
+	const second = await runtime.getRecall(query, scope, { source: "auto", injectionPhase: "prompt", limit });
+	expect.soft(second.memoryIds).toEqual([rows[2].id]);
+	const payload = JSON.parse(recorder.received[1].content.split("\n").at(-1) ?? "");
+	expect(payload.memories.map((memory: { id: string }) => memory.id).sort())
+		.toEqual([rows[1].id, rows[2].id, rows[3].id, rows[4].id].sort());
+});
+
 it("delivers nothing when the model selects no ids", async () => {
 	const { runtime } = await start();
 	const result = await runtime.getRecall(query, scope, { source: "auto", injectionPhase: "prompt", limit });
@@ -161,6 +174,15 @@ it("logs a recall pick HTTP failure and returns empty context without throwing o
 	expect.soft(result).toMatchObject({ degraded: false, contextText: "", memoryIds: [] });
 	expect.soft(recorder.received.length).toBeGreaterThan(0);
 	expect(logger.error).toHaveBeenCalledWith(expect.stringMatching(/recall[\s_-]*pick/iu));
+});
+
+it("asks once more when the model answers without a list of memories", async () => {
+	const replies = ["{}", JSON.stringify({ ids: [rows[3].id] })];
+	recorder = await startRecorder(closers, ({ raw }) => modelReply(replies.shift() ?? "{}", raw));
+	const { runtime } = await start();
+	const result = await runtime.getRecall(query, scope, { source: "auto", injectionPhase: "prompt", limit });
+	expect.soft(result.contextText.split("\n").slice(1)).toEqual([`${rows[3].text} [id:${rows[3].id}]`]);
+	expect(recorder.received).toHaveLength(2);
 });
 
 it("ignores an unknown model id and delivers only the valid candidate", async () => {
