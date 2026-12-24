@@ -17,6 +17,7 @@ cat >/dev/null
 if [ "$1 $2" = "rem-reflect recall" ] && [ -n "$DUE_TEST_LESSONS" ]; then cat "$DUE_TEST_LESSONS"; exit 0; fi
 if [ "$*" = "heartbeat --due --problems" ]; then
   touch "$SNO_PROFILE_DIR/problems-read"
+  if [ -n "$DUE_TEST_PROBLEMS" ]; then cat "$DUE_TEST_PROBLEMS"; exit 0; fi
   case "$DUE_TEST_RESULT" in
     fail) echo 'due records unavailable' >&2; exit 7 ;;
     empty) exit 0 ;;
@@ -111,5 +112,32 @@ describe.each(["claude", "codex"] as const)("%s timed-task session context", har
 		expect.soft(text).toContain("## Next\nCheck the release report.\n");
 		expect.soft(text).toContain(brief);
 		expect.soft(text).toContain("Lesson: count the invoices.");
+	});
+
+	it("keeps memory readable beside a long list of old timed tasks and names the newest ones", async () => {
+		writeFileSync(join(root, "station", "handoff", "due-session.md"), `## Next\nCheck the release report.\n${"One more dated step of the task log.\n".repeat(4000)}`);
+		const lessons = join(root, "lessons.json");
+		writeFileSync(lessons, JSON.stringify({ hookSpecificOutput: { additionalContext: `Lesson: count the invoices.\n${"One more lesson. ".repeat(4000)}` } }));
+		vi.stubEnv("DUE_TEST_LESSONS", lessons);
+		const line = (action: string, last: string, result: string) => `/home/dev/.sno/station/handoff/7c1d0f0e-0000-4000-8000-000000000000.md | do: ${action} ${"Read the notes and compare the totals. ".repeat(20)}| next: none | repeat: none | last: ${last} America/Los_Angeles started, copy of open conversation 7c1d0f0e, on time, DUE_RESULT ${result} ${"More detail about the outcome. ".repeat(10)}`;
+		const problems = join(root, "problems.txt");
+		writeFileSync(problems, [
+			...Array.from({ length: 40 }, (_, index) => line(`Old task ${index}.`, "2026-11-19 13:00", "unfinished")),
+			line("Send the December invoice.", "2026-12-23 08:45", "waiting-for-you sign the invoice."),
+			...Array.from({ length: 31 }, (_, index) => line(`Older task ${index}.`, "2026-11-30 10:00", "unfinished")),
+		].join("\n"));
+		vi.stubEnv("DUE_TEST_PROBLEMS", problems);
+		const memory = `Sno memory:\n${"The release owner is Sam. ".repeat(180)}END_OF_MEMORY`;
+		const output = await composeContinuityContext(harness, "SessionStart", { session_id: "due-session", cwd: root },
+			async () => JSON.stringify({ hookSpecificOutput: { additionalContext: memory } }));
+		const text: string = JSON.parse(output).hookSpecificOutput.additionalContext;
+		expect.soft(text.length).toBeLessThanOrEqual(10_000);
+		expect.soft(text.startsWith(memory)).toBe(true);
+		expect.soft(text).toContain("## Next\nCheck the release report.\n");
+		expect.soft(text).toContain("Lesson: count the invoices.");
+		const listed = text.slice(text.indexOf("Timed tasks did not run as planned:"));
+		expect.soft(listed.split("\n")[1]).toContain("Send the December invoice.");
+		expect.soft(listed.split("\n")[1]).toContain("waiting-for-you sign the invoice.");
+		expect.soft(listed).toContain("sno heartbeat --due --problems");
 	});
 });

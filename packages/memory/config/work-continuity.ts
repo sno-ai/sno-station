@@ -112,18 +112,31 @@ export async function composeContinuityContext(harness: ContinuityHarness, event
 	else failure("read approved lessons", input["session_id"], approved.reason, "lesson delivery failed; task context remains available");
 	let problemText = "";
 	if (dueProblems.status === "fulfilled") {
-		if (dueProblems.value.trim()) problemText = `Timed tasks did not run as planned:\n${dueProblems.value}`;
+		if (dueProblems.value.trim()) problemText = dueProblems.value;
 	} else failure("read timed task problems", input["session_id"], dueProblems.reason, "timed task problems were not delivered; task context remains available");
-	const compose = (body: string, advice: string) => [...parts, briefHeader + body, advice, problemText].filter(Boolean).join("\n\n");
-	let additionalContext = compose(briefText, lessonText);
+	const problemHeader = problemText ? "Timed tasks did not run as planned:\n" : "";
+	const compose = (body: string, advice: string, tasks: string) =>
+		[...parts, briefHeader + body, advice, problemHeader + tasks].filter(Boolean).join("\n\n");
+	let additionalContext = compose(briefText, lessonText, problemText);
 	if (additionalContext.length > 10_000) {
 		const briefOmitted = `\nRest of brief omitted. Complete file: ${path}`;
 		const lessonsOmitted = "\nRemaining lessons omitted.";
-		const room = 10_000 - compose(briefOmitted, lessonsOmitted).length;
-		const share = Math.max(0, Math.min(2_000, Math.floor(room / 2)));
+		const tasksOmitted = "\nMore timed tasks omitted. Full list: sno heartbeat --due --problems";
+		const room = 10_000 - compose(briefOmitted, lessonsOmitted, tasksOmitted).length;
+		const share = Math.max(0, Math.min(2_000, Math.floor(room / 3)));
+		const marker = " | last: ";
+		const tasks = problemText.split("\n").filter(Boolean).map(line => {
+			const index = line.lastIndexOf(marker);
+			const last = index < 0 ? "" : line.slice(index, index + 200);
+			const time = last.slice(marker.length, marker.length + 16);
+			return { time, text: line.length <= 400 ? line : `${line.slice(0, 200)}…${last}` };
+		}).sort((a, b) => a.time < b.time ? 1 : a.time > b.time ? -1 : 0)
+			.map(task => task.text).join("\n");
+		const end = tasks.lastIndexOf("\n", share);
 		additionalContext = compose(
 			briefText.length > share ? briefText.slice(0, share) + briefOmitted : briefText,
 			lessonText.length > share ? lessonText.slice(0, share) + lessonsOmitted : lessonText,
+			tasks.length > share ? tasks.slice(0, end < 0 ? share : end) + tasksOmitted : tasks,
 		);
 	}
 	return JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } });
