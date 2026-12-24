@@ -121,9 +121,9 @@ export async function composeContinuityContext(harness: ContinuityHarness, event
 	if (additionalContext.length > 10_000) {
 		const briefOmitted = `\nRest of brief omitted. Complete file: ${path}`;
 		const lessonsOmitted = "\nRemaining lessons omitted.";
-		const tasksOmitted = "\nMore timed tasks omitted. Full list: sno heartbeat --due --problems";
+		const tasksOmitted = problemText ? "\nMore timed tasks omitted. Full list: sno heartbeat --due --problems" : "";
 		const room = 10_000 - compose(briefOmitted, lessonsOmitted, tasksOmitted).length;
-		const share = Math.max(0, Math.min(2_000, Math.floor(room / 3)));
+		const share = Math.max(0, Math.min(2_000, Math.floor(room / (problemText ? 3 : 2))));
 		const marker = " | last: ";
 		const tasks = problemText.split("\n").filter(Boolean).map(line => {
 			const index = line.lastIndexOf(marker);
