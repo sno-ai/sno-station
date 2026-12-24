@@ -140,4 +140,19 @@ describe.each(["claude", "codex"] as const)("%s timed-task session context", har
 		expect.soft(listed.split("\n")[1]).toContain("waiting-for-you sign the invoice.");
 		expect.soft(listed).toContain("sno heartbeat --due --problems");
 	});
+
+	it.each(["SessionStart", "UserPromptSubmit"] as const)("%s keeps the end of an ordinary brief when no timed tasks are listed", async event => {
+		vi.stubEnv("DUE_TEST_RESULT", "empty");
+		writeFileSync(join(root, "station", "handoff", "due-session.md"), `## Next\n${"Check the release report. ".repeat(74)}END_OF_BRIEF`);
+		const lessons = join(root, "lessons.json");
+		writeFileSync(lessons, JSON.stringify({ hookSpecificOutput: { additionalContext: `Lesson: count the invoices.\n${"One more lesson. ".repeat(4000)}` } }));
+		vi.stubEnv("DUE_TEST_LESSONS", lessons);
+		const memory = `Sno memory:\n${"The release owner is Sam. ".repeat(event === "SessionStart" ? 110 : 160)}END_OF_MEMORY`;
+		const output = await composeContinuityContext(harness, event, { session_id: "due-session", cwd: root },
+			async () => JSON.stringify({ hookSpecificOutput: { additionalContext: memory } }));
+		const text: string = JSON.parse(output).hookSpecificOutput.additionalContext;
+		expect.soft(text.length).toBeLessThanOrEqual(10_000);
+		expect.soft(text).toContain("END_OF_MEMORY");
+		expect.soft(text).toContain("END_OF_BRIEF");
+	});
 });
