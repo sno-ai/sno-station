@@ -229,6 +229,9 @@ STUB_CODEX_PAYLOAD="$HERE/fixtures/codex-api-key.json" run cdxkey --vendor codex
 check "a Codex API-key login exits 0" "$RC" 0
 check "a Codex API-key login has no subscription quota" \
 	"$(jqv '.vendors[0] | [.state,.verdict] | join(" ")')" "not_applicable n/a"
+STUB_CODEX_LOGGED_IN=0 STUB_CODEX_PAYLOAD="$HERE/fixtures/codex-logged-out.json" run cdxout --vendor codex --json
+check "a logged-out Codex is not taken for an API-key login" \
+	"$RC $(jqv '.vendors[0].verdict')" "3 unknown"
 
 STUB_CLAUDE_PAYLOAD="$(render claude-not-applicable.json)" run clna --vendor claude --json
 check "an API-key session exits 0" "$RC" 0
