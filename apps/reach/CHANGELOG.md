@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.10
+
+When an agent's window is waiting at a question of its own, such as "Trust this folder?", Reach now says so.
+`sno reach doctor` no longer calls that window ready, and a call no longer reports that someone is typing.
+
 ## 2.9
 
 Run `sno reach doctor --help` to see how to check an agent's address and mailbox.
