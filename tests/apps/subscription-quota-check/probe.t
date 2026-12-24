@@ -225,6 +225,11 @@ check "a cache past its own validity horizon reads unknown" "$RC" 3
 
 # ------------------------------------------------------- not a plan session --
 
+STUB_CODEX_PAYLOAD="$HERE/fixtures/codex-api-key.json" run cdxkey --vendor codex --json
+check "a Codex API-key login exits 0" "$RC" 0
+check "a Codex API-key login has no subscription quota" \
+	"$(jqv '.vendors[0] | [.state,.verdict] | join(" ")')" "not_applicable n/a"
+
 STUB_CLAUDE_PAYLOAD="$(render claude-not-applicable.json)" run clna --vendor claude --json
 check "an API-key session exits 0" "$RC" 0
 check "an API-key session is not reported as 0% used" "$(jqv '.vendors[0].verdict')" n/a
