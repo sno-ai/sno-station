@@ -816,8 +816,12 @@ ring_tmux() {
     fi
     if is_person_draft "$(composer_text <<<"$screen")"; then
         flock -u "$lock_fd"; exec {lock_fd}>&-
+        local reason="someone is typing in the input box of $recipient"
+        if screen_waiting_for_answer <<<"$screen"; then
+            reason="$recipient is waiting for an answer on its screen"
+        fi
         emit "$root" "$recipient" "$sender" "$message_id" busy \
-            "someone is typing in the input box of $recipient; not rung, so the draft is neither erased nor sent; the card stays in the mailbox"
+            "$reason; not rung, so the draft is neither erased nor sent; the card stays in the mailbox"
         return
     fi
     if ! tmux send-keys -t "$target" C-u 2>/dev/null ||

@@ -405,11 +405,15 @@ prepare_input() {
 	}
 	composer="$(composer_text <<<"$screen")"
 	if is_person_draft "$composer"; then
+		local reason="someone is typing in the input box of $terminal" next='so the draft stays as typed. Send it again once the box is empty.'
+		if screen_waiting_for_answer <<<"$screen"; then
+			reason="$terminal is waiting for an answer on its screen" next='so the question stays open. Send it again once it is answered in that window.'
+		fi
 		if [[ "$mail_stored" == true ]]; then
-            printf 'someone is typing in the input box of %s; call mail is stored, no cue sent; do not resend.\n' "$terminal" >&2
-        else
-            printf 'someone is typing in the input box of %s; the call was not sent, so the draft stays as typed. Send it again once the box is empty.\n' "$terminal" >&2
-        fi
+			printf '%s; call mail is stored, no cue sent; do not resend.\n' "$reason" >&2
+		else
+			printf '%s; the call was not sent, %s\n' "$reason" "$next" >&2
+		fi
 		exit "$EXIT_SEND_REFUSED"
 	fi
 	if [[ -n "$composer" ]]; then
