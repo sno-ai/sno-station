@@ -325,6 +325,20 @@ added grok (its CLI default model)"
 table
 check 'The starter table ties agy to its default model and puts Codex and Claude first' '[.agents,.routes]' \
   '[{"codex":{},"claude-code":{},"agy":{"model":"gemini-4-neon-high"},"grok":{}},{"default":[{"codex":1,"claude-code":1},{"agy":1,"grok":1}]}]'
+cp "$ROUTING" "$WORK/plan-routing.toml"; rm "$ROUTING"
+export STUB_CODEX_PAYLOAD="$STUB_FIXTURES/codex-api-key.json" STUB_CLAUDE_PAYLOAD="$STUB_FIXTURES/claude-not-applicable.json"
+written="$("$PROBE" --write-routing 2>/dev/null | grep -E 'codex|claude-code')"
+same 'API-key logins of Codex and Claude Code join the starter table' "$written" \
+"added codex (its CLI default model)
+added claude-code (its CLI default model)"
+run --pick handoff --from grok
+check 'API-key logins can be picked for a handoff' '[.candidates[] | select(.agent=="codex" or .agent=="claude-code") | [.agent,.verdict]] | sort' \
+  '[["claude-code","n/a"],["codex","n/a"]]'
+run --pick review --from codex
+check 'A review by an API-key login still goes to the other vendor' '[([.candidates[].agent] | index("claude-code") != null), [.skipped[] | select(.agent=="codex") | .reason]]' \
+  '[true,["same-vendor"]]'
+export STUB_CODEX_PAYLOAD="$WORK/codex.json" STUB_CLAUDE_PAYLOAD="$WORK/claude.json"
+cp "$WORK/plan-routing.toml" "$ROUTING"
 run --pick review --from codex
 check 'The starter table routes with no untied agent' '[([.candidates[].agent] | sort),[.skipped[] | [.agent,.reason]]]' '[["agy","claude-code","grok"],[["codex","same-vendor"]]]'
 cat >"$ROUTING" <<'EOF'

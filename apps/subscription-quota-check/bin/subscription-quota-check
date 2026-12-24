@@ -72,8 +72,8 @@ Options:
   --from <id>    Sender: claude-code, codex, agy, grok, hermes, or opencode.
                  Omit for --pick pair to use the default row.
   --author-model <m>  In review, avoid this model's vendor. Defaults to the sender.
-  --write-routing  Write the routing table from every installed, signed-in agent with
-                 readable quota; when it exists, only add agents it does not name.
+  --write-routing  Include installed, signed-in agents with readable quota or no
+                 subscription limit. Only add missing agents to an existing table.
                  Prints one line per agent added or left out.
   --json         One JSON object on stdout (default when stdout is not a terminal).
   --human        One line per vendor on stdout (default when stdout is a terminal).
@@ -243,6 +243,11 @@ codex_probe() {
 	fi
 
 	if ! printf '%s' "$raw" | jq -e '.result.rateLimits' >/dev/null 2>&1; then
+		if jq -e '.id == 2 and (.error.message | test("^chatgpt authentication required( to read rate limits)?$"; "i"))' <<<"$raw" >/dev/null 2>&1; then
+			jq -n '{vendor:"codex",state:"not_applicable",verdict:"n/a",
+			        reason:"Codex uses an API key, which has no subscription quota"}'
+			return
+		fi
 		jq -n --arg r "$(printf '%s' "$raw" | head -c 200)" \
 			'{vendor:"codex",state:"unreadable",verdict:"unknown",
 			 reason:("unexpected payload: " + $r)}'
@@ -1327,8 +1332,8 @@ pick_candidate() {
 			reason='no-quota'
 			detail="$(jq -r '.blocking | select(. != null)
 				| [.limit_id, (.model // .limit_name // empty), "at \(.used_pct)%"] | join(" ")' <<<"$QUOTA")" ;;
-		go | short_only)
-			if ! jq -e '.no_quota_surface or (.tightest_window.used_pct | type) == "number"' <<<"$QUOTA" >/dev/null; then
+		go | short_only | n/a)
+			if ! jq -e '.verdict == "n/a" or .no_quota_surface or (.tightest_window.used_pct | type) == "number"' <<<"$QUOTA" >/dev/null; then
 				reason='unavailable' detail='no readable quota window'
 				printf '%s: agent %s quota read failed: %s\n' "$PROG" "$agent" "$detail" >&2
 			elif [[ "$PICK" == review && "$vendor" == "$AUTHOR_VENDOR" ]]; then reason='same-vendor'; fi ;;
@@ -1405,7 +1410,7 @@ agy_default_model() {
 	awk -F '\t' -v name="$name" '$2 == name { print $1; found = 1; exit } END { exit !found }' <<<"$listed"
 }
 
-# Starter table from every routed agent that is installed, signed in and has readable quota.
+# Include signed-in agents with readable quota or no subscription limit.
 write_routing() {
 	local file="${XDG_CONFIG_HOME:-$HOME/.config}/sno/agent-harness-routing.toml"
 	local agent cli read state reason model kept='[]'
@@ -1423,7 +1428,7 @@ write_routing() {
 		state="$(jq -r '.vendor.state // ""' <<<"$read")"
 		reason="$(jq -r '.vendor.reason // .reason // "no reason given"' <<<"$read")"
 		case "$state" in
-		ok | blocked | owner_action) ;;
+		ok | blocked | owner_action | not_applicable) ;;
 		needs_auth) printf 'left out %s: not signed in (%s)\n' "$agent" "$reason"; continue ;;
 		'') printf 'left out %s: no model reported (%s)\n' "$agent" "$reason"; continue ;;
 		*) printf 'left out %s: quota unreadable (%s)\n' "$agent" "$reason"; continue ;;
