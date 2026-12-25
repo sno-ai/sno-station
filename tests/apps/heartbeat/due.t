@@ -352,15 +352,27 @@ for runtime in claude-code codex; do
   wait_exit "$(cat "$(last_call)/runner")"
   cp "$record" "$work/once"
   cp "$HEARTBEAT_STATE/log/due.log" "$work/log-once"
-  export DUE_TEST_NOW=1793725320 # 2026-11-03 17:02 UTC
+  # A start refused at the usage limit was tried every minute, and each try copied the whole conversation.
+  for later in 120 3540; do # 17:02 and 17:59 UTC
+    export DUE_TEST_NOW=$((1793725200+later))
+    tick
+    absent "$runtime failed start is not tried again after $later seconds" "$work/tick.out" 'runner launched'
+  done
+  export DUE_TEST_NOW=1793728800 # 2026-11-03 18:00 UTC
   tick
   for ((i=0;i<200;i++)); do [[ $(calls) == 2 ]] && break; sleep 0.05; done
-  equal "$runtime second failure actually runs" "$(calls)" 2
+  equal "$runtime failed start is tried again after an hour" "$(calls)" 2
   wait_exit "$(cat "$(last_call)/runner")"
   notice 'not started: cannot log in' 'not started: resume closed-session Not logged in'
   if cmp -s "$record" "$work/once" && cmp -s "$HEARTBEAT_STATE/log/due.log" "$work/log-once"; then ok "$runtime unchanged failure written once"; else fail "$runtime rewrote identical failure"; fi
   "$SCRIPT" --due --problems >"$work/problems"
   expect "$runtime failure displayed" "$work/problems" 'not started:'
+  # A time set after the failed start is a new appointment and does not wait for the hour.
+  export DUE_TEST_MODE=reply DUE_TEST_NOW=1793729100 # 2026-11-03 18:05 UTC
+  set_due '2026-11-03 18:04 UTC' 'cannot log in'
+  tick
+  finished && equal "$runtime newly set time starts at once" "$(calls)" 3
+  wait_exit "$(cat "$(last_call)/runner")"
   rm -f -- "$work/notices"
 done
 unset DUE_TEST_NOW

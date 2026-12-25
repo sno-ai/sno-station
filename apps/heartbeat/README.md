@@ -48,6 +48,7 @@ without added permission flags or a run time limit. Agent JSON streams require `
 An occurrence is consumed at the first real reply. One-time entries retain their action and
 result but lose `at`; repeating entries advance to the first future occurrence, even after
 several missed days. A failure before any reply keeps the task due and records the reason.
+Heartbeat retries after an hour unless you set `at` later than the failed attempt, in which case it runs at the new time.
 Login and quota failures never start a fresh agent. Agents are asked to end with
 `DUE_RESULT done`, `DUE_RESULT unfinished <why>`, or `DUE_RESULT waiting-for-you <need>`.
 `--due` shows next times in your local zone, repeat, last result, and running time;
