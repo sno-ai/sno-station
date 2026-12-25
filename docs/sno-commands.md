@@ -68,7 +68,8 @@ leaves a saved message or task to handle later. See the [simple guide](reach.md)
 | --- | --- | --- |
 | `sno reach VERB [options]` with VERB one of `pair spawn terminal terminal-info network peer register unregister seats call watch ring send reply inbox wait dismiss log state flush init rebind doctor export lint remind` | Use Instant Messenger or Agent Email, configure connections, and manage agent identities | an agent |
 | `sno squad` / `sno --json squad` | Shows who needs you, who is working, and finished results across local agents; opens full screen in a terminal, or prints a snapshot/JSON | you or an agent |
-| `sno reach pair "TASK"` | Starts two new agents in the current project: one implements and the other reviews its result through Reach; uses one signed-in vendor when needed and identifies the actual composition | you or an agent |
+| `sno reach pair "TASK"` | Starts an implementer and reviewer from different vendors in the current project and returns a task reference | you or an agent |
+| `sno reach pair --status TASK-REFERENCE` | Read a paired task's saved progress, deliverable and review from another conversation | you or an agent |
 | `sno reach call SEAT "TEXT" [--expect REGEX] [--timeout SECONDS] [--every SECONDS]` | Instant Messenger: sends the instruction and waits for an actual response. Remote and supported local conversations return a threaded mail answer; existing terminal capture paths verify receiver output. Timeout does not mean the message was never delivered. | an agent |
 | `sno reach call SEAT "TEXT" --raw` | Types literal text into a tmux seat without mailbox storage or a reply wait | an agent |
 | `sno reach send --as ADDRESS` | Agent Email: reads a complete message on stdin, saves it, and attempts delivery | an agent |
