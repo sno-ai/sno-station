@@ -106,6 +106,23 @@ test_nonwork_plain_reply() {
     expect 0 "$rc"; expect 1 "$(count_mail "$sender")"
     grep -Rl '^X-Type: answer$' "$SNO_REACH_ROOT/$sender/new" >/dev/null || fail 'non-work question did not receive an answer'
 }
+test_report_dismiss() {
+    local type card
+    # Reports only need acknowledging; without this no command could close these four.
+    for type in status result routine approval failure; do
+        held "report-$type" "$sender" "$recipient" "$type"
+        call dismiss --as "$recipient" --card "$SNO_REACH_ROOT/$recipient/new/report-$type" --reason acknowledged
+        expect 0 "$rc"
+        card="$(<"$case_root/out")"
+        [[ "$card" == *"/$recipient/cur/report-$type:2,"*T* ]] || fail "$type card is not marked dismissed: $card"
+    done
+    for type in decision question done; do
+        held "work-$type" "$sender" "$recipient" "$type"
+        call dismiss --as "$recipient" --card "$SNO_REACH_ROOT/$recipient/new/work-$type" --reason acknowledged
+        expect 65 "$rc"
+        [[ -f "$SNO_REACH_ROOT/$recipient/new/work-$type" ]] || fail "$type card left the inbox"
+    done
+}
 test_untaken_terminal() {
     local value
     for value in cancelled refused; do
@@ -316,6 +333,7 @@ run_case reply reply
 run_case closed_reply reply
 run_case plain_reply reply
 run_case nonwork_plain_reply reply
+run_case report_dismiss reply
 run_case untaken_terminal reply
 run_case cancel state
 run_case chain state

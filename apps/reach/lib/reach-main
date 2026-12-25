@@ -3843,7 +3843,7 @@ run_dismiss() {
     local type
     type="$(mhdr -h x-type "$source")"
     if [[ "${CALLER%@*}" != developer.human ]] && maddr -a -h to: "$source" | grep -Fxq -- "$CALLER"; then
-        case "$type" in status|answer|call) ;; *) die 65 'actionable work requires reply; dismiss only acknowledges reports or informed copies' ;; esac
+        case "$type" in status|answer|call|result|routine|approval|failure) ;; *) die 65 'actionable work requires reply; dismiss only acknowledges reports or informed copies' ;; esac
     fi
     new_dir="$(realpath -e -- "$maildir/new")" ||
         die 73 "caller new directory is unavailable: $maildir/new"
