@@ -86,7 +86,7 @@ while IFS= read -r -d '' card <&"$cards_fd"; do
         case "$type/$state" in
             call/*|question/requires-action)
                 rule='Answer on the original thread for this card without --state. Other work keeps its state.' ;;
-            status/*|answer/*|done/*)
+            status/*|answer/*|done/*|result/*|routine/*|approval/*|failure/*)
                 printf -v rule 'Read the card, then run sno reach dismiss --as %q --card %q --reason acknowledged.' "$address" "$card" ;;
             *)
                 rule='Reply --state accepted on this original card and wait for acceptance to succeed. Do the work, then reply --state completed or failed on the same card.' ;;

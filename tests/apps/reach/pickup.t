@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 # shellcheck source=test-lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/test-lib.sh"
-export SNO_PROFILE_DIR="$WORK/profile" SNO_REACH_RING_LOG="$WORK/rings.jsonl"
+export SNO_PROFILE_DIR="$WORK/profile" SNO_REACH_RING_LOG="$WORK/rings.jsonl" SNO_REACH_RATE_LIMIT_MAX=20
 unset ORCA_TAB_ID
 participants
 TEST_PANE="$(jq -r .identity.value "$STATE/$RECEIVER/reachable.json")"
@@ -70,6 +70,19 @@ invoke pickup; expect_rc 0
 has "$WORK/out" "Card: $cur"
 has "$WORK/out" "sno reach dismiss --as $RECEIVER --card"
 [[ -f "$cur" ]] || fail 'pickup moved an offered report'
+
+# The command offered with a report must work exactly as printed.
+for type in done result approval failure; do
+  report="$type-report@$HOST"
+  send_fixture "$report" "$RECEIVER" "$type"
+  report_path="$(message_path "$RECEIVER" "$report")"
+  invoke pickup; expect_rc 0
+  has "$WORK/out" "Card: $report_path"
+  offered="$(sed -n 's/^Read the card, then run sno reach \(dismiss .*\)\.$/\1/p' "$WORK/out")"
+  [[ -n "$offered" ]] || { cat "$WORK/out" >&2; fail "pickup offered no dismiss command for a $type card"; }
+  eval "invoke $offered"; expect_rc 0
+  [[ ! -e "$report_path" ]] || fail "the $type card is still open"
+done
 
 lost="interrupted@$HOST"
 send_fixture "$lost" "$RECEIVER" decision
