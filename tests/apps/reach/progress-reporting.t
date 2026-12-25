@@ -67,7 +67,8 @@ test_reply() {
     held nonterminal
     rc=0
     printf 'Still working.\n' | "$mbox" reply --as "$recipient" --card "$SNO_REACH_ROOT/$recipient/new/nonterminal" --state running >"$case_root/out" 2>"$case_root/err" || rc=$?
-    expect 64 "$rc"
+    expect 65 "$rc"
+    has "$case_root/err" 'acceptance required'
     expect 2 "$(count_mail "$sender")"
 }
 test_terminal_send() {

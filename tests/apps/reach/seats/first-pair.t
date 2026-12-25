@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 python3 - "$here/../../../../apps/reach" "$@" <<'PY'
-import atexit, json, os, pathlib, subprocess, sys, tempfile, time
+import atexit, json, os, pathlib, re, subprocess, sys, tempfile, time
 app=pathlib.Path(sys.argv[1]).resolve(); temporary=tempfile.TemporaryDirectory(prefix='reach-first-pair.');proof=pathlib.Path(temporary.name)
 commands=proof/'commands';commands.mkdir(); real_tmux=subprocess.check_output(['which','tmux'],text=True).strip()
 actor='''#!/usr/bin/env python3
@@ -47,13 +47,22 @@ for line in sys.stdin:
   subprocess.run([reach,'reply','--as',seat,'--card',str(path),'--state','accepted'],input='Accepted.\\n',text=True,check=True)
   (root/(seat+'.accepted')).touch()
  if seat.split('@')[0].endswith('-impl'):
-  if (root/(seat+'.result')).exists():continue
-  (root/(seat+'.result')).touch();partner=re.search(r'^Partner: (.+)$',body,re.M).group(1)
+  fixed=any(m.get('X-State')=='running' and 'Fix needed:' in b for p,m,b in mails)
+  stage='fixed' if fixed else 'result'
+  if (root/(seat+'.'+stage)).exists():continue
+  (root/(seat+'.'+stage)).touch();partner=re.search(r'^Partner: (.+)$',body,re.M).group(1)
+  if fixed:(root/'result.txt').write_text('Corrected deliverable.\\n')
   card='From: Implementer <'+seat+'>\\nTo: Reviewer <'+partner+'>\\nReply-To: Implementer <'+seat+'>\\nDate: '+email.utils.formatdate(localtime=True)+'\\nSubject: [DECISION] Implementation result\\nMessage-ID: <result-'+str(time.time_ns())+'@fixture>\\nX-Type: decision\\nX-Work: '+msg['X-Work']+'\\n\\nImplementation result: fixture completed its task.\\n'
   subprocess.run([reach,'send','--as',seat],input=card,text=True,check=True)
  else:
-  if any('Implementation result: fixture' in b for p,m,b in mails):
-   subprocess.run([reach,'reply','--as',seat,'--card',str(path)],input='No defects found in the fixture result.\\n',text=True,check=True)
+  if (root/'result.txt').exists():
+   subprocess.run([reach,'reply','--as',seat,'--card',str(path),'--state','completed'],input='No defects found in the fixture result.\\nDeliverable: result.txt.\\n',text=True,check=True)
+  elif not (root/(seat+'.findings')).exists() and any('Implementation result: fixture' in b for p,m,b in mails):
+   (root/(seat+'.findings')).touch()
+   subprocess.run([reach,'reply','--as',seat,'--card',str(path),'--state','running'],input='Fix needed: the fixture omitted a result file.\\n',text=True,check=True)
+   status=subprocess.check_output([reach,'pair','--status',msg['X-Work'].removesuffix('-review')],text=True)
+   assert 'state: running' in status and 'Fix needed: the fixture omitted a result file.' in status,status
+   (root/(seat+'.open-observed')).touch()
 '''
 for kind in ['codex','agy','hermes']:
  p=commands/kind;p.write_text(actor);p.chmod(0o755)
@@ -94,6 +103,7 @@ model = """ + json.dumps('unidentified' if unknown_vendor else 'grok-4.7') + """
 default = []
 codex = """ + route + "\n")
  (proof/'config.json').write_text(json.dumps(config));(proof/'spawns').unlink(missing_ok=True)
+ (proof/'result.txt').unlink(missing_ok=True)
  (proof/'launches.jsonl').unlink(missing_ok=True)
  if fail_second:(proof/'fail-second').touch()
  else:(proof/'fail-second').unlink(missing_ok=True)
@@ -121,6 +131,12 @@ codex = """ + route + "\n")
   assert any('Role: Implementer' in b and 'fixture task' in b for b in bodies)
   assert any('Role: Reviewer' in b and 'Do not independently implement' in b for b in bodies)
   assert 'No defects found in the fixture result.' in r.stdout
+  work=re.search(r'^Task: (pair-[0-9]+-[0-9]+);',r.stdout,re.M).group(1)
+  status=subprocess.check_output([str(app/'bin/sno-reach'),'pair','--status',work],env=env,text=True,timeout=15)
+  assert 'state: completed' in status and 'Deliverable: result.txt.' in status,status
+  assert 'Fix needed: the fixture omitted a result file.' not in status,status
+  assert (proof/(rows[1]['seat']+'.open-observed')).exists()
+  assert (proof/'result.txt').read_text()=='Corrected deliverable.\n'
   view=subprocess.run([str(app/'lib/reach-agent-view')],env=env,capture_output=True,text=True,timeout=20)
   items=[json.loads(line) for line in view.stdout.splitlines() if line.strip()]
   assert not [x for x in items if 'handoff_to' in x],(name,items)

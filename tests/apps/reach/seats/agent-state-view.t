@@ -4,12 +4,41 @@ set -Eeuo pipefail
 # shellcheck source=../test-lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../test-lib.sh"
 mode="${1:-all}"
-case "$mode" in all|work|bar) ;; *) exit 2 ;; esac
+case "$mode" in all|work|bar|pair-handoff) ;; *) exit 2 ;; esac
 mkdir -p "$WORK/commands"
 printf '#!/usr/bin/env bash\nexit 127\n' >"$WORK/commands/sno"
 chmod +x "$WORK/commands/sno"
 export PATH="$WORK/commands:$PATH"
 participants
+
+if [[ "$mode" == pair-handoff ]]; then
+    work=pair-12345-67
+    original="original-pair@$HOST"
+    transfer="transferred-pair@$HOST"
+    card "$original" "$SENDER" "$RECEIVER" decision "$work-impl" >"$WORK/original"
+    invoke send --as "$SENDER" --no-ring <"$WORK/original"; expect_rc 0
+    invoke reply --as "$RECEIVER" --card "$(message_path "$RECEIVER" "$original")" --state accepted <<<'I will draft the guide.'
+    expect_rc 0
+    invoke reply --as "$RECEIVER" --card "$(message_path "$RECEIVER" "$original")" --state running <<<'Outline saved. Next, finish the guide.'
+    expect_rc 0
+    mkdir -p "$TEST_HOME/.sno/station/handoff"
+    printf '## Next\n\nFinish the existing guide.\n' >"$TEST_HOME/.sno/station/handoff/$work-impl.md"
+    invoke pair --status "$work"; expect_rc 0
+    has "$WORK/out" 'state: running'
+    has "$WORK/out" "Saved progress: $TEST_HOME/.sno/station/handoff/$work-impl.md"
+    { card "$transfer" "$SENDER" "$OTHER" decision "$work-impl"; printf 'Continue original work card <%s>.\n' "$original"; } >"$WORK/transfer"
+    invoke send --as "$SENDER" --no-ring <"$WORK/transfer"; expect_rc 0
+    invoke reply --as "$OTHER" --card "$(message_path "$OTHER" "$transfer")" --state accepted <<<'Continue the saved outline.'
+    expect_rc 0
+    invoke reply --as "$OTHER" --card "$(message_path "$OTHER" "$transfer")" --state completed <<<'Deliverable: completed-guide.md.'
+    expect_rc 0
+    invoke pair --status "$work"; expect_rc 0
+    has "$WORK/out" "message_id: <$transfer>"
+    has "$WORK/out" 'state: completed'
+    has "$WORK/out" 'Deliverable: completed-guide.md.'
+    pass 'saved paired work and its transfer report remain readable by the original reference'
+    exit 0
+fi
 
 if [[ "$mode" != bar ]]; then
     card "squad-a-$$@$HOST" "$SENDER" "$RECEIVER" question squad-a >"$WORK/card-a"

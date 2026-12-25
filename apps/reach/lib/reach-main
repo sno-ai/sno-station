@@ -860,7 +860,7 @@ parse_reply_options() {
             --as) [[ -n "$2" ]] || die 64 '--as must not be blank'; CALLER="$2" ;;
             --card) MESSAGE="$2" ;;
             --state)
-                case "$2" in accepted|completed|failed|cancelled|refused) REPLY_STATE="$2" ;; *) die 64 'invalid reply --state' ;; esac ;;
+                case "$2" in accepted|running|completed|failed|cancelled|refused) REPLY_STATE="$2" ;; *) die 64 'invalid reply --state' ;; esac ;;
             --reason) REASON="$2"; [[ -n "$REASON" && "$REASON" != *[$'\001'-$'\037'$'\177']* ]] || die 64 'invalid --reason' ;;
             *) die 64 "unknown reply option: $option" ;;
         esac
@@ -2621,7 +2621,7 @@ prepare_reply_progress() {
         die 65 'reply refuses an already terminal report chain'
     fi
     [[ "$REPLY_STATE" != accepted || "$P_ACCEPTED" != yes ]] || die 65 'work is already accepted'
-    if [[ -z "$REPLY_STATE" || "$REPLY_STATE" == completed || "$REPLY_STATE" == failed ]] && [[ "$P_ACCEPTED" != yes ]]; then
+    if [[ -z "$REPLY_STATE" || "$REPLY_STATE" == running || "$REPLY_STATE" == completed || "$REPLY_STATE" == failed ]] && [[ "$P_ACCEPTED" != yes ]]; then
         printf 'reach: acceptance required; no reply delivered. Run: printf %%s Accepted | sno reach reply --as %q --card %q --state accepted\n' "$CALLER" "$source" >&2
         exit 65
     fi
@@ -2653,7 +2653,7 @@ thread_state_reply() {
 }
 
 run_state() {
-    local journey='' json=no all=no
+    local journey='' json=no all=no report=no
     while (($# > 0)); do
         case "$1" in
             --json) [[ "$json" == no ]] || die 64 'duplicate --json'; json=yes; shift ;;
@@ -2662,18 +2662,20 @@ run_state() {
                 [[ -z "$journey" ]] || die 64 '--work appears more than once'
                 journey="$2"; shift 2 ;;
             --all-work) all=yes; shift ;;
+            --report) report=yes; shift ;;
             *) die 64 "unknown state option: $1" ;;
         esac
     done
     if [[ "$all" == yes ]]; then
-        [[ -z "$journey" && "$json" == yes ]] || die 64 '--all-work takes --json and no --work'
+        [[ -z "$journey" && "$json" == yes && "$report" == no ]] || die 64 '--all-work takes --json and no --work or --report'
         require_tools jq mhdr maddr date sort
         state_all_work "$(mailbox_root)"
         return
     fi
     [[ "$journey" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || die 64 '--work must be one safe non-empty token'
     require_tools jq mhdr maddr date sort
-    state_rows "$(mailbox_root)" "$journey" "$json" no
+    [[ "$report" == no ]] || require_tools mshow
+    state_rows "$(mailbox_root)" "$journey" "$json" no "$report"
 }
 
 # The squad view's projection: every work item from one header read per message. Each work is projected in its
@@ -2774,7 +2776,7 @@ state_all_work() {
 }
 
 state_rows() {
-    local root="$1" journey="$2" json="$3" projected="$4" key item recipient now status=0 id body
+    local root="$1" journey="$2" json="$3" projected="$4" report="${5:-no}" key item recipient now status=0 id body
     [[ "$journey" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || die 64 '--work must be one safe non-empty token'
     progress_load "$root" "$journey"
     progress_validate_reports
@@ -2800,12 +2802,17 @@ state_rows() {
         progress_item "$key" "$root" "$now" || status=65
         local taker=''
         case "${P_TYPE[$item]}" in question|decision) taker="$(read_taker "$root" "${P_FROM[$item]}" "$item")" || status=74 ;; esac
+        body=''
+        if [[ "$report" == yes && "$P_AMBIGUOUS" == no && -n "$P_TAIL" ]]; then
+            body="$(mshow -N -h '' "${P_PATH[$P_TAIL]}")" || { status=74; printf 'reach: could not read report for %s\n' "$item" >&2; }
+        fi
         if [[ "$json" == yes ]]; then
-            jq -nc --arg message_id "$item" --arg recipient "$recipient" --arg state "$P_VALUE" --arg since "$P_SINCE" --arg blocked_on "$P_BLOCKED" --arg answered "$P_ANSWERED" --arg reason "$P_REASON" --arg taker "$taker" '{message_id:$message_id,recipient:$recipient,state:$state,since:$since,blocked_on:$blocked_on,answered:$answered,reason:$reason} + (if $taker == "" then {} else {taker:$taker} end)'
+            jq -nc --arg message_id "$item" --arg recipient "$recipient" --arg state "$P_VALUE" --arg since "$P_SINCE" --arg blocked_on "$P_BLOCKED" --arg answered "$P_ANSWERED" --arg reason "$P_REASON" --arg taker "$taker" --arg report "$body" '{message_id:$message_id,recipient:$recipient,state:$state,since:$since,blocked_on:$blocked_on,answered:$answered,reason:$reason} + (if $taker == "" then {} else {taker:$taker} end) + (if $report == "" then {} else {report:$report} end)'
         else
             local taker_field=''
             [[ -z "$taker" ]] || printf -v taker_field '\ttaker: %s' "$taker"
             printf 'message_id: %s\trecipient: %s\tstate: %s\tsince: %s\tblocked_on: %s\tanswered: %s\treason: %s%s\n' "$item" "$recipient" "$P_VALUE" "$P_SINCE" "$P_BLOCKED" "$P_ANSWERED" "$P_REASON" "$taker_field"
+            [[ -z "$body" ]] || printf '%s\n' "$body"
         fi
     done < <(
         for key in "${!P_ITEMS[@]}"; do
@@ -3646,7 +3653,7 @@ write_reply_support_files() {
         >"$profile_dir/profile" ||
         die 74 'could not write private mblaze profile'
     local type=answer
-    [[ "$REPLY_STATE" != accepted ]] || type=status
+    case "$REPLY_STATE" in accepted|running) type=status ;; esac
     printf 'X-Work: %s\nX-Type: %s\nX-Name: %s\n' \
         "$journey" "$type" "${name//[[:space:]]/}" >"$profile_dir/headers" ||
         die 74 'could not write private reply headers'
@@ -3957,7 +3964,7 @@ run_reply() {
     source_snapshot="$TEMP_DIR/reply-source"
     normalize_reply_source "$source" "$source_snapshot"
     resolve_reply_recipients "$source" "$TEMP_DIR/reply-destinations"
-    if [[ "$REPLY_STATE" == accepted ]]; then
+    if [[ "$REPLY_STATE" == accepted || "$REPLY_STATE" == running ]]; then
         sed -i 's/^\(Subject: \)\[ANSWER\]/\1[STATUS]/' "$source_snapshot"
     fi
     profile_dir="$TEMP_DIR/mblaze"
@@ -4017,12 +4024,12 @@ run_reply() {
     preflight_reply_destination "$reply_input" "$root" "$source"
     if [[ "$REPLY_STATE" == accepted ]]; then
         claim_acceptance "$root" "$CALLER" "$source"
-    else
+    elif [[ "$REPLY_STATE" != running ]]; then
         source="$(move_reply_source_to_cur "$source" "$new_dir" "$cur_dir")"
     fi
     entry="$(stage_message_in_outbox "$root" "$CALLER" "$reply_input")"
     set +e
-    if [[ "$REPLY_STATE" != accepted ]]; then (mark_reply_source "$source" "$cur_dir"); fi
+    if [[ "$REPLY_STATE" != accepted && "$REPLY_STATE" != running ]]; then (mark_reply_source "$source" "$cur_dir"); fi
     status=$?
     set -e
     if ((status != 0)); then
