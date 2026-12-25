@@ -108,15 +108,15 @@ test_nonwork_plain_reply() {
 }
 test_report_dismiss() {
     local type card
-    # Reports only need acknowledging; without this no command could close these four.
-    for type in status result routine approval failure; do
+    # Reports only need acknowledging; without this no command could close most of them.
+    for type in status done result routine approval failure; do
         held "report-$type" "$sender" "$recipient" "$type"
         call dismiss --as "$recipient" --card "$SNO_REACH_ROOT/$recipient/new/report-$type" --reason acknowledged
         expect 0 "$rc"
         card="$(<"$case_root/out")"
         [[ "$card" == *"/$recipient/cur/report-$type:2,"*T* ]] || fail "$type card is not marked dismissed: $card"
     done
-    for type in decision question done; do
+    for type in decision question; do
         held "work-$type" "$sender" "$recipient" "$type"
         call dismiss --as "$recipient" --card "$SNO_REACH_ROOT/$recipient/new/work-$type" --reason acknowledged
         expect 65 "$rc"
