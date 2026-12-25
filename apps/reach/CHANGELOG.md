@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.11
+
+When one agent sends another a result, a failure notice, an approval or a "done" message, the one who gets it
+can close it. The note that comes with the message names the command that does it.
+
 ## 2.10
 
 When an agent's window is waiting at a question of its own, such as "Trust this folder?", Reach now says so.

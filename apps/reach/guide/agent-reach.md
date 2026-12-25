@@ -1,6 +1,6 @@
 # Reach agent guide
 
-Reach-Version: 2.10
+Reach-Version: 2.11
 
 This guide belongs to the Reach release that `sno reach` runs. Use that installed release, not a workshop script.
 
