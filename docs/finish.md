@@ -73,7 +73,8 @@ for you with what it needs.
 ## When it cannot run
 
 A task that could not start stays due. The reason is written beside it in plain words,
-for example an expired login or a usage limit. It is tried again at the next check.
+for example an expired login or a usage limit. It is tried again after an hour. To start
+it sooner, set the task to a new time.
 Nothing is marked finished that was not started.
 
 A timed run uses your agent's own settings. When it continues a Claude Code conversation, it
