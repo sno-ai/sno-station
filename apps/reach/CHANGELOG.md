@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.12
+
+A paired task returns a reference you can use to see its progress and final review from another conversation.
+Both agents keep progress for a handoff, so a replacement can pick up the same task.
+
 ## 2.11
 
 When one agent sends another a result, a failure notice, an approval or a "done" message, the one who gets it
