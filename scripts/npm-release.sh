@@ -65,13 +65,49 @@ registry_integrity() {
 }
 
 verify_registry() {
-  local count row name version tag file integrity actual index
-  count=$(jq -r '.packages | length' "$manifest")
-  for ((index = 0; index < count; index++)); do
+  local row name version tag file integrity actual index failed=0
+  for index in "$@"; do
+    row=$(package_row "$index") || return 1
+    IFS=$'\t' read -r name version tag file integrity <<< "$row"
+    if ! actual=$(registry_integrity "$name" "$version"); then
+      printf 'Registry does not contain %s@%s with approved bytes\n' "$name" "$version" >&2
+      failed=1
+    elif [[ $actual != "$integrity" ]]; then
+      printf 'Registry bytes differ for %s@%s\n' "$name" "$version" >&2
+      failed=1
+    fi
+  done
+  return "$failed"
+}
+
+# The registry serves a new version a few minutes after the upload.
+wait_for_registry() {
+  local waited
+  for ((waited = 0; waited < 1200; waited += 15)); do
+    verify_registry "$@" 2>/dev/null && return 0
+    sleep 15
+  done
+  verify_registry "$@" || {
+    printf 'Registry verification timed out after 1200s. Publication stopped. Rerun publish with the same candidate.\n' >&2
+    return 1
+  }
+}
+
+publish_packages() {
+  local index row name version tag file integrity actual result
+  for index in "$@"; do
     row=$(package_row "$index")
     IFS=$'\t' read -r name version tag file integrity <<< "$row"
-    actual=$(registry_integrity "$name" "$version") || { printf 'Registry does not contain %s@%s with approved bytes\n' "$name" "$version" >&2; return 1; }
-    [[ $actual == "$integrity" ]] || { printf 'Registry bytes differ for %s@%s\n' "$name" "$version" >&2; return 1; }
+    if actual=$(registry_integrity "$name" "$version"); then
+      [[ $actual == "$integrity" ]] || { printf 'Existing npm version has different bytes: %s@%s\n' "$name" "$version" >&2; exit 2; }
+      printf 'Already published: %s@%s\n' "$name" "$version" >&2
+      continue
+    else
+      result=$?
+      [[ $result == 4 ]] || exit "$result"
+    fi
+    printf 'Publishing %s@%s (%s/%s)\n' "$name" "$version" "$((index + 1))" "$count" >&2
+    npm publish "$candidate_dir/tarballs/$file" --access public --tag "$tag"
   done
 }
 
@@ -124,10 +160,18 @@ case $operation in
     main_sha=$(git ls-remote origin refs/heads/main | cut -f1)
     [[ $main_sha =~ ^[0-9a-f]{40}$ ]] || { printf 'Cannot read public main\n' >&2; exit 2; }
     count=$(jq -r '.packages | length' "$manifest")
+    library_names=$(jq -r '.name' packages/*/package.json)
+    libraries=()
+    agents=()
     already_published=0
     for ((index = 0; index < count; index++)); do
       row=$(package_row "$index")
       IFS=$'\t' read -r name version tag file integrity <<< "$row"
+      if grep -Fxq "$name" <<< "$library_names"; then
+        libraries+=("$index")
+      else
+        agents+=("$index")
+      fi
       if actual=$(registry_integrity "$name" "$version"); then
         [[ $actual == "$integrity" ]] || { printf 'Existing npm version has different bytes: %s@%s\n' "$name" "$version" >&2; exit 2; }
         ((already_published += 1))
@@ -137,26 +181,12 @@ case $operation in
       fi
     done
     [[ $main_sha == "$source_sha" || $already_published -gt 0 ]] || { printf 'Public main advanced before publication; prepare a new candidate\n' >&2; exit 2; }
-    for ((index = 0; index < count; index++)); do
-      row=$(package_row "$index")
-      IFS=$'\t' read -r name version tag file integrity <<< "$row"
-      if actual=$(registry_integrity "$name" "$version"); then
-        [[ $actual == "$integrity" ]] || { printf 'Existing npm version has different bytes: %s@%s\n' "$name" "$version" >&2; exit 2; }
-        printf 'Already published: %s@%s\n' "$name" "$version" >&2
-        continue
-      else
-        result=$?
-        [[ $result == 4 ]] || exit "$result"
-      fi
-      printf 'Publishing %s@%s (%s/%s)\n' "$name" "$version" "$((index + 1))" "$count" >&2
-      npm publish "$candidate_dir/tarballs/$file" --access public --tag "$tag"
-    done
-    # The registry serves a new version a few minutes after the upload; checking at once failed every release.
-    for ((waited = 0; ; waited += 15)); do
-      verify_registry 2>/dev/null && break
-      ((waited < 1200)) || { verify_registry; exit 1; }
-      sleep 15
-    done
+    publish_packages "${libraries[@]}"
+    if ((${#agents[@]})); then
+      wait_for_registry "${libraries[@]}"
+      publish_packages "${agents[@]}"
+    fi
+    wait_for_registry "${libraries[@]}" "${agents[@]}"
     tag=$(release_tag)
     if ! gh release view "$tag" >/dev/null 2>&1; then
       {
@@ -173,7 +203,10 @@ case $operation in
     ;;
   finalize)
     verify_manifest
-    verify_registry
+    count=$(jq -r '.packages | length' "$manifest")
+    indices=()
+    for ((index = 0; index < count; index++)); do indices+=("$index"); done
+    verify_registry "${indices[@]}"
     tag=$(release_tag)
     [[ $(git ls-remote origin refs/heads/main | cut -f1) == "$source_sha" ]] || { printf 'Public main changed before release finalization\n' >&2; exit 2; }
     [[ $(gh release view "$tag" --json isDraft --jq '.isDraft') == true ]] || { printf 'Expected draft GitHub Release %s\n' "$tag" >&2; exit 2; }
