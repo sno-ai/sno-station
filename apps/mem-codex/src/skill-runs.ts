@@ -6,8 +6,9 @@ import {
 	type ObserveLedgerRow,
 	SKILL_CATEGORIES,
 	skillVersionFor,
+	detectProjectId,
+	getSnoProfileDir,
 } from "@snoai/memory/coding-skin";
-import { detectProjectId, getSnoProfileDir } from "@snoai/observability";
 import { z } from "zod";
 import { workspaceRoot } from "./scope.js";
 import type { SessionState } from "./session-state.js";

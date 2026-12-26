@@ -10,8 +10,9 @@ import {
 	foldActivity,
 	isAgentText,
 	readNewLines,
+	detectProjectId,
+	getSnoProfileDir,
 } from "@snoai/memory/coding-skin";
-import { detectProjectId, getSnoProfileDir } from "@snoai/observability";
 import { z } from "zod";
 import { workspaceRoot } from "./scope.js";
 
