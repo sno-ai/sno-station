@@ -14,8 +14,9 @@ import {
 	isAgentText,
 	loadedFilesAtStart,
 	type ObserveLedgerRow,
+	detectProjectId,
+	getSnoProfileDir,
 } from "@snoai/memory/coding-skin";
-import { detectProjectId, getSnoProfileDir } from "@snoai/observability";
 import { z } from "zod";
 import { type ConversationRecord, parseEvent, type Runtime, touchConversation, writePidRecord, writeRecord } from "./conversation.js";
 import { connectMemory, isDegradedConnection } from "./memory-client.js";

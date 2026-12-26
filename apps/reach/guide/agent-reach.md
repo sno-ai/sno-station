@@ -1,6 +1,6 @@
 # Reach agent guide
 
-Reach-Version: 2.11
+Reach-Version: 2.13
 
 This guide belongs to the Reach release that `sno reach` runs. Use that installed release, not a workshop script.
 
@@ -36,7 +36,7 @@ Building from source additionally needs a C compiler, GNU Make with `.ONESHELL` 
 
 Your startup context or ring supplies `SNO_REACH_ROOT`, `SNO_REACH_ADDR`, and this guide's exact path. Keep that root and address on every operation. Do not create another store to get past a failure.
 
-An address has the form `role.seat@host`. The role is a team-selected word, not a permission class. Its exact grammar is `^[a-z][a-z0-9-]{0,31}\.[a-z0-9][a-z0-9-]{0,63}@[a-z0-9][a-z0-9.-]{0,252}$`. The host part of an address supplied on the command line is compared without regard to case: Reach lowercases it, so `role.seat@Host.local` and `role.seat@host.local` name the same seat.
+An address has the form `role.seat@host`. The role is a team-selected word, not a permission class. Its exact grammar is `^[a-z][a-z0-9-]{0,31}\.[a-z0-9][a-z0-9-]{0,63}@[a-z0-9][a-z0-9.-]{0,252}$`.
 
 The launcher initializes both participants before creating their runtimes:
 
@@ -59,7 +59,7 @@ sno reach pair "Implement the requested change and have the second agent review 
 
 Reach pair and review partners come from the Agent Harness routing table at `${XDG_CONFIG_HOME:-~/.config}/sno/agent-harness-routing.toml`. Both require different vendors. Handoff may stay on the same vendor. Pair chooses the first agent with usable quota as implementer and the first later agent from a different vendor as reviewer. It starts each seat with the selected model and refuses before starting either seat if it cannot find a pair. Both seats use the selected project/profile and installed memory integrations.
 
-Output gives both addresses, roles and where to view their work. After assigning work, the command uses the existing Reach wait path to return the assigned reviewer's answer to the implementer. If no review answer arrives before the existing command deadline, it returns nonzero and reports that both assignments remain stored and the agents can continue. Launch and registration alone do not prove a finished review. If a reviewer fails to launch, pair tries the next eligible reviewer. If all eligible reviewers fail to launch, pair reports failure and delivers the task to the working implementer. Inspect the returned review, reported windows and Reach mail for the actual result.
+Output gives a task reference, both roles, and where to view their work. After assigning work, the command uses the existing Reach wait path to return the reviewer's terminal report. Findings that still need a fix stay open. If no terminal report arrives by the command deadline, it returns nonzero and the assignments remain stored. Run `sno reach pair --status <task-reference>` from a later conversation to read the latest reports and saved progress paths. If all eligible reviewers fail to launch, pair reports the failure and the implementer can still work.
 
 An already running seat registers its real channel explicitly:
 
@@ -109,6 +109,9 @@ For a question or decision you will execute, accept and complete using the SAME 
 ```sh
 printf '%s\n' 'Accepted. I will perform the requested work.' |
   sno reach reply --as "$SNO_REACH_ADDR" --card "$original_card" --state accepted
+# Record an intermediate report on the same accepted card without closing it.
+printf '%s\n' 'Review found one issue. The fix is in progress.' |
+  sno reach reply --as "$SNO_REACH_ADDR" --card "$original_card" --state running
 # Perform and verify the requested work.
 printf '%s\n' 'Completed. The requested effect and its evidence are ...' |
   sno reach reply --as "$SNO_REACH_ADDR" --card "$original_card" --state completed
@@ -166,6 +169,8 @@ Write to the developer with `sno reach notify --as "$SNO_REACH_ADDR" --type ques
 
 ## Wait and inspect
 
+`sno reach host` prints this computer's name for the part after `@` without reading or writing a mailbox.
+
 ```sh
 sno reach wait --as "$SNO_REACH_ADDR" --reply-to "$question_id" --timeout 280
 sno reach state --work "$work_id" --json
@@ -212,7 +217,7 @@ the 0.3-second pause between literal text and the carriage return. A person can 
 
 ## Public cut
 
-Only these verbs exist: pair spawn register unregister seats call watch ring send reply inbox wait dismiss log state flush init rebind doctor export lint remind.
+Only these verbs exist: pair spawn register unregister seats call watch ring send reply inbox wait dismiss log state flush init rebind doctor export lint remind host.
 
 Use X-Work and X-Name. Old headers, old CLI flags and old wrapper commands are not supported. SNO_REACH_ROOT selects the store; SNO_REACH_ADDR is the default caller. Legacy environment variables and legacy stores are not read. Unknown arguments fail; never interpret a failed read as an empty inbox.
 # Cross-machine messaging

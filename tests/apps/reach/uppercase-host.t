@@ -37,25 +37,46 @@ reach notify --type routine --subject 'uppercase host notice' >/dev/null
 [[ -z "$(find "$STATE" -maxdepth 1 -name '*@DESKTOP-80GVCVB')" ]] || fail 'an uppercase seat was created'
 pass 'notify builds lowercase developer and notice addresses'
 
-# A macOS host name carries a .local suffix; keep it uppercase to prove CLI input is canonicalized.
-cat >"$WORK/test-bin/hostname" <<'SH'
-#!/bin/sh
-printf 'DESKTOP-80GVCVB.local\n'
-SH
-chmod +x "$WORK/test-bin/hostname"
+# The installer asks Reach for this computer's name, and older public installers hand the raw one to init.
+# Every name a computer can have must give a mailbox that receives mail here.
+while IFS='|' read -r raw name; do
+    printf '#!/bin/sh\nprintf "%%s\\n" "%s"\n' "$raw" >"$WORK/test-bin/hostname"
+    actual="$(reach host)"
+    [[ "$actual" == "$name" ]] || fail "host of $raw: expected $name, got $actual"
+    invoke init --as "claude.onboarding@$raw" --name claude
+    expect_rc 0
+    invoke init --as "codex.onboarding@$name" --name codex
+    expect_rc 0
+    [[ "$(reach init --as "claude.onboarding@$raw" --name claude)" == INIT-UNCHANGED ]] || fail "init of $raw is not repeatable"
+    [[ -d "$STATE/claude.onboarding@$name" ]] || fail "no mailbox claude.onboarding@$name: $(ls "$STATE")"
+    register "codex.onboarding@$name" >/dev/null
+    card "case-$name@h" "claude.onboarding@$name" "codex.onboarding@$name" status computer-names >"$WORK/card"
+    reach send --as "claude.onboarding@$name" --no-ring <"$WORK/card" >/dev/null
+    message_path "codex.onboarding@$name" "case-$name@h" >/dev/null
+    [[ ! -e "$WORK/ssh-calls" ]] || fail "mail to $name went to ssh"
+    pass "a computer named $raw is $name and gets its mail"
+done <<'NAMES'
+Johns-MacBook-Pro.local|johns-macbook-pro.local
+DESKTOP-4F2K|desktop-4f2k
+my_pc|my-pc
+_lab|lab
+José-Mac.local|jos---mac.local
+plain-name|plain-name
+NAMES
 
-invoke init --as "claude.onboarding@DESKTOP-80GVCVB.local" --name Claude
-expect_rc 0
-[[ -f "$STATE/claude.onboarding@desktop-80gvcvb.local/seat.json" ]] ||
-    fail 'mixed-case host init did not create the lowercase seat'
-[[ -z "$(LC_ALL=C find "$STATE" -mindepth 1 -maxdepth 1 -type d -name '*[[:upper:]]*')" ]] ||
-    fail "an uppercase directory was created: $(ls "$STATE")"
-invoke inbox --as "claude.onboarding@DESKTOP-80GVCVB.LOCAL"
-expect_rc 0
-invoke notify --as "claude.onboarding@DESKTOP-80GVCVB.local" --type routine --subject 'mixed host notice'
-expect_rc 0
-grep -rFqs 'From: Reach <claude.onboarding@desktop-80gvcvb.local>' "$STATE/developer.human@desktop-80gvcvb.local" ||
-    fail 'notify --as did not use the lowercased sender'
-invoke init --as "Claude.Onboarding@DESKTOP-80GVCVB.local" --name Claude
-((RC != 0)) || fail 'init accepted uppercase in the local part'
-pass 'a mixed-case host on the command line is lowercased and an uppercase local part is refused'
+printf '#!/bin/sh\nexit 127\n' >"$WORK/test-bin/hostname"
+[[ "$(reach host)" == "$(uname -n | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -c 'a-z0-9.\n-' '-')" ]] ||
+    fail "without the hostname program: $(reach host)"
+pass 'the name is found without the hostname program'
+
+invoke init --as 'Claude.onboarding@Johns-Mac' --name claude
+expect_rc 64
+invoke inbox --as 'claude.onboarding@Johns-MacBook-Pro.local'
+expect_rc 64
+pass 'only the computer name is repaired, and only by init'
+
+# The rule was fixed once in every script and then written again without it elsewhere. One file reads the name.
+lib="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../../apps/reach/lib" && pwd)"
+copies="$(cd -- "$lib" && grep -lE '\$\(hostname( [|2]|\))' -- * || true)"
+[[ "$copies" == reach-host.sh ]] || fail "these scripts read the computer name themselves: $copies"
+pass 'one file turns the computer name into an address'

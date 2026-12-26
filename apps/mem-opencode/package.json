@@ -1,6 +1,6 @@
 {
   "name": "@snoai/mem-opencode",
-  "version": "2.7.2",
+  "version": "2.7.3",
   "license": "Apache-2.0",
   "publishConfig": {
     "access": "public"
@@ -30,8 +30,15 @@
     "lint:fix": "biome check --write src/ server.js"
   },
   "dependencies": {
-    "@snoai/memory": "^2.0.0",
     "zod": "^4.5.4"
+  },
+  "peerDependencies": {
+    "@snoai/memory": "^2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@snoai/memory": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "^22.19.17",

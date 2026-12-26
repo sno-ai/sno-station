@@ -329,6 +329,7 @@ do_stop() {
 
 # Due entries stay in the record; only locks and output live in heartbeat state.
 readonly DUE_ROOT="${SNO_PROFILE_DIR:-$HOME/.sno}/station/handoff"
+readonly DUE_RETRY_SECONDS=3600
 
 due_field() {
   awk -v key="$2" 'index($0, key ": ") == 1 { print substr($0, length(key) + 3); exit }' <<<"$1"
@@ -642,7 +643,7 @@ due_rewake() {
 }
 
 due_scan() {
-  local mode="$1" problems="${2:-}" record entry at action repeat last epoch lock entry_fd running next now detach launched
+  local mode="$1" problems="${2:-}" record entry at action repeat last epoch lock entry_fd running next now detach launched last_launch
   mkdir -p -- "$STATE_ROOT/due" "$STATE_ROOT/log"
   if [[ $mode == tick ]]; then due_rewake </dev/null & fi
   now="$(date +%s)"
@@ -686,10 +687,17 @@ due_scan() {
           due_edit "$record" failure "$entry" '' "$(date '+%Y-%m-%d %H:%M %Z') not started: repeat not understood: $repeat"
           exec {entry_fd}>&-; continue
         fi
+        # Retrying a failed start every minute can copy the entire conversation each time.
+        if [[ $last == *'not started:'* ]]; then
+          last_launch="$(date -r "$lock" +%s)"
+          if ((epoch <= last_launch && now - last_launch < DUE_RETRY_SECONDS)); then
+            exec {entry_fd}>&-; continue
+          fi
+        fi
         # Keep reporting malformed entries after the first launch.
         if ((launched)); then exec {entry_fd}>&-; continue; fi
         launched=1
-        touch -- "$lock"
+        touch -d "@$now" -- "$lock"
         # macOS ships no setsid; nohup alone still detaches the runner there.
         detach=(); if command -v setsid >/dev/null 2>&1; then detach=(setsid); fi
         nohup "${detach[@]}" "$0" --due-run "$record" "$entry" "$entry_fd" </dev/null >>"$STATE_ROOT/log/due-$(basename -- "$lock").log" 2>&1 &

@@ -106,10 +106,9 @@ store_call_mail() {
     [[ -n "$mail_address" && "$mail_stored" == false ]] || return 0
     local sender="${SNO_REACH_ADDR:-}" message status=0
     if [[ -z "$sender" ]]; then
-        sender="caller.local@$(hostname | tr '[:upper:]' '[:lower:]')"
+        sender="caller.local@$(reach_host)"
         "$REACH" init --as "$sender" --name Caller >&2 || return $?
     fi
-    sender="${sender%@*}@$(printf '%s' "${sender##*@}" | tr '[:upper:]' '[:lower:]')"
     message="$(mktemp "${SNO_REACH_ROOT:-$HOME/.local/state/sno-reach}/$sender/tmp/reach-call.XXXXXXXXXX")" || {
         printf 'call save %s %s: cannot stage original text in sender Maildir; no cue sent\n' "$mail_address" "$mail_id" >&2
         return 74
@@ -141,6 +140,8 @@ call_cleanup() {
 }
 trap call_cleanup EXIT
 
+# shellcheck source=reach-host.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/reach-host.sh"
 # shellcheck source=reach-tmux.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/reach-tmux.sh"
 seat_runtime="" orca_session=""

@@ -5,8 +5,8 @@ import {
 	SKILL_CATEGORIES,
 	skillVersionFor,
 	type appendObserveLedgerRows,
+	detectProjectId,
 } from "@snoai/memory/coding-skin";
-import { detectProjectId } from "@snoai/observability";
 import { z } from "zod";
 import { workspaceRoot } from "./scope.js";
 

@@ -20,9 +20,20 @@ for arg in --help -h; do
     run "$arg"
     [[ $status == 0 ]] || fail "pair $arg exits 0 (got $status)"
     grep -qi 'usage' "$work/out" || fail "pair $arg prints usage on stdout"
+    grep -q -- '--status' "$work/out" || fail "pair $arg lists the saved task lookup"
     [[ ! -e "$work/launches" ]] || fail "pair $arg starts nothing"
     printf 'ok - pair %s prints usage and starts nothing\n' "$arg"
 done
+
+run --status pair-12345-67
+[[ $status == 1 ]] || fail "lookup of an unknown pair exits 1 (got $status)"
+grep -q 'no saved pair found' "$work/err" || fail 'unknown pair is reported'
+rmdir "$work/root"
+run --status pair-12345-67
+[[ $status == 73 ]] || fail "lookup without available mail reports exit 73 (got $status)"
+grep -q 'could not be read completely' "$work/err" || fail 'mail read failure is reported'
+[[ ! -e "$work/launches" ]] || fail 'pair status starts nothing'
+printf 'ok - status distinguishes missing work from unreadable mail without starting agents\n'
 
 run -x
 [[ $status == 64 ]] || fail "pair -x exits 64 (got $status)"

@@ -2,10 +2,10 @@
 Thanks for contributing. Two sections are required; everything else is optional.
 An idea with no code is welcome too.
 
-How we take your change: documentation merges as you wrote it. Code, tests and
-evaluations are rewritten by our agents from what you describe below, to the same
-result and the same passing test, and you stay the commit author: the PR is merged
-under your name and you appear in the contributor list.
+How we take your change: once our review finds nothing blocking, it merges as you
+wrote it, code and tests included, under your name. A few parts can lose or expose
+someone's data or break every install (stored memories, encryption, installing).
+Only there we may rewrite it, we tell you why, and you stay the commit author.
 -->
 
 ## What should be different

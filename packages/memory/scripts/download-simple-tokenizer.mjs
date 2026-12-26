@@ -22,8 +22,10 @@
 
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
 
@@ -101,13 +103,40 @@ function platformAlreadyInstalled(platform, binaryName) {
 	);
 }
 
-async function fetchToBuffer(url) {
-	const res = await fetch(url);
-	if (!res.ok) {
-		throw new Error(`fetch ${url} failed: ${res.status} ${res.statusText}`);
+async function fetchToBuffer(url, spec) {
+	const delays = [1_000, 3_000, 8_000];
+	let checksumFailed = false;
+	for (let attempt = 0; ; attempt++) {
+		const controller = new AbortController();
+		const idle = setTimeout(() => controller.abort(new Error("No data for 30 seconds")), 30_000);
+		let retryable = true;
+		try {
+			const res = await fetch(url, { signal: controller.signal });
+			if (!res.ok) {
+				retryable = res.status === 408 || res.status === 429 || (res.status >= 500 && res.status < 600);
+				throw new Error(`fetch ${url} failed: ${res.status} ${res.statusText}`);
+			}
+			idle.refresh();
+			const chunks = [];
+			for await (const chunk of res.body ?? []) {
+				idle.refresh();
+				chunks.push(chunk);
+			}
+			const bytes = Buffer.concat(chunks);
+			const actualHash = sha256Hex(bytes);
+			if (actualHash === spec.sha256) return bytes;
+			retryable = !checksumFailed;
+			checksumFailed = true;
+			throw new Error(`SHA-256 mismatch for ${spec.assetName}: expected ${spec.sha256}, got ${actualHash}`);
+		} catch (error) {
+			if (!retryable || attempt === delays.length) throw error;
+			console.warn(`${spec.assetName}: ${error}; retrying in ${delays[attempt]}ms`);
+		} finally {
+			clearTimeout(idle);
+			controller.abort();
+		}
+		await sleep(delays[attempt]);
 	}
-	const buf = await res.arrayBuffer();
-	return Buffer.from(buf);
 }
 
 function sha256Hex(bytes) {
@@ -167,13 +196,7 @@ async function installAsset(spec, opts) {
 	}
 	const url = `${RELEASE_BASE}/${spec.assetName}`;
 	console.log(`  ${spec.platform}: downloading ${spec.assetName}...`);
-	const zipBytes = await fetchToBuffer(url);
-	const actualHash = sha256Hex(zipBytes);
-	if (actualHash !== spec.sha256) {
-		throw new Error(
-			`SHA-256 mismatch for ${spec.assetName}: expected ${spec.sha256}, got ${actualHash}`,
-		);
-	}
+	const zipBytes = await fetchToBuffer(url, spec);
 	const tmpZip = join(tmpdir(), `simple-tokenizer-${spec.platform}-${process.pid}.zip`);
 	const tmpExtract = join(
 		tmpdir(),
@@ -241,6 +264,7 @@ async function main() {
 		return;
 	}
 	console.log(`simple-tokenizer: installing ${VERSION} → ${TARGET_ROOT}`);
+	http.setGlobalProxyFromEnv?.();
 	for (const spec of filtered) {
 		await installAsset(spec, opts);
 	}
