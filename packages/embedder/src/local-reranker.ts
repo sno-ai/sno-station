@@ -17,6 +17,7 @@ const log = createLogger("embedder:local-reranker");
  * file hashes, the same supply-chain rule as the embedding model.
  */
 export const LOCAL_RERANK_MODEL: ModelSpec = {
+	pinned: true,
 	id: "sno-lab/multilingual-reranker-small-int8",
 	revision: "ce76796ae42628f54f501271aeac16df8ecc8a6f",
 	files: [
