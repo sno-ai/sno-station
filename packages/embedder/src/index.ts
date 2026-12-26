@@ -29,6 +29,7 @@ export { LOCAL_RERANK_MODEL, LocalReranker } from "./local-reranker";
 // ─── Types & Interface ───────────────────────────────────────────────────────
 export type { EnsureModelDownloadedOptions } from "./model-download";
 export {
+	embeddingModelSpec,
 	ensureModelDownloaded,
 	getDirSizeMB,
 	getDtypeDisplaySize,

@@ -441,7 +441,7 @@ function runMemoryKindsCutoverMigrationUnaudited(args: {
 	}
 }
 
-function removeDbManifestEntry(dbPath: string): void {
+export function removeDbManifestEntry(dbPath: string): void {
 	const manifest = readManifestIfPresent();
 	if (!manifest) return;
 	const normalizedDbPath = resolvePath(dbPath);
