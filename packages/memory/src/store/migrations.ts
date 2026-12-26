@@ -15,7 +15,7 @@ import { readSettings } from "../contract/profile";
 import * as schema from "./schema";
 import { applyEntityNameKeyMigration } from "./entity-name-key-migration";
 import { migrateLegacyDatabaseNamespace } from "./legacy-database-namespace-migration";
-import { resolveSimpleTokenizerPath } from "./simple-tokenizer-path";
+import { loadSimpleTokenizerExtension } from "./simple-tokenizer-path";
 import { loadSqliteVecExtension } from "./sqlite-vec-path";
 import { initSqliteRuntime, openSqliteDatabase } from "./sqlite-runtime";
 import { migrateUnplacedCandidates } from "./unplaced-candidate-migration";
@@ -38,9 +38,7 @@ export function runMigrations(dbPath: string): void {
 	const sqlite = openSqliteDatabase(dbPath);
 	try {
 		loadSqliteVecExtension(sqlite.raw);
-		const { extensionPath, dictPath } = resolveSimpleTokenizerPath();
-		sqlite.db.loadExtension(extensionPath);
-		sqlite.db.prepare("SELECT jieba_dict(?)").get(dictPath);
+		loadSimpleTokenizerExtension(sqlite.db);
 		sqlite.db.exec("PRAGMA journal_mode=WAL;");
 		sqlite.db.exec("PRAGMA busy_timeout=5000;");
 		sqlite.db.exec("PRAGMA foreign_keys=ON;");
