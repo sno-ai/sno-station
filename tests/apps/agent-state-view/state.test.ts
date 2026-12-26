@@ -545,3 +545,21 @@ exit $?
 		expect(result.errors).toEqual([]);
 	});
 });
+
+it("shows the user's questions on a computer whose name Reach had to change, such as my_pc", async () => {
+	const home = await mkdtemp(join(tmpdir(), "sno-renamed-computer-"));
+	vi.stubEnv("SNO_PROFILE_DIR", home);
+	try {
+		const mailbox = join(home, "reach", "developer.human@my-pc", "new");
+		await mkdir(mailbox, { recursive: true });
+		await writeFile(join(mailbox, "1798000000.1.my-pc"), [
+			"From: Worker <worker.agent@my-pc>", "To: developer.human@my-pc", "Subject: Which database?",
+			"Date: Fri, 25 Dec 2026 07:06:46 +0000", "Message-ID: <q1@my-pc>", "X-Type: question", "", "Which one?", "",
+		].join("\n"));
+		const view = await readAgentView({ profileDir: home, reachRoot: join(home, "reach"), reachProgram: resolve("apps/reach/lib/reach-agent-view") });
+		expect(view.openQuestions).toMatchObject([{ agent: "worker.agent@my-pc", subject: "Which database?" }]);
+	} finally {
+		vi.unstubAllEnvs();
+		await rm(home, { recursive: true, force: true });
+	}
+});
