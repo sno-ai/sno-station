@@ -36,3 +36,26 @@ reach notify --type routine --subject 'uppercase host notice' >/dev/null
     fail "notify did not use the lowercase host: $(ls "$STATE")"
 [[ -z "$(find "$STATE" -maxdepth 1 -name '*@DESKTOP-80GVCVB')" ]] || fail 'an uppercase seat was created'
 pass 'notify builds lowercase developer and notice addresses'
+
+# A macOS host name carries a .local suffix; keep it uppercase to prove CLI input is canonicalized.
+cat >"$WORK/test-bin/hostname" <<'SH'
+#!/bin/sh
+printf 'DESKTOP-80GVCVB.local\n'
+SH
+chmod +x "$WORK/test-bin/hostname"
+
+invoke init --as "claude.onboarding@DESKTOP-80GVCVB.local" --name Claude
+expect_rc 0
+[[ -f "$STATE/claude.onboarding@desktop-80gvcvb.local/seat.json" ]] ||
+    fail 'mixed-case host init did not create the lowercase seat'
+[[ -z "$(LC_ALL=C find "$STATE" -mindepth 1 -maxdepth 1 -type d -name '*[[:upper:]]*')" ]] ||
+    fail "an uppercase directory was created: $(ls "$STATE")"
+invoke inbox --as "claude.onboarding@DESKTOP-80GVCVB.LOCAL"
+expect_rc 0
+invoke notify --as "claude.onboarding@DESKTOP-80GVCVB.local" --type routine --subject 'mixed host notice'
+expect_rc 0
+grep -rFqs 'From: Reach <claude.onboarding@desktop-80gvcvb.local>' "$STATE/developer.human@desktop-80gvcvb.local" ||
+    fail 'notify --as did not use the lowercased sender'
+invoke init --as "Claude.Onboarding@DESKTOP-80GVCVB.local" --name Claude
+((RC != 0)) || fail 'init accepted uppercase in the local part'
+pass 'a mixed-case host on the command line is lowercased and an uppercase local part is refused'

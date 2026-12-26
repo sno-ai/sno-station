@@ -36,7 +36,7 @@ Building from source additionally needs a C compiler, GNU Make with `.ONESHELL` 
 
 Your startup context or ring supplies `SNO_REACH_ROOT`, `SNO_REACH_ADDR`, and this guide's exact path. Keep that root and address on every operation. Do not create another store to get past a failure.
 
-An address has the form `role.seat@host`. The role is a team-selected word, not a permission class. Its exact grammar is `^[a-z][a-z0-9-]{0,31}\.[a-z0-9][a-z0-9-]{0,63}@[a-z0-9][a-z0-9.-]{0,252}$`.
+An address has the form `role.seat@host`. The role is a team-selected word, not a permission class. Its exact grammar is `^[a-z][a-z0-9-]{0,31}\.[a-z0-9][a-z0-9-]{0,63}@[a-z0-9][a-z0-9.-]{0,252}$`. The host part of an address supplied on the command line is compared without regard to case: Reach lowercases it, so `role.seat@Host.local` and `role.seat@host.local` name the same seat.
 
 The launcher initializes both participants before creating their runtimes:
 

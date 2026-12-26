@@ -109,6 +109,7 @@ store_call_mail() {
         sender="caller.local@$(hostname | tr '[:upper:]' '[:lower:]')"
         "$REACH" init --as "$sender" --name Caller >&2 || return $?
     fi
+    sender="${sender%@*}@$(printf '%s' "${sender##*@}" | tr '[:upper:]' '[:lower:]')"
     message="$(mktemp "${SNO_REACH_ROOT:-$HOME/.local/state/sno-reach}/$sender/tmp/reach-call.XXXXXXXXXX")" || {
         printf 'call save %s %s: cannot stage original text in sender Maildir; no cue sent\n' "$mail_address" "$mail_id" >&2
         return 74

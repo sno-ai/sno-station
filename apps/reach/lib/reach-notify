@@ -243,7 +243,7 @@ run_notify() {
         sender="station.notices@${recipient##*@}"
         ensure_notice_seat "$root" "$sender" Station || die 74 "create notice sender $sender: initialization failed"
     fi
-    validate_address "$sender"
+    sender="$(canonicalize_address "$sender")" || exit $?
     token="$(date +%s%N)-$$-$RANDOM"
     # Build the input in the same shell, so placement failures reach the caller.
     run_send --as "$sender" --no-ring < <(
