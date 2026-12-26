@@ -266,6 +266,22 @@ fi
 as agent-G --stop visible >/dev/null 2>&1 || true
 wait "$pid_g" 2>/dev/null || true
 
+# --- --list tells two long labels apart --------------------------------------------------------
+as agent-L --interval 30 --label nightly-learning-upload-part-1 -- true >/dev/null 2>&1 &
+as agent-L --interval 30 --label nightly-learning-upload-part-2 -- true >/dev/null 2>&1 &
+for ((i = 0; i < 50; i++)); do
+  listing="$(as agent-L --list)"
+  [[ $(grep -c 'nightly-learning' <<<"$listing") == 2 ]] && break
+  sleep 0.1
+done
+if grep -q 'nightly-learning-upload-part-1 ' <<<"$listing" && grep -q 'nightly-learning-upload-part-2 ' <<<"$listing"; then
+  pass "--list shows a long label whole"
+else
+  fail "--list cut a long label: $listing"
+fi
+as agent-L --stop nightly-learning-upload-part-1 >/dev/null 2>&1 || true
+as agent-L --stop nightly-learning-upload-part-2 >/dev/null 2>&1 || true
+
 if ((failures)); then
   printf '\n%s registry check(s) failed\n' "$failures"
   exit 1

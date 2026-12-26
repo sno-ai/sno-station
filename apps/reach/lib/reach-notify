@@ -45,9 +45,14 @@ typed_time() (
             sub("(?<![.][0-9]{3})Z$"; ".000Z")) | max // empty'
 )
 
-detach_placement() {
-    local root="$1"
-    shift
+start_placement() {
+    local root="$1" job="$2" sender="$3" ring="$4"
+    local -a worker=(timeout --foreground --kill-after=1 165 "$REPO_ROOT/lib/reach-main" __after-placement "$job" "$sender" "$ring")
+    # A oneshot service can stop detached children as soon as notify returns.
+    if [[ -n "${notify_command:-}" ]]; then
+        "${worker[@]}" </dev/null >/dev/null
+        return
+    fi
     # setsid runs before fork, so a successful launcher return confirms the
     # worker is already outside the wrapper's process group.
     perl -MPOSIX -e '
@@ -58,7 +63,7 @@ detach_placement() {
         exit 0 if $pid;
         open STDERR, ">>", $log or open STDERR, ">", "/dev/null";
         exec @ARGV or die "exec $ARGV[0]: $!\n";
-    ' "$root/reach.log" timeout --foreground --kill-after=1 165 "$REPO_ROOT/lib/reach-main" "$@" </dev/null >/dev/null
+    ' "$root/reach.log" "${worker[@]}" </dev/null >/dev/null
 }
 
 schedule_placement() {
@@ -74,10 +79,10 @@ schedule_placement() {
     if job="$(mktemp -d "${TMPDIR:-/tmp}/reach-placement.XXXXXXXXXX")" &&
        cp -- "$message" "$job/message" &&
        cp -- "$TEMP_DIR/delivered-paths" "$job/placed" &&
-       detach_placement "$root" __after-placement "$job" "$sender" "$ring"; then
+       start_placement "$root" "$job" "$sender" "$ring"; then
         if [[ "$ring" == yes && -z "${notify_command:-}" ]]; then printf 'wake running in background\n'; fi
     else
-        reach_failure "$root" 'start background wake' "$sender" 'could not stage or detach worker; cards remain delivered'
+        reach_failure "$root" 'schedule placement' "$sender" "worker failed (exit $?); cards remain delivered"
         [[ -z "$job" ]] || rm -rf -- "$job"
     fi
 }
@@ -101,7 +106,7 @@ schedule_notice() {
     if job="$(mktemp -d "${TMPDIR:-/tmp}/reach-placement.XXXXXXXXXX")" &&
        cp -- "$source" "$job/message" &&
        printf '%s\t%s\t-\n' "$recipient" "$source" >"$job/placed" &&
-       detach_placement "$root" __after-placement "$job" "$recipient" no; then
+       start_placement "$root" "$job" "$recipient" no; then
         return 0
     fi
     reach_failure "$root" 'start background notice' "$recipient" 'could not stage or detach worker; card remains delivered'
@@ -118,11 +123,11 @@ show_notice() {
             tool_status=0
             timeout --foreground 5 osascript -e 'on run argv
                 display notification (item 2 of argv) with title (item 1 of argv)
-            end run' "$subject" "$body" || tool_status=$?
+            end run' "$subject" "$body" 2>/dev/null || tool_status=$?
             if ((tool_status != 0)); then reason="osascript failed (exit $tool_status)"; fi
         elif command -v notify-send >/dev/null 2>&1; then
             tool_status=0
-            timeout --foreground 5 notify-send -- "$subject" "$body" || tool_status=$?
+            timeout --foreground 5 notify-send -- "$subject" "$body" 2>/dev/null || tool_status=$?
             if ((tool_status != 0)); then reason="notify-send failed (exit $tool_status)"; fi
         else
             reason='notify-send unavailable'

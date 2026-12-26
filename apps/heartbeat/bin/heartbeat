@@ -267,9 +267,9 @@ reap_dead_claims() {
 
 do_list() {
   reap_dead_claims
-  local me dir owner label pid log mark found=0
+  local me dir owner label pid log mark width=20
+  local -a rows=(WHO OWNER LABEL PID LOG)
   me="$(owner_id)"
-  printf '%-4s %-24s %-20s %-8s %s\n' 'WHO' 'OWNER' 'LABEL' 'PID' 'LOG'
   for dir in "$RUN_ROOT"/*/*/; do
     [[ -r $dir/info ]] || continue
     owner="$(claim_field "$dir/info" owner || printf '?')"
@@ -278,10 +278,11 @@ do_list() {
     log="$(claim_field "$dir/info" log || printf '?')"
     mark='--'
     [[ $owner == "$me" ]] && mark='you'
-    printf '%-4s %-24s %-20s %-8s %s\n' "$mark" "${owner:0:24}" "${label:0:20}" "$pid" "$log"
-    found=1
+    ((${#label} <= width)) || width=${#label}
+    rows+=("$mark" "${owner:0:24}" "$label" "$pid" "$log")
   done
-  ((found)) || printf '(no heartbeat is running)\n'
+  printf "%-4s %-24s %-${width}s %-8s %s\n" "${rows[@]}"
+  ((${#rows[@]} > 5)) || printf '(no heartbeat is running)\n'
   return 0
 }
 
