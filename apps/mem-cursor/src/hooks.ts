@@ -13,8 +13,9 @@ import {
 	foldActivity,
 	isAgentText,
 	type ObserveLedgerRow,
+	detectProjectId,
+	getSnoProfileDir,
 } from "@snoai/memory/coding-skin";
-import { detectProjectId, getSnoProfileDir } from "@snoai/observability";
 import { z } from "zod";
 import { type ConversationRecord, touchConversation } from "./conversation.js";
 import { connectMemory, isDegradedConnection } from "./memory-client.js";
