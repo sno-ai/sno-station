@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
+readonly INSTALL_HINT='Run the installer again, it brings its own copies: curl -fsSL https://sno.ai/install | sh'
 if [ "${BASH_VERSINFO[0]}" -lt 5 ]; then
-  printf 'heartbeat: needs Bash 5 or newer on PATH as bash (this one is %s); install it and run again.\n' "$BASH_VERSION" >&2
+  printf 'heartbeat: needs Bash 5 or newer on PATH as bash (this one is %s). %s\n' "$BASH_VERSION" "$INSTALL_HINT" >&2
   exit 1
 fi
 # heartbeat — a wake-up that cannot be missed, and a hook that is allowed to fail.
@@ -48,11 +49,14 @@ check_prerequisites() {
       [[ "${version%%$'\n'*}" == *'GNU coreutils'* ]] || available=no
     fi
     if [[ "$available" == no ]]; then
-      printf 'heartbeat: needs %s — %s; install it and run again.\n' "$tool" "$use" >&2
+      printf 'heartbeat: needs %s — %s.\n' "$tool" "$use" >&2
       missing=$((missing + 1))
     fi
   done
-  ((missing == 0)) || exit 1
+  if ((missing)); then
+    printf '%s\n' "$INSTALL_HINT" >&2
+    exit 1
+  fi
 }
 check_prerequisites
 
@@ -718,7 +722,7 @@ fi
 case "$1" in
   --due-run|--due-tick|--due|--due-set|--due-cancel)
     if ! command -v jq >/dev/null 2>&1; then
-      printf 'heartbeat: needs jq — read agent reply events; install it and run again.\n' >&2
+      printf 'heartbeat: needs jq — read agent reply events. %s\n' "$INSTALL_HINT" >&2
       exit 1
     fi ;;
 esac
