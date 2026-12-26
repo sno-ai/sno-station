@@ -21,6 +21,10 @@ case "${1-}" in
     pickup|whoami|notify|__since|__needs-handling|__try)
         exec "$release/lib/reach-main" "$@" ;;
 esac
+# Let reach-main name missing tools before the wrapper tries to use timeout.
+if ((BASH_VERSINFO[0] < 5)) || ! version="$(timeout --version 2>/dev/null)" || [[ "${version%%$'\n'*}" != *'GNU coreutils'* ]]; then
+    exec "$BASH" "$release/lib/reach-main" "$@"
+fi
 invocation=''
 finish() {
     local status=$?
