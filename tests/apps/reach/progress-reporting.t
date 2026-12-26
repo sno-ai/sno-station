@@ -281,8 +281,9 @@ test_reminder_unavailable() {
     local missing="$case_root/absent"
     rc=0
     SNO_REACH_ROOT="$missing" "$mbox" remind --as "$recipient" >"$case_root/reminder" 2>"$case_root/reminder.err" || rc=$?
-    [[ "$rc" != 0 ]] || fail 'missing store silently accepted'
-    [[ ! -s "$case_root/reminder" && ! -e "$missing" ]] || fail 'missing store created state or output'
+    # A half finished install has no store yet; an error here would show in every prompt of the agent.
+    [[ "$rc" == 0 ]] || fail 'missing store is reported as an error'
+    [[ ! -s "$case_root/reminder" && ! -s "$case_root/reminder.err" && ! -e "$missing" ]] || fail 'missing store created state or output'
     mkdir -p "$case_root/unreadable"
     chmod 000 "$case_root/unreadable"
     [[ ! -r "$case_root/unreadable" ]] || fail 'test user can read permission-denied store'
