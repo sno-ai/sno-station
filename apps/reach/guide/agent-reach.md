@@ -1,6 +1,6 @@
 # Reach agent guide
 
-Reach-Version: 2.12
+Reach-Version: 2.13
 
 This guide belongs to the Reach release that `sno reach` runs. Use that installed release, not a workshop script.
 
@@ -169,6 +169,8 @@ Write to the developer with `sno reach notify --as "$SNO_REACH_ADDR" --type ques
 
 ## Wait and inspect
 
+`sno reach host` prints this computer's name for the part after `@` without reading or writing a mailbox.
+
 ```sh
 sno reach wait --as "$SNO_REACH_ADDR" --reply-to "$question_id" --timeout 280
 sno reach state --work "$work_id" --json
@@ -215,7 +217,7 @@ the 0.3-second pause between literal text and the carriage return. A person can 
 
 ## Public cut
 
-Only these verbs exist: pair spawn register unregister seats call watch ring send reply inbox wait dismiss log state flush init rebind doctor export lint remind.
+Only these verbs exist: pair spawn register unregister seats call watch ring send reply inbox wait dismiss log state flush init rebind doctor export lint remind host.
 
 Use X-Work and X-Name. Old headers, old CLI flags and old wrapper commands are not supported. SNO_REACH_ROOT selects the store; SNO_REACH_ADDR is the default caller. Legacy environment variables and legacy stores are not read. Unknown arguments fail; never interpret a failed read as an empty inbox.
 # Cross-machine messaging
