@@ -21,6 +21,8 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 fi
 
 lib="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=reach-host.sh
+source "$lib/reach-host.sh"
 export PATH="$lib/../vendor/bin:$PATH" SNO_REACH_ROOT="$root"
 rc=0
 address="$("$lib/reach-whoami")" || rc=$?
@@ -105,6 +107,6 @@ if ! wait "$scan_pid"; then
     failed=74
 fi
 if [[ "$offered" == yes ]]; then
-    printf 'Once the developer answers your own question, dismiss that exact question card with sno reach dismiss --as developer.human@%s --card <card> --reason answered.\n' "$(hostname | tr '[:upper:]' '[:lower:]')"
+    printf 'Once the developer answers your own question, dismiss that exact question card with sno reach dismiss --as developer.human@%s --card <card> --reason answered.\n' "$(reach_host)"
 fi
 exit "$failed"
