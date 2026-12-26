@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.13
+
+Your computer can have any name. Capitals, underscores and accented letters, as in `Johns-MacBook-Pro.local` or
+`my_pc`, no longer stop the installer from giving each agent its mail address. If an earlier install stopped there,
+it finishes with this version. `sno reach host` prints the name your computer has in agent addresses.
+
 ## 2.12
 
 A paired task returns a reference you can use to see its progress and final review from another conversation.
