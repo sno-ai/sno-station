@@ -30,6 +30,16 @@ consumed unmodified through `package.json` under its own license.
 
 - Upstream: https://github.com/utelle/SQLite3MultipleCiphers
 - License: MIT. Used unmodified through the npm package.
+- For Linux systems with an older C library, `packages/utils/sqlite-bindings` holds the same sources compiled by
+  `packages/utils/scripts/build-sqlite-linux.sh`, with the licenses of `better-sqlite3-multiple-ciphers` and
+  `node-addon-api` beside them.
+
+## simple tokenizer — `packages/memory/sqlite-extensions`
+
+- Upstream: https://github.com/wangfenjin/simple
+- License: Apache-2.0, in `packages/memory/sqlite-extensions/LICENSE-simple-tokenizer`.
+- Downloaded when the package is installed; the files in `glibc-2.28` are compiled from version 0.7.1 without changes
+  and committed to this repository.
 
 ---
 
