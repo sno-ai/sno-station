@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
 import { createUUIDv7 } from "@snoai/common-core";
+import { openSqlite } from "@snoai/utils/sqlite";
 import DatabaseConstructor from "better-sqlite3";
 import { computeSelfHash } from "./canonical-hash.js";
 import { ChainContentionError, ChainSeedError } from "./errors.js";
@@ -147,7 +148,7 @@ export class BufferStore {
 	private readonly db: InstanceType<typeof DatabaseConstructor>;
 
 	constructor(readonly path: string) {
-		this.db = new DatabaseConstructor(path);
+		this.db = openSqlite(DatabaseConstructor, path);
 		this.db.pragma("journal_mode = WAL");
 		this.db.pragma("busy_timeout = 5000");
 		this.migrate();
