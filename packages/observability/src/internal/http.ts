@@ -1,3 +1,4 @@
+import { useEnvProxy } from "@snoai/utils";
 import { TransportError } from "./errors.js";
 
 export interface EventPostResult {
@@ -33,6 +34,16 @@ export function normalizeBaseUrl(input: string): string {
 	);
 }
 
+function send(fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<Response> {
+	// fetch captures its dispatcher synchronously. Restore the host (e.g. OpenClaw) before yielding.
+	const restore = fetchImpl === fetch ? useEnvProxy({ ...process.env }) : undefined;
+	try {
+		return fetchImpl(url, init);
+	} finally {
+		restore?.();
+	}
+}
+
 export async function postEvent(
 	baseUrl: string,
 	body: string,
@@ -50,7 +61,7 @@ export async function postEvent(
 	if (bearer !== undefined) {
 		headers.Authorization = `Bearer ${bearer}`;
 	}
-	const response = await fetchImpl(`${normalizedBaseUrl}/api/v1/events`, {
+	const response = await send(fetchImpl, `${normalizedBaseUrl}/api/v1/events`, {
 		method: "POST",
 		headers,
 		body,
@@ -114,7 +125,7 @@ export async function fetchJson<T>(
 		signal: withRequestTimeout(init.signal ?? undefined),
 		redirect: "error",
 	};
-	const response = await fetchImpl(url, initWithTimeout);
+	const response = await send(fetchImpl, url, initWithTimeout);
 	const body = await response.text();
 	if (body.length === 0) {
 		return { status: response.status, value: null, body, headers: response.headers };
