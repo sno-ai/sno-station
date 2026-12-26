@@ -48,7 +48,7 @@ review, as one grouped comment, and never as blocking.
 
 ## Do not report
 
-- Risks from running an outside contributor's pull request on our own runner. Owner policy (2026-11-18): outside code is never merged as written — production source, tests and evaluations are rewritten by our agents, only documentation merges directly after review — and pull-request jobs run on the self-hosted ci-vm runner by the owner's decision.
+- Risks from running an outside contributor's pull request on our own runner. Owner policy (2026-12-25): outside documentation, code and tests merge as written after a clean review, only important code is rewritten by our agents, and pull-request jobs run on the self-hosted ci-vm runner by the owner's decision, approved per reviewed commit.
 - Formatting, naming style, import order — linters own these.
 - Anything a type checker, linter, or the test suite already catches.
 - Pre-existing issues the PR did not introduce.
