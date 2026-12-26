@@ -58,6 +58,13 @@ export class InferenceClient {
 		return this.ready;
 	}
 
+	/** Unlike interactive recall, the first-run check must wait for the model and exercise it. */
+	async checkRanking(query: string, text: string): Promise<void> {
+		const scores = await this.request({ op: "score", query, texts: [text], reload: true });
+		if (!Number.isFinite(scores?.[0])) throw new Error("The local ranking model could not load or score the search result");
+		this.ranked = true;
+	}
+
 	async score(query: string, texts: string[], signal?: AbortSignal): Promise<number[] | undefined> {
 		if (!texts.length) return [];
 		if (signal?.aborted) return undefined;

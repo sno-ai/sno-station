@@ -1,6 +1,7 @@
 import { LOCAL_EMBEDDING_MODEL, LOCAL_EMBEDDING_MODEL_REVISION } from "@snoai/embedder";
 import { rerankerOptions } from "../engine/extraction/embedding-provider-client";
 import { InferenceClient } from "./inference-client";
+import { MemoryCheck } from "./memory-check";
 import { getSnoProfileDir } from "@snoai/observability";
 import { forwardObserveLedgerUntilIdle } from "../engine/telemetry/observe-ledger";
 import { readMaintenanceOverrides } from "./config";
@@ -105,6 +106,9 @@ export class MemoryRuntimePool {
 	private modelReady = false;
 	modelPreparationError: string | undefined;
 	private modelPreparation: Promise<void> | undefined;
+	private readonly check: MemoryCheck;
+	private readonly shutdown = new AbortController();
+	private checking?: Promise<void>;
 	private replayingCaptures = false;
 	private readonly usageOutbox: MemoryTelemetryUsageOutbox;
 	private constructor(
@@ -116,6 +120,7 @@ export class MemoryRuntimePool {
 		private readonly embedder: ObservableEmbedder,
 		private readonly inference?: InferenceClient,
 	) {
+		this.check = new MemoryCheck(config);
 		this.usageOutbox = new MemoryTelemetryUsageOutbox({ sqlite: store.sqlite, dbPath: storePath });
 		store.sqlite.exec("CREATE TABLE IF NOT EXISTS pending_captures (id TEXT PRIMARY KEY, skin_id TEXT NOT NULL, request TEXT NOT NULL)");
 		const columns = store.sqlite.prepare("PRAGMA table_info(pending_captures)").all() as Array<{ name: string }>;
@@ -127,12 +132,23 @@ export class MemoryRuntimePool {
 			event_name: "memory.sidecar.pending_capture.pruned", file: "packages/memory/src/sidecar/memory-runtime.ts",
 			function: "constructor", site_id: "memory.sidecar.pending_capture.pruned",
 		});
+		this.runCheck(false);
+	}
+
+	private runCheck(retry: boolean): void {
+		const checking = Promise.resolve(this.checking)
+			.then(() => this.check.run(this.embedder, this.inference, this.observability, this.shutdown.signal, retry))
+			.catch(cause => engineLogger.error(`Memory check failed: ${String(cause)}`))
+			.finally(() => { if (this.checking === checking) this.checking = undefined; });
+		this.checking = checking;
 	}
 
 	private async prepareModel(): Promise<void> {
 		try {
 			await this.embedder.warmup();
+			if (this.shutdown.signal.aborted) return;
 			this.modelReady = true;
+			this.runCheck(true);
 			this.modelPreparationError = undefined;
 			await this.replayPendingCaptures();
 		} catch (error) {
@@ -482,7 +498,15 @@ export class MemoryRuntimePool {
 			case "capture": { const p = parseInput(method, raw); return runtime.capture(p.turn, p.scope, signal, deadlineMs); }
 			case "getRecall": { const p = parseInput(method, raw); return runtime.getRecall(p.query, p.scope, p.options, signal); }
 			case "mutate": { const p = parseInput(method, raw); return runtime.mutate(p.op, p.scope, signal); }
-			case "inspect": { const p = parseInput(method, raw); return runtime.inspect(p.op, p.scope); }
+			case "inspect": {
+				const p = parseInput(method, raw);
+				const response = await runtime.inspect(p.op, p.scope);
+				if (!response.degraded && response.result.op === "precision") {
+					const line = this.check.doctor();
+					if (line) response.result.lines.push(line);
+				}
+				return response;
+			}
 			case "recordUsage": { const p = parseInput(method, raw); return runtime.recordUsage(p.recallId, p.signal, p.scope); }
 			case "onSessionEnd": { const p = parseInput(method, raw); return runtime.onSessionEnd(p.messages, p.scope, signal); }
 			case "staticBlock": { const p = parseInput(method, raw); return runtime.staticBlock(p.scope); }
@@ -558,13 +582,19 @@ export class MemoryRuntimePool {
 
 	async close(): Promise<void> {
 		this.stopTimers();
-		await this.modelPreparation?.catch(() => undefined);
+		const preparing = this.checking || (!this.modelReady && this.modelPreparation);
+		this.shutdown.abort();
+		if (this.modelReady) await this.modelPreparation?.catch(() => undefined);
+		await this.checking;
 		for (const entry of this.owned) await this.dispose(entry);
 		this.skins.clear();
 		await this.usageFlush;
 		await this.store.close();
-		await this.embedder.dispose();
-		await this.inference?.close();
+		// Both disposers drain pending model requests. The child exits on sidecar disconnect
+		// even when a download never settles.
+		const release = this.embedder.dispose().then(() => this.inference?.close());
+		if (preparing) void release.catch(error => engineLogger.error(String(error)));
+		else await release;
 		await this.observability.shutdown();
 	}
 }
