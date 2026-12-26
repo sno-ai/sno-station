@@ -49,7 +49,7 @@ const WEIGHTS: Partial<Record<LocalEmbedDtype, ModelFile>> = {
 export function embeddingModelSpec(dtype: LocalEmbedDtype = LOCAL_EMBEDDING_DTYPE_DEFAULT): ModelSpec {
 	const weights = WEIGHTS[dtype];
 	if (!weights) throw new Error(`${LOCAL_EMBEDDING_MODEL} has no ${dtype} file at revision ${LOCAL_EMBEDDING_MODEL_REVISION}; use q8 or fp32`);
-	return { id: LOCAL_EMBEDDING_MODEL, revision: LOCAL_EMBEDDING_MODEL_REVISION, files: [...TOKENIZER_FILES, weights] };
+	return { pinned: true, id: LOCAL_EMBEDDING_MODEL, revision: LOCAL_EMBEDDING_MODEL_REVISION, files: [...TOKENIZER_FILES, weights] };
 }
 
 // ─── Public types ───────────────────────────────────────────────────────────
