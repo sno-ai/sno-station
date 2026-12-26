@@ -14,7 +14,7 @@ import { StorageError } from "../engine/shared/errors";
 import { applyEntityNameKeyMigration } from "./entity-name-key-migration";
 import * as schema from "./schema";
 import { migrateLegacyDatabaseNamespace } from "./legacy-database-namespace-migration";
-import { resolveSimpleTokenizerPath } from "./simple-tokenizer-path";
+import { loadSimpleTokenizerExtension } from "./simple-tokenizer-path";
 import { loadSqliteVecExtension } from "./sqlite-vec-path";
 import {
 	openSqliteDatabase,
@@ -210,9 +210,7 @@ function ensureChunkVecTable(db: SqliteDB, vectorDim: number): number | undefine
  * gateway start and silently fall back to unicode61 on first ingest.
  */
 function loadSimpleTokenizer(db: SqliteDatabaseLike): void {
-	const { platform, extensionPath, dictPath } = resolveSimpleTokenizerPath();
-	db.loadExtension(extensionPath);
-	db.prepare("SELECT jieba_dict(?)").get(dictPath);
+	const { platform, extensionPath } = loadSimpleTokenizerExtension(db);
 	// Smoke: create + drop a temp FTS5 table with simple tokenizer. Surfaces
 	// "no such tokenizer" immediately if the extension load was a no-op.
 	db.exec(
