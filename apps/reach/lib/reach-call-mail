@@ -10,6 +10,10 @@ reach="$directory/reach-main"
 export PATH="$directory/../vendor/bin:$PATH"
 sender="${SNO_REACH_ADDR:-${SNO_EXECUTOR_ADDR:-}}"
 [[ -n "$sender" ]] || { printf 'reach: call needs the caller identity; run join-talk or set SNO_REACH_ADDR\n' >&2; exit 64; }
+# shellcheck source=apps/reach/lib/reach-host.sh
+source "$directory/reach-host.sh"
+reach_input_address sender
+reach_input_address address
 root="${SNO_REACH_ROOT:-$HOME/.local/state/sno-reach}"
 started=$SECONDS
 deadline=$((started + 10#$limit))

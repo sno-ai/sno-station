@@ -69,10 +69,16 @@ done
 }
 
 [[ -n "$terminal" ]] || { printf -- '--terminal is required\n' >&2; usage; exit "$EXIT_USAGE"; }
-[[ "$terminal" =~ ^%[0-9]+$ || "$terminal" =~ ^[a-z][a-z0-9-]{0,31}\.[a-z0-9][a-z0-9-]{0,63}@[a-z0-9][a-z0-9.-]{0,252}$ ]] || {
-	printf 'tmux pane handle must have the form %%<digits>: %s\n' "$terminal" >&2
-	exit "$EXIT_USAGE"
-}
+# shellcheck source=reach-host.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/reach-host.sh"
+if [[ "$terminal" == %* ]]; then
+    [[ "$terminal" =~ ^%[0-9]+$ ]] || {
+        printf 'tmux pane handle must have the form %%<digits>: %s\n' "$terminal" >&2
+        exit "$EXIT_USAGE"
+    }
+else
+    reach_normalize_address terminal || exit "$EXIT_USAGE"
+fi
 if [[ "$follow" == true ]]; then
 	timeout_secs="${timeout_secs:-280}"; poll_secs="${poll_secs:-2}"
 else
@@ -84,10 +90,7 @@ fi
 	printf 'idle must be whole seconds\n' >&2; exit "$EXIT_USAGE"; }
 [[ -z "$ring_address" || "$follow" == true ]] || {
 	printf -- '--ring is valid only with --follow\n' >&2; exit "$EXIT_USAGE"; }
-[[ -z "$ring_address" || "$ring_address" =~ ^[a-z][a-z0-9-]{0,31}\.[a-z0-9][a-z0-9-]{0,63}@[a-z0-9][a-z0-9.-]{0,252}$ ]] || {
-	printf 'invalid mailbox address for --ring: %s\n' "$ring_address" >&2
-	exit "$EXIT_USAGE"
-}
+[[ -z "$ring_address" ]] || reach_normalize_address ring_address || exit "$EXIT_USAGE"
 if [[ "$have_text" == true && ! "$text" =~ [^[:space:]] ]]; then
 	printf '%s\n' '--text must contain a non-whitespace message' >&2
 	exit "$EXIT_USAGE"
@@ -109,6 +112,7 @@ store_call_mail() {
         sender="caller.local@$(reach_host)"
         "$REACH" init --as "$sender" --name Caller >&2 || return $?
     fi
+    reach_input_address sender
     message="$(mktemp "${SNO_REACH_ROOT:-$HOME/.local/state/sno-reach}/$sender/tmp/reach-call.XXXXXXXXXX")" || {
         printf 'call save %s %s: cannot stage original text in sender Maildir; no cue sent\n' "$mail_address" "$mail_id" >&2
         return 74
@@ -140,8 +144,6 @@ call_cleanup() {
 }
 trap call_cleanup EXIT
 
-# shellcheck source=reach-host.sh
-source "$(dirname -- "${BASH_SOURCE[0]}")/reach-host.sh"
 # shellcheck source=reach-tmux.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/reach-tmux.sh"
 seat_runtime="" orca_session=""
