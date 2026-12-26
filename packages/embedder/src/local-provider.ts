@@ -24,6 +24,7 @@ import type {
 } from "./types";
 import { downloadModel, forgetDownload, hubModelSpec } from "./downloader";
 import { embeddingModelSpec } from "./model-download";
+import { loadTransformers } from "./transformers";
 
 const log = createLogger("embedder:local");
 
@@ -254,7 +255,7 @@ export class LocalEmbedProvider implements DisposableProvider {
 	private async initPipeline(): Promise<FeatureExtractionPipeline> {
 		// Loaded here, not at module top: transformers pulls in sharp's native binding, and a host
 		// that stages dependencies apart (OpenClaw 2026.9.5) fails the whole plugin load on it.
-		const { pipeline } = await import("@huggingface/transformers");
+		const { pipeline } = await loadTransformers();
 
 		log.info("loading ONNX model", {
 			model: this.modelId,

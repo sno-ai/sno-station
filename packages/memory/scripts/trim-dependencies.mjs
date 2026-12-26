@@ -4,6 +4,7 @@ import { join } from "node:path";
 const root = join(import.meta.dirname, "..");
 const modules = join(root, "node_modules");
 const { platform, arch } = process;
+const intelMac = platform === "darwin" && arch === "x64";
 
 // Never search parent node_modules or follow links into another installation.
 function matches(name, versions) {
@@ -24,7 +25,7 @@ function remove(path) {
 function trimOnnx() {
 	// Both Node entries bundle the web backend in these Transformers releases.
 	if (!matches("@huggingface/transformers", ["4.3.0", "4.3.2"])) return;
-	if (matches("onnxruntime-web", ["1.31.0-dev.20260914-8d85527a0"])) {
+	if (!intelMac && matches("onnxruntime-web", ["1.31.0-dev.20260914-8d85527a0"])) {
 		const web = join(modules, "onnxruntime-web");
 		if (existsSync(join(web, "dist/ort-wasm-simd-threaded.wasm"))) {
 			remove(join(web, "dist"));
