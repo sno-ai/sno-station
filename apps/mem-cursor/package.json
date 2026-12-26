@@ -30,11 +30,19 @@
     "lint:fix": "biome check --write src/"
   },
   "dependencies": {
-    "@snoai/memory": "^2.0.0",
     "fs-native-extensions": "^1.5.1",
     "zod": "^4.5.4"
   },
+  "peerDependencies": {
+    "@snoai/memory": "^2.7.3"
+  },
+  "peerDependenciesMeta": {
+    "@snoai/memory": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@snoai/memory": "^2.0.0",
     "@types/node": "^22.19.17",
     "typescript": "^7.0.2"
   }
