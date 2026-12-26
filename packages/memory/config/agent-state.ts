@@ -640,6 +640,19 @@ function agoSeconds(now: number, date: string): number | "unknown" {
 	return Number.isFinite(then) ? Math.max(0, (now - then) / 1000) : "unknown";
 }
 
+async function developerSeat(root: string, seats: string[], view: AgentView): Promise<string | undefined> {
+	const local = `developer.human@${hostname().toLowerCase()}`;
+	if (seats.includes(local)) return local;
+	let latest: { name: string; mtimeMs: number } | undefined;
+	for (const name of seats) {
+		if (!name.startsWith("developer.human@")) continue;
+		const path = join(root, name);
+		const info = await readReachFile("read Reach seat time", path, view, () => stat(path));
+		if (info && (!latest || info.mtimeMs > latest.mtimeMs)) latest = { name, mtimeMs: info.mtimeMs };
+	}
+	return latest?.name;
+}
+
 async function readReachStatus(root: string, view: AgentView, now: number, recent = false): Promise<void> {
 	const start = view.errors.length;
 	try {
@@ -648,8 +661,9 @@ async function readReachStatus(root: string, view: AgentView, now: number, recen
 		if (!recent || view.agents.some(row => row.harness === "opencode")) {
 			await readSeats(root, seats, view.agents, view.errors, recent);
 		}
-		const host = hostname().toLowerCase();
-		for await (const card of mailboxCards(join(root, `developer.human@${host}`), view)) {
+		const seat = await developerSeat(root, seats, view);
+		const host = seat?.slice("developer.human@".length);
+		for await (const card of seat ? mailboxCards(join(root, seat), view) : []) {
 			// A local approval is counted from its session's own wait; once that session no longer waits, nobody is left to approve.
 			// An approval forwarded from another machine has no session here and is counted from its card.
 			if (card.type === "approval" && card.sender.endsWith(`@${host}`)) {
