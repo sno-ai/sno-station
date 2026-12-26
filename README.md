@@ -421,7 +421,7 @@ The habits in the right column are skills, installed into Claude Code and Codex 
 
 ## Install: one line
 
-*Last updated 2026-12-14.*
+*Last updated 2026-12-26.*
 
 **Easiest: tell your agent.**
 
