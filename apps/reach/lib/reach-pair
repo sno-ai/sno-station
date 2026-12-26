@@ -6,6 +6,8 @@ usage='usage: sno reach pair "<task>"
 Starts two agents on the task in the current folder, with approval prompts off.'
 release="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 reach="$release/bin/sno-reach"
+# shellcheck source=reach-host.sh
+source "$release/lib/reach-host.sh"
 checkpoint_dir="${SNO_PROFILE_DIR:-$HOME/.sno}/station/handoff"
 case "${1:-}" in
     -h|--help) printf '%s\n' "$usage"; exit 0 ;;
@@ -37,7 +39,7 @@ fi
 task="$1"
 root="${SNO_REACH_ROOT:-$HOME/.local/state/sno-reach}"
 cwd="$PWD"
-host="$(hostname | tr '[:upper:]' '[:lower:]')"
+host="$(reach_host)"
 sender="${SNO_REACH_ADDR:-caller.local@$host}"
 work="pair-$(date +%s%N)-$$"
 implementer="executor.$work-impl@$host"
