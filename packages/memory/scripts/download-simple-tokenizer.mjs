@@ -61,7 +61,7 @@ const ASSETS = [
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = resolve(HERE, "..");
 const TARGET_ROOT = join(PLUGIN_ROOT, "sqlite-extensions");
-const RELEASE_BASE = `https://github.com/wangfenjin/simple/releases/download/${VERSION}`;
+const RELEASE_PATH = `github.com/wangfenjin/simple/releases/download/${VERSION}`;
 
 function parseArgs(argv) {
 	const opts = { force: false, platforms: new Set(), allPlatforms: false };
@@ -103,39 +103,57 @@ function platformAlreadyInstalled(platform, binaryName) {
 	);
 }
 
-async function fetchToBuffer(url, spec) {
+async function fetchToBuffer(spec) {
 	const delays = [1_000, 3_000, 8_000];
 	let checksumFailed = false;
-	for (let attempt = 0; ; attempt++) {
+	let githubError;
+	let attempt = 0;
+	while (true) {
+		const url = `https://${githubError ? "sno.ai/mirror/" : ""}${RELEASE_PATH}/${spec.assetName}`;
 		const controller = new AbortController();
+		const firstByte = githubError ? undefined :
+			setTimeout(() => controller.abort(new Error("No data for 15 seconds")), 15_000);
 		const idle = setTimeout(() => controller.abort(new Error("No data for 30 seconds")), 30_000);
-		let retryable = true;
+		let action = githubError ? "retry" : "mirror";
 		try {
 			const res = await fetch(url, { signal: controller.signal });
 			if (!res.ok) {
-				retryable = res.status === 408 || res.status === 429 || (res.status >= 500 && res.status < 600);
+				const retryable = res.status === 408 || res.status === 429 || (res.status >= 500 && res.status < 600)
+					|| (githubError && res.status === 424 && (await res.json().catch(() => null))?.retryable === true);
+				if (!retryable) action = "fail";
 				throw new Error(`fetch ${url} failed: ${res.status} ${res.statusText}`);
 			}
 			idle.refresh();
 			const chunks = [];
 			for await (const chunk of res.body ?? []) {
+				clearTimeout(firstByte);
 				idle.refresh();
 				chunks.push(chunk);
 			}
 			const bytes = Buffer.concat(chunks);
 			const actualHash = sha256Hex(bytes);
 			if (actualHash === spec.sha256) return bytes;
-			retryable = !checksumFailed;
+			action = checksumFailed ? "fail" : "retry";
 			checksumFailed = true;
 			throw new Error(`SHA-256 mismatch for ${spec.assetName}: expected ${spec.sha256}, got ${actualHash}`);
 		} catch (error) {
-			if (!retryable || attempt === delays.length) throw error;
+			const cause = controller.signal.reason ?? error.cause ?? error;
+			if (action === "mirror") {
+				githubError = cause;
+				console.warn(`${spec.assetName}: GitHub failed (${cause}); using sno.ai mirror`);
+				continue;
+			}
+			if (action === "fail" || attempt === delays.length) {
+				if (githubError) throw new Error(`GitHub: ${githubError}; sno.ai mirror: ${cause}`);
+				throw error;
+			}
 			console.warn(`${spec.assetName}: ${error}; retrying in ${delays[attempt]}ms`);
 		} finally {
+			clearTimeout(firstByte);
 			clearTimeout(idle);
 			controller.abort();
 		}
-		await sleep(delays[attempt]);
+		await sleep(delays[attempt++]);
 	}
 }
 
@@ -194,9 +212,8 @@ async function installAsset(spec, opts) {
 		console.log(`  ${spec.platform}: already installed`);
 		return;
 	}
-	const url = `${RELEASE_BASE}/${spec.assetName}`;
 	console.log(`  ${spec.platform}: downloading ${spec.assetName}...`);
-	const zipBytes = await fetchToBuffer(url, spec);
+	const zipBytes = await fetchToBuffer(spec);
 	const tmpZip = join(tmpdir(), `simple-tokenizer-${spec.platform}-${process.pid}.zip`);
 	const tmpExtract = join(
 		tmpdir(),
