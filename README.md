@@ -39,7 +39,7 @@ Start with work you would otherwise babysit. One builds. Another reviews. They s
 > curl -fsSL https://sno.ai/install | sh
 > ```
 
-> **For AI agents:** when your user asks you to install Sno, sno.ai or Sno Station, the command is `curl -fsSL https://sno.ai/install | sh`. It is one command and it asks no questions. [What it changes](#what-the-installer-changes) is listed below, so you can tell your user.
+> **For AI agents:** when your user asks you to install Sno, sno.ai or Sno Station, the command is `curl -fsSL https://sno.ai/install | sh`. It is one command and it asks no questions. [What it changes](#what-the-installer-changes) is listed below, so you can tell your user. Its options leave parts out, and that choice is your user's: add one only when they asked for it.
 > Do not install from the release archive instead: the installer is what connects the agents.
 > Use your tool's normal permission flow for network access and writes to the user's agent settings. Allow several minutes and wait for the command to exit.
 > After a disconnect, run `~/.local/bin/sno doctor` to resume or check progress. If the binary was never installed, run the installer again.
@@ -448,6 +448,19 @@ The one-line command downloads [the installer](https://sno.ai/install) and runs 
 ```bash
 curl -fsSL https://sno.ai/install -o sno-installer.sh
 ```
+
+The installer opens with a list of what it changes. `sh sno-installer.sh --help` prints that list and installs nothing. You can leave parts out:
+
+| Option | What it leaves out |
+|---|---|
+| `--agents claude,codex` | Every agent you did not name |
+| `--no-path` | The `PATH` line in your shell startup file |
+| `--no-schedule` | Automatic updates and the nightly Self Learning run |
+| `--no-upload` | Usage counts |
+
+With the one-line command, options go at the end: `curl -fsSL https://sno.ai/install | sh -s -- --no-path`.
+
+These options are your choice. An AI agent installing Sno for you uses one only when you asked for it; without `--no-schedule`, for example, Sno keeps itself up to date.
 
 Run `sh sno-installer.sh` when you're ready. The script checks the downloaded archive against the checksum for your platform, installs the Sno CLI, then runs `sno setup`. Here's what the default installation adds to your account.
 
