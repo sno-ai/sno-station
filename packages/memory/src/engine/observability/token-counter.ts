@@ -3,7 +3,7 @@
  * @boundary Counts metadata only; never affects embedding or retrieval behavior.
  */
 
-import { LOCAL_EMBEDDING_MODEL } from "@snoai/embedder";
+import { LOCAL_EMBEDDING_MODEL, loadTransformers } from "@snoai/embedder";
 import { encodingForModel, getEncoding, type TiktokenModel } from "js-tiktoken";
 import type { EmbeddingConfig } from "../extraction/embedding-provider-client";
 
@@ -27,7 +27,7 @@ type QwenTokenizerLoader = (model: string) => Promise<QwenTokenizer>;
 const qwenTokenizerPromises = new Map<string, Promise<QwenTokenizer>>();
 
 async function defaultQwenTokenizerLoader(model: string): Promise<QwenTokenizer> {
-	const { AutoTokenizer } = await import("@huggingface/transformers");
+	const { AutoTokenizer } = await loadTransformers();
 	return AutoTokenizer.from_pretrained(model);
 }
 
