@@ -95,7 +95,7 @@ See [local squad observations](agent-state-view.md) for the status lines, tmux b
 | --- | --- | --- |
 | `sno away-brief run [--since W] [--repo DIR] [--charters DIR] [--as SEAT]` / `mark` | One page: done, stuck, needs you, spend | you or an agent |
 | `sno catch-report run` / `self` / `brief` `[--since W] [--limit N] [--agent claude\|codex\|both] ...` | Counts what mutual review and self-correction caught | you or an agent |
-| `sno deliver-proof run CHARTER N -- COMMAND...` / `see CHARTER N FILE TEXT` / `check CHARTER` | Proves a work-order step by running a command and recording the result | an agent |
+| `sno deliver-proof run CHARTER N -- COMMAND...` / `see CHARTER N FILE TEXT` / `untested CHARTER N REASON` / `check CHARTER` / `receipt CHARTER` | Proves a work-order step by running a command and recording the result; `receipt` prints which checks passed, failed, could not be tested or were not checked | you or an agent |
 | `sno handoff-checkpoint [--repo DIR] FILE` / `--verify FILE` | Writes and verifies the progress record that lets another agent take over | an agent |
 | `sno medic run [--min-free-mb N]` | Checks the agent team on this machine; repairs nothing | you or an agent |
 | `sno rotate-agent-resume --to codex\|claude --cwd DIR --checkpoint FILE --work LABEL [--report-to SEAT] [--checkpoint-cmd CMD]` | Moves a job to the other agent and verifies it resumed | an agent |
