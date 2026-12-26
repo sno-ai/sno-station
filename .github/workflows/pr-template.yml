@@ -43,7 +43,7 @@ jobs:
 
           $list
 
-          We use them to take your change in: code is rewritten by our agents from what you describe, and you stay the commit author."
+          We use them to review your change. When nothing is blocking, it merges as you wrote it, under your name."
           fi
           printf 'Missing required sections:\n%s\n' "$list"
           exit 1
