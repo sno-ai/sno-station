@@ -239,11 +239,12 @@ import os
 import subprocess
 import sys
 
-grok_path, log_path, card, address, session, cue = sys.argv[1:]
+grok_path, log_path, card, address, session, cue, user_path = sys.argv[1:]
 try:
     os.setsid()
     grok = subprocess.Popen(
         [grok_path, "-p", cue, "--resume", session], start_new_session=True,
+        env=dict(os.environ, PATH=user_path),
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
 except OSError as error:
@@ -255,7 +256,7 @@ sys.stdout.close()
 outcome = f"exit {grok.wait()}"
 with open(log_path, "a") as log:
     log.write(f"reach rewake {card}: wake Grok session {session} for {address}: {outcome}\n")
-' "$grok_path" "$root/reach.log" "$card" "$address" "$id" "$action" </dev/null 2>/dev/null
+' "$grok_path" "$root/reach.log" "$card" "$address" "$id" "$action" "$("$lib/reach-user-path" "$grok_path")" </dev/null 2>/dev/null
     ); then
         startup='launcher did not report startup'
     fi

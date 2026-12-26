@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+original="$PATH" needed="$1"
+PATH=":$PATH:"
+for dir in "$HOME/.local/lib/sno-node/bin" "$HOME/.local/lib/sno-tools/bin"; do
+  while [[ $PATH == *":$dir:"* ]]; do PATH=${PATH/":$dir:"/:}; done
+done
+PATH=${PATH#:}
+PATH=${PATH%:}
+
+# An npm CLI can be on the user's PATH while its env interpreter is not.
+if [[ $PATH != "$original" ]]; then
+  if executable="$(type -P -- "$1")" && [[ -f $executable ]] &&
+     LC_ALL=C IFS= read -r -n 256 line 2>/dev/null <"$executable" &&
+     [[ $line =~ ^#![[:space:]]*/usr/bin/env[[:space:]]+(-S[[:space:]]+)?([^[:space:]]+) ]]; then
+    needed=${BASH_REMATCH[2]}
+  fi
+  if ! type -P -- "$needed" >/dev/null && executable="$(PATH="$original" type -P -- "$needed")"; then
+    PATH="${PATH:+$PATH:}${executable%/*}"
+  fi
+fi
+printf '%s' "$PATH"
