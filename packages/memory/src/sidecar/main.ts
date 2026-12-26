@@ -5,11 +5,13 @@ import { MEMORY_RECONNECT_INTERVAL_MS } from "../contract/routes";
  * @boundary Process environment, sidecar lifecycle, and local request-log destination.
  */
 
+import { useEnvProxy } from "@snoai/utils";
 import { addLogFileTarget, closeLogger, createLogger } from "@snoai/utils/logger";
 import { getRemTraceLogPath, isRemTraceEnabled } from "./config";
 import { SettingsUnavailableError } from "../contract/profile";
 import type { RunningRemSidecar } from "./server";
 
+useEnvProxy(process.env);
 const { startRemSidecar, DuplicateSidecarError } = await import("./server");
 let sidecar: RunningRemSidecar | undefined;
 for (let attempt = 1; !sidecar; attempt++) {

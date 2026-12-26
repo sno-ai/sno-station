@@ -19,7 +19,7 @@ import {
 import { embeddingConfigSchema } from "../../../config/plugin-config-embedding-schema";
 import { retrievalConfigSchema } from "../../../config/plugin-config-retrieval-schema";
 import { parseVecTableDimension } from "../../store/connection";
-import { resolveSimpleTokenizerPath } from "../../store/simple-tokenizer-path";
+import { loadSimpleTokenizerExtension } from "../../store/simple-tokenizer-path";
 import { loadSqliteVecExtension } from "../../store/sqlite-vec-path";
 import {
 	initSqliteRuntime,
@@ -128,9 +128,7 @@ function createReadonlyStore(
 
 function initializeReadonlyExtensions(sqlite: SqliteRuntimeHandle): void {
 	loadSqliteVecExtension(sqlite.raw);
-	const tokenizer = resolveSimpleTokenizerPath();
-	sqlite.db.loadExtension(tokenizer.extensionPath);
-	sqlite.db.prepare("SELECT jieba_dict(?)").get(tokenizer.dictPath);
+	loadSimpleTokenizerExtension(sqlite.db);
 }
 
 function assembleReadonlyMemoryStore(

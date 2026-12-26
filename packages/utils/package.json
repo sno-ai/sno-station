@@ -12,13 +12,14 @@
   "type": "module",
   "exports": {
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./sqlite": { "types": "./dist/sqlite.d.ts", "default": "./dist/sqlite.js" },
     "./logger": { "types": "./dist/logger.d.ts", "default": "./dist/logger.js" },
     "./log-encoder": { "types": "./dist/log-encoder.d.ts", "default": "./dist/log-encoder.js" },
     "./log-context": { "types": "./dist/log-context.d.ts", "default": "./dist/log-context.js" },
     "./log-site-catalog.json": "./dist/log-site-catalog.json"
   },
-  "files": ["dist", "LICENSE", "README.md"],
-  "dependencies": { "fs-native-extensions": "^1.5.1" },
+  "files": ["dist", "sqlite-bindings", "LICENSE", "README.md"],
+  "dependencies": { "@types/better-sqlite3": "^9.6.0", "fs-native-extensions": "^1.5.1" },
   "devDependencies": { "@babel/parser": "^7.29.8", "tsx": "^4.23.15" },
   "scripts": {
     "build": "tsc -p tsconfig.json && tsx scripts/build-log-catalog.ts",

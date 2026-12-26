@@ -23,6 +23,7 @@ export {
 	truncateAndRenormalize,
 } from "./local-provider";
 export { CachedEmbeddingProvider } from "./lru-cache";
+export { loadTransformers } from "./transformers";
 export type { LocalRerankerOptions } from "./local-reranker";
 export { LOCAL_RERANK_MODEL, LocalReranker } from "./local-reranker";
 // ─── Types & Interface ───────────────────────────────────────────────────────

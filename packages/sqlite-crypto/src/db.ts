@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve as resolvePath } from "node:path";
+import { openSqlite } from "@snoai/utils/sqlite";
 import type SqliteDatabase from "better-sqlite3";
 import { resolveConfigPaths } from "./config.js";
 import {
@@ -198,7 +199,8 @@ function preflight(path: string, dek: Dek, readonly = false): PreflightedDb {
 	try {
 		assertNotPlaintextSqlite(path);
 		mkdirSync(dirname(path), { recursive: true });
-		db = new Database(
+		db = openSqlite(
+			Database,
 			path,
 			readonly ? { readonly: true, fileMustExist: true } : {},
 		);
@@ -477,7 +479,7 @@ export function snapshotEncryptedDb(path: string, dek: Dek): Buffer {
 export function assertStoreNotOpen(path: string, dek: Dek): void {
 	const dbPath = normalizeDbPath(path);
 	if (!existsSync(dbPath)) return;
-	const db = new Database(dbPath, { timeout: 1 });
+	const db = openSqlite(Database, dbPath, { timeout: 1 });
 	try {
 		applyPragmaRecipe(db, dek);
 		db.pragma("locking_mode = EXCLUSIVE");

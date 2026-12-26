@@ -784,7 +784,7 @@ describe("flush 3-state machine", () => {
 		}
 	});
 
-	it("a 400 parks nothing: the row behind the refused row ships first, the refused row ships last", async () => {
+	it("a refused row is set aside and not sent again; the rows behind it ship", async () => {
 		const t = tempEnv();
 		const store = new BufferStore(t.env.SNO_BUFFER_PATH);
 		const identity = bootstrapIdentity(t.env);
@@ -807,12 +807,12 @@ describe("flush 3-state machine", () => {
 		const engine = new FlushEngine(store, () => identity, () => "https://sno.test", () => t.env);
 		try {
 			const result = await engine.flush({ identity, env: t.env, fetch: fakeFetch });
-			assert.equal(result.terminal, 0);
+			assert.equal(result.terminal, 1);
 			assert.equal(result.retryable, 0);
 			assert.equal(store.countPending(), 0);
-			assert.equal(store.countQuarantined(), 0);
-			assert.equal(accepted.indexOf("mw-2") < accepted.indexOf("mw-1"), true);
-			assert.equal(accepted.includes("mw-1"), true);
+			assert.equal(store.countQuarantined(), 1);
+			assert.equal(accepted.includes("mw-2"), true);
+			assert.equal(accepted.includes("mw-1"), false);
 		} finally {
 			engine.dispose();
 			store.close();

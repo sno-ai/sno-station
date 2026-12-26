@@ -266,6 +266,34 @@ fi
 as agent-G --stop visible >/dev/null 2>&1 || true
 wait "$pid_g" 2>/dev/null || true
 
+# --- --list tells two long labels apart --------------------------------------------------------
+as agent-L --interval 30 --label nightly-learning-upload-part-1 -- true >/dev/null 2>&1 &
+as agent-L --interval 30 --label nightly-learning-upload-part-2 -- true >/dev/null 2>&1 &
+for ((i = 0; i < 50; i++)); do
+  listing="$(as agent-L --list)"
+  [[ $(grep -c 'nightly-learning' <<<"$listing") == 2 ]] && break
+  sleep 0.1
+done
+if grep -q 'nightly-learning-upload-part-1 ' <<<"$listing" && grep -q 'nightly-learning-upload-part-2 ' <<<"$listing"; then
+  pass "--list shows a long label whole"
+else
+  fail "--list cut a long label: $listing"
+fi
+as agent-L --stop nightly-learning-upload-part-1 >/dev/null 2>&1 || true
+as agent-L --stop nightly-learning-upload-part-2 >/dev/null 2>&1 || true
+
+# --- a hook runs with the user's own programs, not with the copies Sno keeps for itself ---------
+private="$work/home/.local/lib/sno-node/bin"; mkdir -p "$private" "$work/mine"
+printf '#!/bin/sh\necho private-node\n' >"$private/node"; printf '#!/bin/sh\necho my-node\n' >"$work/mine/node"
+chmod +x "$private/node" "$work/mine/node"
+HOME="$work/home" PATH="$private:$work/mine:$PATH" HEARTBEAT_OWNER=agent-M "$SCRIPT" \
+  --label path --max-ticks 1 --log "$work/path.log" -- node >/dev/null 2>&1 || true
+if grep -q 'my-node' "$work/path.log" && ! grep -q 'private-node' "$work/path.log"; then
+  pass "a hook gets the user's own node first"
+else
+  fail "a hook got Sno's private node: $(cat "$work/path.log")"
+fi
+
 if ((failures)); then
   printf '\n%s registry check(s) failed\n' "$failures"
   exit 1

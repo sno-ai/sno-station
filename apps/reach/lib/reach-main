@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
+readonly INSTALL_HINT='Run the installer again, it brings its own copies: curl -fsSL https://sno.ai/install | sh'
 if [ "${BASH_VERSINFO[0]}" -lt 5 ]; then
-    printf 'reach: needs Bash 5 or newer on PATH as bash (this one is %s); install it and run again.\n' "$BASH_VERSION" >&2
+    printf 'reach: needs Bash 5 or newer on PATH as bash (this one is %s). %s\n' "$BASH_VERSION" "$INSTALL_HINT" >&2
     exit 69
 fi
 set -Eeuo pipefail
@@ -39,11 +40,14 @@ check_prerequisites() {
             esac
         fi
         if [[ "$available" == no ]]; then
-            printf 'reach: needs %s — %s; install it and run again.\n' "$tool" "$use" >&2
+            printf 'reach: needs %s — %s.\n' "$tool" "$use" >&2
             missing=$((missing + 1))
         fi
     done
-    ((missing == 0)) || exit 69
+    if ((missing)); then
+        printf '%s\n' "$INSTALL_HINT" >&2
+        exit 69
+    fi
 }
 [[ "${1-}" == host ]] || check_prerequisites
 

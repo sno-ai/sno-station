@@ -1,17 +1,22 @@
 /** @file model-downloader.test.ts
  * @purpose Model downloads reach the pinned revision and survive the network failures users meet.
- * @boundary Real downloader and real filesystem; the download host is a local HTTP server used as the mirror.
+ * @boundary Real downloader and real filesystem; the download host is a local HTTP server used as the mirror. The fixed
+ * https addresses are reached through a local proxy that ends each tunnel in a local TLS server.
  */
 
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer as createTlsServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { afterEach, expect, it } from "vitest";
 import { downloadModel, forgetDownload, hubModelSpec, type ModelSpec } from "../../../../packages/embedder/src/downloader.ts";
 import { LocalEmbedProvider } from "../../../../packages/embedder/src/local-provider.ts";
+import { LOCAL_RERANK_MODEL } from "../../../../packages/embedder/src/local-reranker.ts";
 import { embeddingModelSpec, ensureModelDownloaded, isModelCached } from "../../../../packages/embedder/src/model-download.ts";
 
 const EMBEDDING_MODEL = "tss-deposium/pplx-embed-v1-0.6b-onnx-int8-standard";
@@ -30,12 +35,12 @@ function tempDir(): string {
 	return dir;
 }
 
-async function host(handle: (req: IncomingMessage, res: ServerResponse) => void): Promise<{ url: string; requests: string[] }> {
+async function host(handle: (req: IncomingMessage, res: ServerResponse) => void): Promise<{ url: string; requests: string[]; server: Server }> {
 	const requests: string[] = [];
 	const server = createServer((req, res) => { requests.push(req.url ?? ""); handle(req, res); });
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	cleanups.push(() => { server.closeAllConnections(); server.close(); });
-	return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, requests };
+	return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, requests, server };
 }
 
 it("fetches the pinned revision when the cache holds a complete download of another revision", async () => {
@@ -462,4 +467,239 @@ it("keeps a custom model's file list when its download is forgotten, so offline 
 	const offline = { cacheDir, offline: true };
 	const dir = await downloadModel(await hubModelSpec("test-org/custom", "r-forget", "q8", offline), offline);
 	expect(readFileSync(join(dir, "onnx/model_quantized.onnx")).equals(WEIGHTS)).toBe(true);
+}, 30_000);
+
+type Site = "refuses" | "drops" | ((req: IncomingMessage, res: ServerResponse) => void);
+interface Asked { url: string; range: string | undefined; auth: string | undefined }
+
+/** A key and certificate for the test's https hosts, made for this run and trusted by this process only. */
+function throwAwayCertificate(): { key: string; cert: string } {
+	const dir = tempDir();
+	const [key, cert] = [join(dir, "key.pem"), join(dir, "cert.pem")];
+	execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2",
+		"-subj", "/CN=sno-test", "-addext", "subjectAltName=DNS:huggingface.co,DNS:sno.ai,DNS:mirror.example", "-keyout", key, "-out", cert],
+		{ stdio: "ignore" });
+	return { key: readFileSync(key, "utf8"), cert: readFileSync(cert, "utf8") };
+}
+
+/**
+ * The https hosts as this process sees them: every connection goes to a local proxy, which refuses the tunnel, drops the
+ * connection, or ends it in a TLS server answering as that host. `connections` has every host asked for, `asked` every request.
+ */
+async function internet(sites: Record<string, Site>): Promise<{ connections: string[]; asked: Asked[] }> {
+	const connections: string[] = [];
+	const asked: Asked[] = [];
+	const certificate = throwAwayCertificate();
+	const trusted = getCACertificates("default");
+	setDefaultCACertificates([...trusted, certificate.cert]);
+	const tls = createTlsServer(certificate, (req, res) => {
+		const name = req.headers.host ?? "";
+		asked.push({ url: `https://${name}${req.url}`, range: req.headers.range, auth: req.headers.authorization });
+		const site = sites[name];
+		if (typeof site === "function") site(req, res);
+	});
+	const proxy = await host((_req, res) => { res.statusCode = 501; res.end(); });
+	proxy.server.on("connect", (req, socket) => {
+		connections.push(req.url ?? "");
+		cleanups.push(() => socket.destroy());
+		socket.on("error", () => {});
+		const site = sites[(req.url ?? "").replace(/:443$/, "")] ?? "refuses";
+		if (site === "refuses") { socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n"); return; }
+		socket.write("HTTP/1.1 200 Connection Established\r\n\r\n", () => { if (site === "drops") socket.destroy(); else tls.emit("connection", socket); });
+	});
+	const env = { HTTPS_PROXY: proxy.url, https_proxy: proxy.url, NO_PROXY: "", no_proxy: "", HF_TOKEN: "hf_test_token" };
+	const saved = Object.keys(env).map((key) => [key, process.env[key]] as const);
+	Object.assign(process.env, env);
+	cleanups.push(() => {
+		for (const [key, value] of saved) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+		setDefaultCACertificates(trusted);
+		tls.closeAllConnections();
+	});
+	return { connections, asked };
+}
+
+const PINNED: ModelSpec = { ...SMALL, pinned: true };
+const HUB_FILES = "https://huggingface.co/test-org/small-model/resolve/r1/";
+const MIRROR_FILES = "https://sno.ai/mirror/huggingface.co/test-org/small-model/resolve/r1/";
+const serve = (req: IncomingMessage, res: ServerResponse): void => serveRange(req, res, body(req.url), []);
+const notFound = (_req: IncomingMessage, res: ServerResponse): void => { res.statusCode = 404; res.end(); };
+/** A server error that asks to be tried again at once, so all five tries take no time. */
+const unavailable = (_req: IncomingMessage, res: ServerResponse): void => { res.writeHead(503, { "retry-after": "0" }); res.end(); };
+const urlAndRange = (asked: Asked[]): Array<[string, string | undefined]> => asked.map(({ url, range }) => [url, range]);
+
+/** Sends the first `count` bytes of the weights, waits until they are all in `part`, then breaks the connection. */
+function breakAfter(count: number, part: string, req: IncomingMessage, res: ServerResponse): void {
+	res.writeHead(200, { "content-length": String(WEIGHTS.length) });
+	res.write(WEIGHTS.subarray(0, count));
+	const poll = setInterval(() => {
+		if (statSync(part, { throwIfNoEntry: false })?.size !== count) return;
+		clearInterval(poll);
+		req.socket.destroy();
+	}, 20);
+	cleanups.push(() => clearInterval(poll));
+}
+
+it.each(["refuses", "drops"] as const)("takes every file of a pinned model from the mirror when huggingface.co %s the connection", async (failure) => {
+	const cacheDir = tempDir();
+	const net = await internet({ "huggingface.co": failure, "sno.ai": serve });
+	const dir = await downloadModel(PINNED, { cacheDir });
+	// One try at the hub for the first file; the second file asks the mirror first.
+	expect(net.connections).toEqual(["huggingface.co:443", "sno.ai:443", "sno.ai:443"]);
+	expect(urlAndRange(net.asked)).toEqual([[`${MIRROR_FILES}config.json`, undefined], [`${MIRROR_FILES}onnx/model.onnx`, undefined]]);
+	expect(readFileSync(join(dir, "config.json")).equals(CONFIG)).toBe(true);
+	expect(readFileSync(join(dir, "onnx/model.onnx")).equals(WEIGHTS)).toBe(true);
+	expect(existsSync(join(dir, ".complete"))).toBe(true);
+}, 30_000);
+
+it("asks the mirror for both shipped models at their pinned revisions", async () => {
+	const net = await internet({ "huggingface.co": "drops", "sno.ai": notFound });
+	await expect(ensureModelDownloaded({ cacheDir: tempDir() })).rejects.toThrow();
+	await expect(downloadModel(LOCAL_RERANK_MODEL, { cacheDir: tempDir() })).rejects.toThrow();
+	expect(net.asked.map((request) => request.url)).toEqual([
+		"https://sno.ai/mirror/huggingface.co/tss-deposium/pplx-embed-v1-0.6b-onnx-int8-standard/resolve/a18fdffe7480e6ea5643acb7757142b33838817a/config.json",
+		"https://sno.ai/mirror/huggingface.co/sno-lab/multilingual-reranker-small-int8/resolve/ce76796ae42628f54f501271aeac16df8ecc8a6f/config.json",
+	]);
+}, 60_000);
+
+it("switches to the mirror after one try of 15 seconds when huggingface.co accepts and never answers", async () => {
+	const cacheDir = tempDir();
+	const net = await internet({ "huggingface.co": () => {}, "sno.ai": serve });
+	const started = performance.now();
+	const dir = await downloadModel(PINNED, { cacheDir });
+	const elapsed = performance.now() - started;
+	expect(net.asked.map((request) => request.url)).toEqual([`${HUB_FILES}config.json`, `${MIRROR_FILES}config.json`, `${MIRROR_FILES}onnx/model.onnx`]);
+	expect(elapsed).toBeGreaterThanOrEqual(14_900);
+	expect(elapsed).toBeLessThan(20_000);
+	expect(readFileSync(join(dir, "onnx/model.onnx")).equals(WEIGHTS)).toBe(true);
+}, 45_000);
+
+it("continues a pinned file on the same host from the byte already on disk", async () => {
+	const cacheDir = tempDir();
+	const part = join(cacheDir, SMALL.id, SMALL.revision, "onnx/model.onnx.part");
+	let broken = false;
+	const net = await internet({
+		"huggingface.co": (req, res) => {
+			if (!req.url?.endsWith("model.onnx") || broken) { serve(req, res); return; }
+			broken = true;
+			breakAfter(120_000, part, req, res);
+		},
+		"sno.ai": serve,
+	});
+	const dir = await downloadModel(PINNED, { cacheDir });
+	expect(urlAndRange(net.asked)).toEqual([
+		[`${HUB_FILES}config.json`, undefined], [`${HUB_FILES}onnx/model.onnx`, undefined], [`${HUB_FILES}onnx/model.onnx`, "bytes=120000-"],
+	]);
+	expect(readFileSync(join(dir, "onnx/model.onnx")).equals(WEIGHTS)).toBe(true);
+}, 30_000);
+
+it("continues a file on the mirror from the byte huggingface.co stopped at", async () => {
+	const cacheDir = tempDir();
+	const part = join(cacheDir, SMALL.id, SMALL.revision, "onnx/model.onnx.part");
+	let broken = false;
+	const net = await internet({
+		"huggingface.co": (req, res) => {
+			if (!req.url?.endsWith("model.onnx")) { serve(req, res); return; }
+			// After the break the hub drops every request for the file.
+			if (broken) { req.socket.destroy(); return; }
+			broken = true;
+			breakAfter(120_000, part, req, res);
+		},
+		"sno.ai": serve,
+	});
+	const dir = await downloadModel(PINNED, { cacheDir });
+	expect(urlAndRange(net.asked)).toEqual([
+		[`${HUB_FILES}config.json`, undefined], [`${HUB_FILES}onnx/model.onnx`, undefined], [`${HUB_FILES}onnx/model.onnx`, "bytes=120000-"],
+		[`${MIRROR_FILES}onnx/model.onnx`, "bytes=120000-"],
+	]);
+	expect(readFileSync(join(dir, "onnx/model.onnx")).equals(WEIGHTS)).toBe(true);
+}, 30_000);
+
+it("throws away a mirror file with a wrong SHA-256 and loads it once more from zero", async () => {
+	const cacheDir = tempDir();
+	const wrong = Buffer.from(WEIGHTS).fill(0, 1000, 2000);
+	let answers = 0;
+	const net = await internet({
+		"huggingface.co": "drops",
+		"sno.ai": (req, res) => {
+			if (!req.url?.endsWith("model.onnx")) { serve(req, res); return; }
+			answers += 1;
+			serveRange(req, res, answers === 1 ? wrong : WEIGHTS, []);
+		},
+	});
+	const dir = await downloadModel(PINNED, { cacheDir });
+	expect(urlAndRange(net.asked)).toEqual([
+		[`${MIRROR_FILES}config.json`, undefined], [`${MIRROR_FILES}onnx/model.onnx`, undefined], [`${MIRROR_FILES}onnx/model.onnx`, undefined],
+	]);
+	expect(readFileSync(join(dir, "onnx/model.onnx")).equals(WEIGHTS)).toBe(true);
+}, 30_000);
+
+it("keeps the mirror's second download when its SHA-256 is wrong again, as with any other host", async () => {
+	const cacheDir = tempDir();
+	const corrupt = Buffer.from(WEIGHTS).fill(0, 1000, 2000);
+	const net = await internet({
+		"huggingface.co": "drops",
+		"sno.ai": (req, res) => serveRange(req, res, req.url?.endsWith("model.onnx") ? corrupt : body(req.url), []),
+	});
+	const dir = await downloadModel(PINNED, { cacheDir });
+	expect(net.connections).toEqual(["huggingface.co:443", "sno.ai:443", "sno.ai:443", "sno.ai:443"]);
+	expect(readFileSync(join(dir, "onnx/model.onnx")).equals(corrupt)).toBe(true);
+	expect(existsSync(join(dir, ".complete"))).toBe(true);
+}, 30_000);
+
+it("never keeps a mirror file of the wrong size", async () => {
+	const cacheDir = tempDir();
+	const tooLong = Buffer.concat([WEIGHTS, Buffer.from("extra")]);
+	await internet({
+		"huggingface.co": "drops",
+		"sno.ai": (req, res) => serveRange(req, res, req.url?.endsWith("model.onnx") ? tooLong : body(req.url), []),
+	});
+	await expect(downloadModel(PINNED, { cacheDir })).rejects.toThrow(/got 200005 bytes, expected 200000 \(https:\/\/sno\.ai\//);
+	const dir = join(cacheDir, SMALL.id, SMALL.revision);
+	expect(existsSync(join(dir, "onnx/model.onnx"))).toBe(false);
+	expect(existsSync(join(dir, ".complete"))).toBe(false);
+}, 45_000);
+
+it("names both hosts and both causes when neither has the file", async () => {
+	const net = await internet({ "huggingface.co": "drops", "sno.ai": notFound });
+	const error = await downloadModel(PINNED, { cacheDir: tempDir() }).then(() => undefined, (reason: unknown) => reason);
+	expect(String(error)).toMatch(/https:\/\/huggingface\.co\/ test-org\/small-model config\.json: .*socket disconnected.* after 1 attempt; https:\/\/sno\.ai\/mirror\/huggingface\.co\/ .*HTTP 404 \(https:\/\/sno\.ai\/mirror\/huggingface\.co\/test-org\/small-model\/resolve\/r1\/config\.json\) after 1 attempt$/);
+	expect(net.connections).toEqual(["huggingface.co:443", "sno.ai:443"]);
+}, 30_000);
+
+it("uses a mirror the user set alone, even while it fails", async () => {
+	const net = await internet({ "mirror.example": unavailable, "huggingface.co": serve, "sno.ai": serve });
+	await expect(downloadModel(PINNED, { cacheDir: tempDir(), mirror: "https://mirror.example" })).rejects.toThrow(/HTTP 503 .* after 5 attempts/);
+	expect(net.connections).toEqual(Array(5).fill("mirror.example:443"));
+}, 30_000);
+
+it("asks nobody for a pinned model while offline", async () => {
+	const net = await internet({ "huggingface.co": serve, "sno.ai": serve });
+	await expect(downloadModel(PINNED, { cacheDir: tempDir(), offline: true })).rejects.toThrow(/config\.json is not in .* and downloads are off/);
+	expect(net.connections).toEqual([]);
+}, 30_000);
+
+it("does not take a pinned file from the mirror when huggingface.co answers 404", async () => {
+	const net = await internet({ "huggingface.co": notFound, "sno.ai": serve });
+	await expect(downloadModel(PINNED, { cacheDir: tempDir() })).rejects.toThrow(/HTTP 404 \(https:\/\/huggingface\.co\/.* after 1 attempt$/);
+	expect(net.connections).toEqual(["huggingface.co:443"]);
+}, 30_000);
+
+it("asks the mirror for a pinned model only, and never sends it the Hugging Face token", async () => {
+	const tree = [{ type: "file", path: "config.json", size: CONFIG.length, lfs: { oid: sha(CONFIG) } },
+		{ type: "file", path: "onnx/model_quantized.onnx", size: WEIGHTS.length, lfs: { oid: sha(WEIGHTS) } }];
+	const net = await internet({
+		"huggingface.co": (req, res) => { if (req.url?.startsWith("/api/models/")) res.end(JSON.stringify(tree)); else unavailable(req, res); },
+		"sno.ai": serve,
+	});
+	const custom = await hubModelSpec("test-org/custom", "r1", "q8", { cacheDir: tempDir() });
+	await expect(downloadModel(custom, { cacheDir: tempDir() })).rejects.toThrow(/HTTP 503 .* after 5 attempts/);
+	expect(net.connections).toEqual(Array(6).fill("huggingface.co:443"));
+
+	// The same hub failure sends a pinned model to the mirror; the hub got the token, the mirror did not.
+	net.asked.length = 0;
+	await downloadModel(PINNED, { cacheDir: tempDir() });
+	expect(net.asked.map(({ url, auth }) => [url, auth])).toEqual([
+		...Array(5).fill([`${HUB_FILES}config.json`, "Bearer hf_test_token"]),
+		[`${MIRROR_FILES}config.json`, undefined], [`${MIRROR_FILES}onnx/model.onnx`, undefined],
+	]);
 }, 30_000);

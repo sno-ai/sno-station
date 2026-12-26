@@ -22,6 +22,7 @@ import termios
 import tty
 
 logger = logging.getLogger("reach-terminal")
+USER_PATH = os.path.join(os.path.dirname(__file__), "reach-user-path")
 
 
 def request(path: str, text: str | None = None) -> None:
@@ -182,6 +183,7 @@ def relay_io(master: int, listener: socket.socket) -> None:
 def run(command: list[str]) -> int:
     if not command:
         raise ValueError("terminal needs a command after --")
+    user_path = os.fsdecode(subprocess.check_output([USER_PATH, command[0]], timeout=5))
     original = termios.tcgetattr(0) if os.isatty(0) else None
     # Keep the Unix socket below macOS's sockaddr_un path limit, regardless of TMPDIR.
     with tempfile.TemporaryDirectory(prefix="sno-reach-", dir="/tmp") as directory:
@@ -193,6 +195,7 @@ def run(command: list[str]) -> int:
             if pid == 0:
                 listener.close()
                 os.environ["SNO_REACH_TERMINAL_SOCKET"] = path
+                os.environ["PATH"] = user_path
                 try:
                     os.execvpe(command[0], command, os.environ)
                 except OSError as error:
