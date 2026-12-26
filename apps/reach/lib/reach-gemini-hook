@@ -24,6 +24,9 @@ trap 'printf "%s\n" "$answer"; exit 0' EXIT
 input="$(cat)"
 [[ "$event" == prompt ]] || { log "unknown event '$event'; expected prompt"; exit 0; }
 address="${SNO_REACH_ADDR:-}"
+# shellcheck source=reach-host.sh
+source "$release/lib/reach-host.sh"
+reach_normalize_address address 2>/dev/null || true
 [[ -n "$address" && -d "$root/$address" ]] || exit 0
 conversation="$(jq -r '.conversationId // empty' <<<"$input")"
 # agy calls the hook before every model call of a turn; only the first of a user message reminds.
