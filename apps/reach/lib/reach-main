@@ -45,7 +45,7 @@ check_prerequisites() {
     done
     ((missing == 0)) || exit 69
 }
-check_prerequisites
+[[ "${1-}" == host ]] || check_prerequisites
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)"
 readonly SCRIPT_DIR
@@ -106,7 +106,7 @@ die() {
 
 usage() {
     printf 'usage: sno reach <verb> [options]\n'
-    printf '%s\n' 'pair spawn terminal terminal-info network peer register unregister seats call watch ring send reply inbox wait dismiss log state flush init rebind doctor export lint remind whoami pickup rewake notify sent'
+    printf '%s\n' 'pair spawn terminal terminal-info network peer register unregister seats call watch ring send reply inbox wait dismiss log state flush init rebind doctor export lint remind host whoami pickup rewake notify sent'
     if (($#)); then exit "$1"; else exit 64; fi
 }
 
@@ -152,7 +152,7 @@ remote_program_literal() {
     printf 'reach_machine_id() {\n'
     cat "$REPO_ROOT/lib/reach-machine-id"
     printf '\n}\n'
-    declare -f take_winner typed_time ensure_notice_seat since_mark
+    declare -f take_winner typed_time ensure_notice_seat since_mark reach_normalize_host reach_host
     cat <<'SNO_REACH_REMOTE_PROGRAM'
 set -eu
 LC_ALL=C
@@ -393,7 +393,7 @@ prepare_target() {
     safe_root "$root_value" || remote_error 65 PATH-UNSAFE
     valid_address "$address_value" || remote_error 64 INVALID-ADDRESS
     if [ "${SNO_REACH_AUTHORIZED_HOSTS+x}" = x ]; then
-        receiver_host=$(hostname | tr '[:upper:]' '[:lower:]') || remote_error 74 IO
+        receiver_host=$(reach_host) || remote_error 74 IO
         [ "${address_value##*@}" = "$receiver_host" ] || remote_error 65 OPERATION-NOT-AUTHORIZED
     fi
     target_path=$root_value/$address_value
@@ -967,7 +967,7 @@ execute_fixed_request() {
     local -a output_lines=() deadline=()
     [[ -z "${4:-}" ]] || deadline=(timeout --foreground --signal=TERM --kill-after=5 "$4")
 
-    local_host="$(hostname | tr '[:upper:]' '[:lower:]')" ||
+    local_host="$(reach_host)" ||
         die 74 'could not determine the local host'
     literal="$(remote_program_literal)"
     set +e
@@ -1014,6 +1014,12 @@ parse_init_options() {
             *) die 64 "unknown init option: $1" ;;
         esac
     done
+    if [[ "$CALLER" == *@?* ]]; then
+        local normalized
+        normalized="${CALLER%@*}@$(reach_normalize_host "${CALLER##*@}")" || die 74 'could not normalize the host in --as'
+        # Keep the original input in the diagnostic for any other address error.
+        [[ "$normalized" =~ $ADDRESS_RE ]] && CALLER="$normalized"
+    fi
     [[ -n "$CALLER" ]] || CALLER="$(printenv SNO_REACH_ADDR || true)"
     validate_address "$CALLER"
     [[ "$NAME" =~ $NAME_RE ]] || die 64 '--name must be nonempty display text without control characters or <>, characters'
@@ -1626,13 +1632,13 @@ preflight_strict_recipient_registry() {
     extract_recipients "$message" "$recipient_file"
     while IFS= read -r recipient; do
         if [[ "${recipient%@*}" == developer.human ]]; then
-            if [[ "${recipient##*@}" == "$(hostname | tr '[:upper:]' '[:lower:]')" ]]; then
+            if [[ "${recipient##*@}" == "$(reach_host)" ]]; then
                 ensure_notice_seat "$root" "$recipient" Developer ||
                     die 74 "create developer mailbox $recipient: initialization failed"
             fi
             continue
         fi
-        if [[ "${recipient##*@}" == "$(hostname | tr '[:upper:]' '[:lower:]')" ]]; then
+        if [[ "${recipient##*@}" == "$(reach_host)" ]]; then
             require_safe_caller_dir "$root" "$recipient" >/dev/null
         else
             # Configured peers can be offline; delivery checks identity after saving the outbox.
@@ -1654,7 +1660,7 @@ preflight_recipient_reachability() {
     maddr -a -h to: "$message" >"$recipient_file" || die 65 'cannot parse To recipients'
     while IFS= read -r recipient; do
         [[ "${recipient%@*}" != developer.human ]] || continue
-        if [[ "${recipient##*@}" != "$(hostname | tr '[:upper:]' '[:lower:]')" ]]; then
+        if [[ "${recipient##*@}" != "$(reach_host)" ]]; then
             [[ ! -e "$root/network/peers/${recipient##*@}.json" ]] || continue
             wire="$TEMP_DIR/preflight-reachability"
             printf 'SNO-REACH-REMOTE/1\nPREFLIGHT\n' >"$wire"
@@ -3121,7 +3127,7 @@ claim_acceptance() {
     [[ "$to" == *$'\n'* ]] || return 0
     id="$(mhdr -h message-id "$source")"
     author="$(maddr -a -h from: "$source")"
-    if [[ "${author##*@}" == "$(hostname | tr '[:upper:]' '[:lower:]')" ]]; then
+    if [[ "${author##*@}" == "$(reach_host)" ]]; then
         winner="$(take_winner "$root/$author" "$id" "$caller" 2>&1)" || {
             reach_failure "$root" 'confirm taker' "$id" "waiting for confirmation: $winner"
             return 75
@@ -4524,7 +4530,7 @@ run_call() {
     if [[ -f "$record" ]]; then
         IFS=$'\t' read -r channel harness < <(jq -r '[.channel, (.harness // "")] | @tsv' "$record")
     fi
-    if [[ "$raw" == no && ( "${address##*@}" != "$(hostname | tr '[:upper:]' '[:lower:]')" ||
+    if [[ "$raw" == no && ( "${address##*@}" != "$(reach_host)" ||
         "$channel" == terminal || ( "$channel" == orca && "$harness" != opencode ) || "$channel" == cursor ) ]]; then
         output="$("$REPO_ROOT/lib/reach-call-mail" "$address" "$text" "$limit" "$every" "$expect")" || rc=$?
     else
@@ -4610,7 +4616,7 @@ ring_card() {
     sender="${SNO_REACH_ADDR:-$recipient}"
     validate_address "$sender"
     started="$EPOCHREALTIME"
-    if [[ "${recipient##*@}" != "$(hostname | tr '[:upper:]' '[:lower:]')" ]]; then
+    if [[ "${recipient##*@}" != "$(reach_host)" ]]; then
         make_temp_dir
         output="$(ring_remote "$root" "$sender" "$recipient" 25)" || rc=$?
     else
@@ -4638,6 +4644,8 @@ run_remind() {
     if ((rc)); then printf 'reach: remind could not read work state (exit %s)\n' "$rc" >&2; return "$rc"; fi
 }
 
+# shellcheck source=reach-host.sh
+source "$SCRIPT_DIR/reach-host.sh"
 # shellcheck source=reach-notify
 source "$REPO_ROOT/lib/reach-notify"
 # shellcheck source=reach-agent-identity.sh
@@ -4653,6 +4661,10 @@ verb="$1"
 shift
 case "$verb" in
     --help|-h) usage 0 ;;
+    host)
+        (($# == 0)) || die 64 'usage: sno reach host'
+        reach_host
+        exit 0 ;;
     --version)
         (($# == 0)) || usage
         [[ -r "$REPO_ROOT/VERSION" ]] || die 66 "VERSION is unavailable: $REPO_ROOT/VERSION"
