@@ -27,6 +27,8 @@ export interface ModelFile {
 }
 
 export interface ModelSpec {
+	/** Only the two manifests shipped in code, never hashes from a hub listing. */
+	readonly pinned?: true;
 	readonly id: string;
 	readonly revision: string;
 	readonly files: readonly ModelFile[];
@@ -41,6 +43,8 @@ export interface DownloadOptions {
 }
 
 const HUB = "https://huggingface.co/";
+const MIRROR = "https://sno.ai/mirror/huggingface.co/";
+const RESPONSE_MS = 15_000;
 const HUB_HOSTS = new Set(["huggingface.co", "hf.co"]);
 const MARKER = ".complete";
 const MAX_REDIRECTS = 5;
@@ -125,7 +129,8 @@ async function fetchModel(spec: ModelSpec, options: DownloadOptions, dir: string
 		// Another process may have finished it while this one waited.
 		if (isDownloaded(options.cacheDir, spec)) return dir;
 		const started = performance.now();
-		const host = hostOf(options.mirror);
+		let host = hostOf(options.mirror);
+		const automatic = spec.pinned === true && !options.mirror?.trim() && spec.files.every((file) => file.sha256);
 		log.info("model download started", { model: spec.id, revision: spec.revision, cache_dir: dir }, {
 			event_name: "embedder.downloader.started", file: "packages/embedder/src/downloader.ts",
 			function: "fetchModel", site_id: "embedder.downloader.started",
@@ -142,7 +147,7 @@ async function fetchModel(spec: ModelSpec, options: DownloadOptions, dir: string
 			if (present && (options.offline || (await hashCheck(target, file)).ok)) continue;
 			if (options.offline) throw new Error(`${spec.id}@${spec.revision.slice(0, 12)}: ${file.path} is not in ${dir} and downloads are off`);
 			// The working file stays until its replacement is complete: the rename replaces it in one step.
-			await fetchFile(spec, `${host}${spec.id}/resolve/${encodeURIComponent(spec.revision)}/${file.path}`, target, file);
+			host = await fetchFile(spec, file, target, host, automatic);
 		}
 		writeFileSync(join(dir, MARKER), JSON.stringify({ model: spec.id, revision: spec.revision, files: spec.files,
 			completedAt: new Date().toISOString() }));
@@ -264,23 +269,49 @@ function hostOf(mirror: string | undefined): string {
 	return host.endsWith("/") ? host : `${host}/`;
 }
 
-async function fetchFile(spec: ModelSpec, url: string, target: string, file: ModelFile): Promise<void> {
+async function fetchFile(spec: ModelSpec, file: ModelFile, target: string, host: string, automatic: boolean): Promise<string> {
 	mkdirSync(dirname(target), { recursive: true });
-	// A part file survives a failed try and a killed process; the next request resumes it.
+	// Both hosts resume the same part, even after a process restart.
 	const part = `${target}.part`;
-	let mismatches = 0;
-	return withRetries(`${spec.id} ${file.path}`, async () => {
-		if ((statSync(part, { throwIfNoEntry: false })?.size ?? 0) < file.size) await get(url, part);
+	let restarted = false;
+	const attempt = async (source: string): Promise<string> => {
+		const url = `${source}${spec.id}/resolve/${encodeURIComponent(spec.revision)}/${file.path}`;
+		if ((statSync(part, { throwIfNoEntry: false })?.size ?? 0) < file.size) await get(url, part, automatic ? source : undefined);
 		const size = statSync(part).size;
 		if (size > file.size) rmSync(part, { force: true });
-		if (size !== file.size) throw new Error(`got ${size} bytes, expected ${file.size} (${url})`);
+		if (size !== file.size) throw new TransferError(`got ${size} bytes, expected ${file.size} (${url})`);
 		const check = await hashCheck(part, file);
-		if (!check.ok && ++mismatches === 1) {
+		if (!check.ok && !restarted) {
+			restarted = true;
 			rmSync(part, { force: true });
+			// A corrupt prefix can first be detected on the last network attempt.
+			if (automatic) return attempt(source);
 			throw new Error(`content does not match its SHA-256 (${url})`);
 		}
 		renameSync(part, target);
-	});
+		return source;
+	};
+	const download = (source: string) => withRetries(`${spec.id} ${file.path}`, () => attempt(source));
+	try {
+		return await download(host);
+	} catch (first) {
+		if (!automatic || !(first instanceof Error) || !canSwitch(first.cause, host)) throw first;
+		const other = host === HUB ? MIRROR : HUB;
+		try {
+			return await download(other);
+		} catch (second) {
+			throw new AggregateError([first, second], `${host} ${first.message}; ${other} ${String(second)}`);
+		}
+	}
+}
+
+class TransferError extends Error {}
+class NoResponse extends TransferError {}
+
+function canSwitch(error: unknown, host: string): boolean {
+	if (error instanceof HttpError) return host === MIRROR || error.retryable;
+	return error instanceof TransferError || (error instanceof Error && "code" in error &&
+		["ECONNRESET", "ETIMEDOUT", "EPIPE", "ERR_STREAM_PREMATURE_CLOSE"].includes(String(error.code)));
 }
 
 /**
@@ -327,15 +358,17 @@ async function withRetries<T>(label: string, attemptOnce: () => Promise<T>): Pro
 }
 
 class HttpError extends Error {
-	constructor(readonly status: number, readonly retryAfterMs: number | undefined, url: string) {
+	constructor(readonly status: number, readonly retryAfterMs: number | undefined, url: string,
+		readonly retryable = status === 408 || status === 429 || status >= 500) {
 		super(`HTTP ${status} (${url})`);
 	}
 }
 
 /** Milliseconds before the next try, or undefined when another try cannot help (404, 401, 403 and other 4xx). */
 function retryDelay(error: unknown, attempt: number): number | undefined {
+	if (error instanceof NoResponse) return undefined;
 	if (error instanceof HttpError) {
-		if (error.status !== 408 && error.status !== 429 && error.status < 500) return undefined;
+		if (!error.retryable) return undefined;
 		if (error.retryAfterMs !== undefined) return Math.min(error.retryAfterMs, RETRY_AFTER_CAP_MS);
 	}
 	return 1000 * 2 ** (attempt - 1);
@@ -350,7 +383,7 @@ function retryAfterMs(header: string | undefined): number | undefined {
 }
 
 /** The response to `url` after redirects. A socket silent for STALL_MS errors the request and its response. */
-function open(url: string, headers: Record<string, string>, redirects = 0): Promise<http.IncomingMessage> {
+function open(url: string, headers: Record<string, string>, automatic = false, redirects = 0): Promise<http.IncomingMessage> {
 	return new Promise((resolvePromise, reject) => {
 		const client = url.startsWith("https:") ? https : http;
 		// HTTP(S)_PROXY and NO_PROXY apply to this request only. `proxyEnv` exists from Node 22.21 and 24.5;
@@ -360,22 +393,31 @@ function open(url: string, headers: Record<string, string>, redirects = 0): Prom
 		const token = HUB_HOSTS.has(new URL(url).hostname) ? (process.env["HF_TOKEN"] ?? process.env["HF_ACCESS_TOKEN"]) : undefined;
 		const auth = token ? { authorization: `Bearer ${token}` } : {};
 		const request = client.get(url, { agent, headers: { "user-agent": "sno-station", ...auth, ...headers } }, (response) => {
+			clearTimeout(timer);
 			const location = response.headers.location;
 			const status = response.statusCode ?? 0;
 			if (status < 300 || status >= 400 || !location) return resolvePromise(response);
 			response.resume();
 			if (redirects >= MAX_REDIRECTS) return reject(new Error(`too many redirects (${url})`));
-			open(new URL(location, url).toString(), headers, redirects + 1).then(resolvePromise, reject);
+			open(new URL(location, url).toString(), headers, automatic, redirects + 1).then(resolvePromise, reject);
 		});
-		request.setTimeout(STALL_MS, () => request.destroy(new Error(`no data for ${STALL_MS / 1000} s (${url})`)));
-		request.on("error", reject);
+		// Socket inactivity alone does not cover DNS or a connection that never opens.
+		const timer = automatic ? setTimeout(() => {
+			reject(new NoResponse(`no response for ${RESPONSE_MS / 1000} s (${url})`));
+			request.destroy();
+		}, RESPONSE_MS) : undefined;
+		request.setTimeout(STALL_MS, () => request.destroy(new TransferError(`no data for ${STALL_MS / 1000} s (${url})`)));
+		request.on("error", (error) => {
+			clearTimeout(timer);
+			reject(automatic ? new NoResponse(error.message, { cause: error }) : error);
+		});
 	});
 }
 
 /** Streams one URL into `part`, resuming after the bytes already there. */
-async function get(url: string, part: string): Promise<void> {
+async function get(url: string, part: string, source?: string): Promise<void> {
 	const start = statSync(part, { throwIfNoEntry: false })?.size ?? 0;
-	const response = await open(url, start > 0 ? { range: `bytes=${start}-` } : {});
+	const response = await open(url, start > 0 ? { range: `bytes=${start}-` } : {}, source !== undefined);
 	const status = response.statusCode ?? 0;
 	const resumed = status === 206 && response.headers["content-range"]?.startsWith(`bytes ${start}-`) === true;
 	if (status === 416 || (status === 206 && !resumed)) {
@@ -385,11 +427,22 @@ async function get(url: string, part: string): Promise<void> {
 		throw new Error(`HTTP ${status}: the host did not resume at byte ${start} (${url})`);
 	}
 	if (status !== 200 && status !== 206) {
+		const retryable = source === MIRROR && status === 424 ? await mirrorRetryable(response) : undefined;
 		response.resume();
-		throw new HttpError(status, retryAfterMs(response.headers["retry-after"]), url);
+		throw new HttpError(status, retryAfterMs(response.headers["retry-after"]), url, retryable);
 	}
 	// Closes the file and the response on either side's error.
 	await pipeline(response, createWriteStream(part, { flags: resumed ? "a" : "w" }));
+}
+
+async function mirrorRetryable(response: http.IncomingMessage): Promise<boolean> {
+	const body = await readText(response);
+	try {
+		const value: unknown = JSON.parse(body);
+		return typeof value === "object" && value !== null && "retryable" in value && value.retryable === true;
+	} catch {
+		return false;
+	}
 }
 
 async function getText(url: string): Promise<string> {
@@ -398,6 +451,10 @@ async function getText(url: string): Promise<string> {
 		response.resume();
 		throw new HttpError(response.statusCode ?? 0, retryAfterMs(response.headers["retry-after"]), url);
 	}
+	return readText(response);
+}
+
+async function readText(response: http.IncomingMessage): Promise<string> {
 	let text = "";
 	for await (const chunk of response) text += String(chunk);
 	return text;
