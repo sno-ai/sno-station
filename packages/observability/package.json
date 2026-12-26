@@ -26,7 +26,7 @@
 		"package.json"
 	],
 	"scripts": {
-		"build": "npm run build --workspace @snoai/common-core && tsc -p tsconfig.json",
+		"build": "npm run build --workspace @snoai/common-core --workspace @snoai/utils && tsc -p tsconfig.json",
 		"prepack": "npm run build",
 		"typecheck": "tsc --noEmit",
 		"lint": "biome check src/",
@@ -42,7 +42,7 @@
 	"dependencies": {
 		"@snoai/utils": "^1.1.0",
 		"@snoai/common-core": "^1.1.0",
-		"better-sqlite3": "^13.0.3",
+		"better-sqlite3": "13.0.3",
 		"js-tiktoken": "^1.0.0",
 		"zod": "^4.5.4"
 	},
