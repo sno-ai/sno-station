@@ -1,11 +1,11 @@
 import { performance } from "node:perf_hooks";
-import { getSnoProfileDir } from "@snoai/observability";
 import {
 	appendObserveLedgerRows,
 	CODING_SKIN_SESSION_QUERY,
 	createObserveHasher,
 	loadedFilesAtStart,
 	observeAgentEvent,
+	getSnoProfileDir,
 } from "@snoai/memory/coding-skin";
 import { z } from "zod";
 import { readCaptureSettings, readRecallSettings } from "./settings.js";

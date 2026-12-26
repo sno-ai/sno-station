@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { createSnoObserve } from "@snoai/observability";
 import { getSettingsPath } from "../src/contract/profile";
+export { detectProjectId, getSnoProfileDir } from "@snoai/observability";
 export { loadedFilesAtStart } from "./loaded-files";
 
 export { observeAgentEvent, readAgentView, compactAgentView, statusLines, markAgentResultSeen, agentProcessIdentity,
