@@ -82,6 +82,8 @@ It returns an address such as `reviewer.agent@desktop`. Join your other
 conversation too, with its own name. Use the exact returned addresses;
 Reach may add a suffix if a name is already taken.
 
+`sno reach host` prints the name to use after `@` in addresses on this computer.
+
 In the second conversation, try:
 
 ```text
