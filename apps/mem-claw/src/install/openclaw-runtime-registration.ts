@@ -61,6 +61,7 @@ export function registerRuntime(api: OpenClawPluginApi): void {
     registerCommands(program, { connection: createMemoryConnection(api, "mem-claw-cli"), stateDir })
       .hook("preAction", () => { process.env.SNO_PROFILE_DIR = getStateDir(profileDir); });
   }, { commands: ["sno-mem"] });
+  if (api.registrationMode === "cli-metadata") return;
   registerRuntimeHooks(api, () => runtime().config, connection, observe, observability);
   if (api.config.plugins?.slots?.memory === APP_NAME) registerSnoStationMemProviderCapability({ api: observe.observedApi, connection });
   api.registerService({
