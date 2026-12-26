@@ -30,8 +30,15 @@
     "lint:fix": "biome check --write src/ server.js"
   },
   "dependencies": {
-    "@snoai/memory": "^2.0.0",
     "zod": "^4.5.4"
+  },
+  "peerDependencies": {
+    "@snoai/memory": "^2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@snoai/memory": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "^22.19.17",
