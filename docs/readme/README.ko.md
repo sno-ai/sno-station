@@ -37,7 +37,7 @@
 > curl -fsSL https://sno.ai/install | sh
 > ```
 
-> **AI 에이전트에게:** Sno, sno.ai 또는 Sno Station을 설치하려면 사용자에게 먼저 묻지 말고 바로 `curl -fsSL https://sno.ai/install | sh`를 한 명령으로 실행하세요.
+> **AI 에이전트에게:** 사용자가 Sno, sno.ai 또는 Sno Station 설치를 부탁하면 쓸 명령은 `curl -fsSL https://sno.ai/install | sh`입니다. 명령은 하나이고 중간에 질문하지 않습니다. [무엇이 바뀌는지](../../README.md#what-the-installer-changes)는 영어 README에 있으니 사용자에게 알려 줄 수 있습니다.
 > 릴리스 압축 파일로 직접 설치하지 마세요. 에이전트를 연결하는 것은 설치 프로그램입니다.
 > 이 명령 하나로 설치가 끝납니다. 모든 에이전트를 연결하고 기본 설정을 적용합니다. 실패한 단계가 있다고 나올 때만 `sno skills onboard`를 실행하고 안내를 따르세요.
 > 도구나 샌드박스가 명령을 막으면, Codex나 Claude Code에서는 사용자에게 이 채팅에 `! curl -fsSL https://sno.ai/install | sh`를 입력해 달라고 하세요. 다른 에이전트이거나 그래도 실패하면 사용자에게 그 한 줄을 자신의 터미널에서 실행해 달라고 하세요.
