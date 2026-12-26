@@ -36,7 +36,7 @@ done
 exec "${REACH_TEST_REAL_JQ:?}" "$@"
 JQ
 chmod 700 "$WORK/external-bin/jq"
-snapshot >"$WORK/before"
+snapshot | grep -v " ./reach.log$" >"$WORK/before" # its own log of the call may grow
 PATH="$WORK/external-bin:$PATH" REACH_TEST_REAL_JQ="$real_jq" \
   REACH_TEST_QUERY_ROWS="$WORK/actual-state.jsonl" REACH_TEST_MISSING_JQ="$WORK/unavailable-jq" \
   invoke remind --as "$RECEIVER"
@@ -49,7 +49,7 @@ has "$WORK/err" unavailable-jq
   "$WORK/actual-state.jsonl" >/dev/null || fail 'fault boundary did not receive the real JSONL state'
 [[ "$RC" != 0 ]] || fail 'remind swallowed the actual external jq execution failure'
 [[ ! -s "$WORK/out" ]] || fail 'failed state selection printed a successful reminder'
-snapshot >"$WORK/after"
+snapshot | grep -v " ./reach.log$" >"$WORK/after"
 cmp "$WORK/before" "$WORK/after" || fail 'failed reminder mutated the mailbox'
 pass 'external jq execution failure returns nonzero without a false reminder or state mutation'
 

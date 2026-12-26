@@ -4635,12 +4635,27 @@ ring_card() {
 
 run_remind() {
     parse_as_only "$@"
-    require_local_reader_address "$(mailbox_root)" "$CALLER"
-    local rc=0 remaining started
+    local rc=0 remaining started root dir missing=no
+    root="$(mailbox_root)"
+    [[ "$root" == /* ]] || die 65 "state root is unsafe: $root"
+    [[ -e "$root" || -L "$root" ]] || return 0
+    [[ -d "$root" && ! -L "$root" && -O "$root" && -r "$root" && -x "$root" &&
+        "$(stat -c %a -- "$root")" == *[0145] ]] || die 65 "state root is unsafe: $root"
+    # init creates these directories. A missing one must not hide an unsafe sibling.
+    for dir in "$root/$CALLER" "$root/$CALLER"/{tmp,new,cur}; do
+        if [[ ! -e "$dir" && ! -L "$dir" ]]; then
+            missing=yes
+        else
+            [[ -d "$dir" && ! -L "$dir" && -O "$dir" && -r "$dir" && -x "$dir" ]] ||
+                die 65 "unsafe Maildir component: $dir"
+        fi
+    done
+    [[ "$missing" == no ]] || return 0
+    require_local_reader_address "$root" "$CALLER"
     remaining="$(awk -v start="$REACH_STARTED" -v now="$EPOCHREALTIME" 'BEGIN {left=4.9-(now-start); if(left<=0) exit 1; printf "%.3f",left}')" || die 75 'remind whole-command deadline exceeded before read'
     started="$EPOCHREALTIME"
     timeout --foreground --signal=KILL "$remaining" "$REPO_ROOT/lib/reach-remind" "$CALLER" || rc=$?
-    observe_message "$(mailbox_root)" remind "$CALLER" "$CALLER" "$rc" "$started"
+    observe_message "$root" remind "$CALLER" "$CALLER" "$rc" "$started"
     if ((rc)); then printf 'reach: remind could not read work state (exit %s)\n' "$rc" >&2; return "$rc"; fi
 }
 
