@@ -12,6 +12,10 @@ while [[ ! -f "$record" ]]; do
     ((SECONDS < deadline)) || { printf 'reach: spawn registration never arrived\n' >&2; exit 75; }
     sleep 0.1
 done
+runtime="$kind"
+[[ "$kind" != cursor ]] || runtime=cursor-agent
+if [[ "$kind" == agy ]]; then settings="$(jq -nc --arg dir "$PWD" '{trustedWorkspaces: [$dir]}')"; fi
+PATH="$("${BASH_SOURCE[0]%/*}/reach-user-path" "$runtime")"
 case "$kind" in
     codex)
         [[ -z "$model" ]] || model_args=(-m "$model")
@@ -31,7 +35,7 @@ case "$kind" in
     # Gemini's two runtimes; a trusted workspace keeps the folder-trust question from holding the seat.
     agy)
         [[ -z "$model" ]] || model_args=(--model "$model")
-        exec agy --dangerously-skip-permissions --settings "$(jq -nc --arg dir "$PWD" '{trustedWorkspaces: [$dir]}')" \
+        exec agy --dangerously-skip-permissions --settings "$settings" \
             "${model_args[@]}" -i "$context" ;;
     gemini)
         [[ -z "$model" ]] || model_args=(--model "$model")

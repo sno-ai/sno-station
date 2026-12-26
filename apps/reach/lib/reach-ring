@@ -181,6 +181,7 @@ ring_terminal() {
 ring_acp() {
     local root="$1" recipient="$2" sender="$3" message_id="$4" record="$5"
     local handle agent cwd name identity inventory session_id output line read_command
+    local -a acpx
     handle="$(jq -r '.handle // empty' "$record")"
     identity="$(jq -r 'select(.identity.kind == "acp-session") | .identity.value' "$record")"
     if [[ ! "$handle" =~ ^acp-([a-zA-Z0-9][a-zA-Z0-9_-]*):(/[^:[:cntrl:]]*):([^:[:space:]]+)$ ]]; then
@@ -196,7 +197,8 @@ ring_acp() {
         emit "$root" "$recipient" "$sender" "$message_id" failed "acpx is missing; session $name cannot be rung"
         return
     fi
-    if ! inventory="$(timeout --foreground -k 2 10 acpx --cwd "$cwd" --format json "$agent" sessions list --local 2>/dev/null)" ||
+    acpx=(env PATH="$("$REPOSITORY/lib/reach-user-path" acpx)" acpx)
+    if ! inventory="$(timeout --foreground -k 2 10 "${acpx[@]}" --cwd "$cwd" --format json "$agent" sessions list --local 2>/dev/null)" ||
        ! jq -e 'type == "array"' <<<"$inventory" >/dev/null 2>&1; then
         emit "$root" "$recipient" "$sender" "$message_id" failed "cannot inspect ACP session $name"
         return
@@ -212,7 +214,7 @@ ring_acp() {
     printf -v read_command 'SNO_REACH_ROOT=%q sno reach inbox --as %q' \
         "$root" "$recipient"
     line="$DOORBELL_TOKEN Guide: $REPOSITORY/guide/agent-reach.md. State: $root. Seat: $recipient. You have unanswered local agent mail as '$recipient'. Read Message-ID $message_id using: $read_command . Read the exact file that command returns."
-    if ! output="$(printf '%s\n' "$line" | timeout --foreground -k 2 20 acpx --cwd "$cwd" --approve-all \
+    if ! output="$(printf '%s\n' "$line" | timeout --foreground -k 2 20 "${acpx[@]}" --cwd "$cwd" --approve-all \
         --format json --timeout 15 "$agent" prompt -s "$name" --no-wait --file - 2>/dev/null)" ||
        ! jq -se --arg id "$session_id" 'length == 1 and .[0].action == "prompt_queued" and
            .[0].acpxRecordId == $id and (.[0].requestId | type == "string" and length > 0)' \
