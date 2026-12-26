@@ -7,6 +7,8 @@ developer="developer.human@$HOST"
 mkdir -p "$SNO_PROFILE_DIR/station/agents"
 cat >"$WORK/notify-send" <<'SH'
 #!/bin/bash
+sleep "${NOTICE_DELAY:-0}"
+[[ -z "${NOTICE_FAILS:-}" ]] || exit 9
 printf '%s\n' "$2" >>"$NOTICE_OUTPUT"
 SH
 chmod +x "$WORK/notify-send"
@@ -26,12 +28,12 @@ for ((i=0; i<40; i++)); do
 done
 has "$NOTICE_OUTPUT" "[QUESTION] developer@$HOST"
 reach notify --type routine --subject 'background bookkeeping'
-reach notify --type approval --subject 'approval needed' --session abc
-for ((i=0; i<40; i++)); do
-    grep -Fq '[APPROVAL] approval needed' "$NOTICE_OUTPUT" && break
-    sleep .1
-done
+# systemd ends every process of a oneshot service when its command returns, so the notice must be out by then.
+NOTICE_DELAY=1 reach notify --type approval --subject 'approval needed' --session abc
 has "$NOTICE_OUTPUT" '[APPROVAL] approval needed'
+NOTICE_FAILS=1 reach notify --type failure --subject 'the notice program is broken' ||
+    fail 'a notice that cannot be shown made notify fail'
+grep -Fqr 'the notice program is broken' "$STATE/$developer/new" || fail 'the card was not kept when its notice failed'
 ! grep -Fq 'background bookkeeping' "$NOTICE_OUTPUT"
 [[ "$(grep -Fc "[QUESTION] developer@$HOST" "$NOTICE_OUTPUT")" == 1 ]]
 approval="$(grep -Flx 'X-Session: abc' "$STATE/$developer"/new/*)"
