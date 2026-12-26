@@ -1,7 +1,7 @@
 /** @file simple-tokenizer-path.ts
  * @purpose Resolve the bundled `simple-tokenizer` SQLite extension binary +
  *          jieba dictionary path for the current platform.
- * @boundary Path resolution only; loading happens in `connection.ts`.
+ * @boundary Loads the extension and dictionary for each SQLite connection.
  *
  * Layout produced by `scripts/download-simple-tokenizer.ts`:
  *
@@ -22,6 +22,7 @@ import { existsSync } from "node:fs";
 import { arch, platform } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { SqliteDatabaseLike } from "./sqlite-runtime";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -76,4 +77,20 @@ export function resolveSimpleTokenizerPath(): SimpleTokenizerPaths {
 			"Run `node scripts/download-simple-tokenizer.mjs` from the plugin " +
 			"directory, or rsync the `sqlite-extensions/` folder onto this host.",
 	);
+}
+
+export function loadSimpleTokenizerExtension(db: SqliteDatabaseLike): SimpleTokenizerPaths {
+	const paths = resolveSimpleTokenizerPath();
+	let { extensionPath } = paths;
+	// SQLite retries with .so appended. Passing .so twice masks the loader's version error.
+	try {
+		db.loadExtension(extensionPath.replace(/\.so$/, ""));
+	} catch (error) {
+		if (process.platform !== "linux" || !(error instanceof Error) ||
+			!/version .GLIBC(?:XX)?_[\d.]+. not found/.test(error.message)) throw error;
+		extensionPath = join(dirname(extensionPath), "glibc-2.28", "libsimple.so");
+		db.loadExtension(extensionPath);
+	}
+	db.prepare("SELECT jieba_dict(?)").get(paths.dictPath);
+	return { ...paths, extensionPath };
 }
