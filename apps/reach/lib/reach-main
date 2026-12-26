@@ -51,7 +51,6 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && p
 readonly SCRIPT_DIR
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 readonly REPO_ROOT
-readonly ADDRESS_RE='^[a-z][a-z0-9-]{0,31}\.[a-z0-9][a-z0-9-]{0,63}@[a-z0-9][a-z0-9.-]{0,252}$'
 readonly TOKEN_RE='^[^[:space:][:cntrl:]]+$'
 readonly NAME_RE='^[^[:cntrl:]<>,]+$'
 readonly MESSAGE_ID_RE='^<[^<>[:space:]]+>$'
@@ -793,7 +792,7 @@ parse_as_only() {
     done
     [[ -n "$CALLER" ]] || CALLER="${SNO_REACH_ADDR:-}"
     [[ -n "$CALLER" ]] || die 64 '--as is required'
-    validate_address "$CALLER"
+    reach_input_address CALLER
 }
 
 parse_flush_options() {
@@ -814,7 +813,7 @@ parse_flush_options() {
     done
     [[ -n "$CALLER" ]] || CALLER="${SNO_REACH_ADDR:-}"
     [[ -n "$CALLER" ]] || die 64 '--as is required'
-    validate_address "$CALLER"
+    reach_input_address CALLER
 }
 
 parse_poll_options() {
@@ -829,7 +828,7 @@ parse_poll_options() {
         case "$option" in
             --as) [[ -n "$value" ]] || die 64 '--as must not be blank'; CALLER="$value" ;;
             --reply-to) REPLY_TO="$value"; [[ "$value" =~ $MESSAGE_ID_RE ]] || die 64 '--reply-to requires a Message-ID' ;;
-            --from) EXPECTED_FROM="$value"; validate_address "$value" ;;
+            --from) EXPECTED_FROM="$value"; reach_input_address EXPECTED_FROM ;;
             --timeout|--every|--idle)
                 [[ "$value" =~ ^[0-9]{1,8}$ ]] || die 64 "$option requires integer seconds"
                 value="$((10#$value))"
@@ -843,7 +842,7 @@ parse_poll_options() {
         shift 2
     done
     [[ -n "$CALLER" ]] || CALLER="${SNO_REACH_ADDR:-}"
-    validate_address "$CALLER"
+    reach_input_address CALLER
     [[ -n "$TIMEOUT_SECS" ]] || die 64 '--timeout is required'
 }
 
@@ -867,7 +866,7 @@ parse_reply_options() {
         shift 2
     done
     [[ -n "$CALLER" ]] || CALLER="${SNO_REACH_ADDR:-}"
-    validate_address "$CALLER"
+    reach_input_address CALLER
     [[ -n "$MESSAGE" ]] || die 64 '--card is required'
 }
 
@@ -882,7 +881,7 @@ parse_dismiss_options() {
         shift 2
     done
     [[ -n "$CALLER" ]] || CALLER="${SNO_REACH_ADDR:-}"
-    validate_address "$CALLER"
+    reach_input_address CALLER
     [[ -n "$MESSAGE" && -n "$REASON" && "$REASON" != *[$'\001'-$'\037'$'\177']* ]] || die 64 'dismiss requires --card and a printable --reason'
 }
 
@@ -1014,14 +1013,8 @@ parse_init_options() {
             *) die 64 "unknown init option: $1" ;;
         esac
     done
-    if [[ "$CALLER" == *@?* ]]; then
-        local normalized
-        normalized="${CALLER%@*}@$(reach_normalize_host "${CALLER##*@}")" || die 74 'could not normalize the host in --as'
-        # Keep the original input in the diagnostic for any other address error.
-        [[ "$normalized" =~ $ADDRESS_RE ]] && CALLER="$normalized"
-    fi
     [[ -n "$CALLER" ]] || CALLER="$(printenv SNO_REACH_ADDR || true)"
-    validate_address "$CALLER"
+    reach_input_address CALLER
     [[ "$NAME" =~ $NAME_RE ]] || die 64 '--name must be nonempty display text without control characters or <>, characters'
     MACHINE_ID="$("$REPO_ROOT/lib/reach-machine-id")" || die 74 'machine identity is unavailable'
     validate_machine_id "$MACHINE_ID"
@@ -1039,7 +1032,7 @@ parse_rebind_options() {
         esac
     done
     [[ -n "$CALLER" ]] || CALLER="$(printenv SNO_REACH_ADDR || true)"
-    validate_address "$CALLER"
+    reach_input_address CALLER
     [[ -n "$REASON" && "$REASON" != *[$'\001'-$'\037'$'\177']* ]] || die 64 '--reason requires printable text'
     MACHINE_ID="$("$REPO_ROOT/lib/reach-machine-id")" || die 74 'machine identity is unavailable'
     validate_machine_id "$MACHINE_ID"
@@ -1283,7 +1276,7 @@ run_register() {
         fi
     fi
     [[ -n "$CALLER" ]] || CALLER="$(printenv SNO_REACH_ADDR || true)"
-    validate_address "$CALLER"
+    reach_input_address CALLER
     require_safe_caller_dir "$root" "$CALLER" >/dev/null
     # Spawn names the new agent; otherwise the nearest agent decides, because CLAUDECODE and
     # CURSOR_AGENT are inherited by every agent a conversation starts.
@@ -3217,10 +3210,10 @@ needs_handling() {
 
 run_needs_handling() {
     [[ $# == 3 && "$1" == --as ]] || die 64 'usage: __needs-handling --as <addr> <card>'
-    validate_address "$2"
-    local root status=0
+    local root status=0 addr="$2"
+    reach_input_address addr
     root="$(mailbox_root)"
-    needs_handling "$root" "$2" "$3" || status=$?
+    needs_handling "$root" "$addr" "$3" || status=$?
     ((status < 2)) || reach_failure "$root" 'check needs handling' "$3" "read failed (exit $status)"
     return "$status"
 }
@@ -3228,9 +3221,10 @@ run_needs_handling() {
 run_try() {
     [[ $# == 6 && "$1" == --as && "$3" == --card && "$5" == --kind ]] ||
         die 64 'usage: __try --as <addr> --card <path> --kind <kind>'
-    validate_address "$2"
+    local addr="$2"
+    reach_input_address addr
     case "$6" in pickup|ring|resume|forward|notice) ;; *) die 64 "invalid try kind: $6" ;; esac
-    local root addr="$2" card="$4" kind="$6" id now history count latest age fd status=0 file
+    local root card="$4" kind="$6" id now history count latest age fd status=0 file
     root="$(mailbox_root)"
     file="$root/$addr/tries.jsonl"
     exec {fd}>>"$file" && flock -x -w 1 "$fd" ||
@@ -3291,7 +3285,7 @@ run_sent() {
         if [[ "$1" == --as ]]; then caller="$2"; else work="$2"; fi
         shift 2
     done
-    validate_address "$caller"
+    reach_input_address caller
     root="$(mailbox_root)"
     require_local_reader_address "$root" "$caller"
     local source="$root/$caller/sent.jsonl"
@@ -4395,7 +4389,7 @@ run_log() {
     done
     [[ -n "$caller" ]] || caller="${SNO_REACH_ADDR:-}"
     [[ -n "$caller" ]] || die 64 '--as is required'
-    validate_address "$caller"
+    reach_input_address caller
     [[ -z "$journey" || "$journey" =~ $TOKEN_RE ]] ||
         die 64 '--work must be one non-empty bare token'
     require_tools cmp mhdr mlist mpick msort mscan
@@ -4462,7 +4456,8 @@ run_spawn() {
         esac
     done
     [[ -n "$CALLER" ]] || CALLER="${SNO_REACH_ADDR:-}"
-    validate_address "$CALLER"
+    reach_input_address CALLER
+    [[ -z "${SNO_REACH_ADDR:-}" ]] || reach_normalize_address SNO_REACH_ADDR 2>/dev/null || true
     adapter="$("$REPO_ROOT/lib/reach-transport" for-kind "$kind")"
     root="$(mailbox_root)"
     [[ -f "$root/$CALLER/seat.json" ]] || die 65 "initialize first: sno reach init --as $CALLER --name <display>"
@@ -4501,7 +4496,8 @@ run_call() {
     local address="$1" text="$2" limit=180 every=2 expect='' root record channel='' harness='' output rc=0
     local started receipt='' raw=no
     shift 2
-    validate_address "$address"
+    reach_input_address address
+    [[ -z "${SNO_REACH_ADDR:-}" ]] || reach_normalize_address SNO_REACH_ADDR 2>/dev/null || true
     [[ "$text" =~ [^[:space:]] ]] || die 64 'call text is blank'
     while (($#)); do
         if [[ "$1" == --raw ]]; then raw=yes; shift; continue; fi
@@ -4571,7 +4567,7 @@ run_watch() {
     (($# >= 1)) || usage
     local address="$1" limit=280 idle='' root channel
     shift
-    validate_address "$address"
+    reach_input_address address
     while (($#)); do
         (($# >= 2)) || usage
         case "$1" in --timeout) limit="$2" ;; --idle) [[ -n "$2" ]] || die 64 '--idle must not be blank'; idle="$2" ;; *) die 64 "unknown watch option: $1" ;; esac
@@ -4611,10 +4607,10 @@ run_ring() {
 ring_card() {
     local recipient="$1" id="$2" root output outcome rc=0 sender
     local started status
-    validate_address "$recipient"
+    reach_input_address recipient
     root="$(mailbox_root)"
     sender="${SNO_REACH_ADDR:-$recipient}"
-    validate_address "$sender"
+    reach_input_address sender
     started="$EPOCHREALTIME"
     if [[ "${recipient##*@}" != "$(reach_host)" ]]; then
         make_temp_dir
@@ -4629,7 +4625,7 @@ ring_card() {
         *) case "$outcome" in rang) status=ok ;; rang-unverified) status=unacked ;; *) status=refused ;; esac ;;
     esac
     ((rc == 0)) || outcome=failed
-    observe_message "$root" ring "${SNO_REACH_ADDR:-}" "$recipient" "$rc" "$started" "$status"
+    observe_message "$root" ring "${SNO_REACH_ADDR:+$sender}" "$recipient" "$rc" "$started" "$status"
     case "$outcome" in rang|rang-unverified|busy) printf '%s\n' "$outcome" ;; unregistered) printf 'unregistered\n'; return 1 ;; *) printf 'failed\n'; return 1 ;; esac
 }
 
