@@ -129,6 +129,29 @@ die() {
   exit 2
 }
 
+user_path() {
+  local original="$PATH" dir executable line needed="$1"
+  local PATH=":$PATH:"
+  for dir in "$HOME/.local/lib/sno-node/bin" "$HOME/.local/lib/sno-tools/bin"; do
+    while [[ $PATH == *":$dir:"* ]]; do PATH=${PATH/":$dir:"/:}; done
+  done
+  PATH=${PATH#:}
+  PATH=${PATH%:}
+
+  # An npm CLI can be on the user's PATH while its env interpreter is not.
+  if [[ $PATH != "$original" ]]; then
+    if executable="$(type -P -- "$1")" && [[ -f $executable ]] &&
+       LC_ALL=C IFS= read -r -n 256 line 2>/dev/null <"$executable" &&
+       [[ $line =~ ^#![[:space:]]*/usr/bin/env[[:space:]]+(-S[[:space:]]+)?([^[:space:]]+) ]]; then
+      needed=${BASH_REMATCH[2]}
+    fi
+    if ! type -P -- "$needed" >/dev/null && executable="$(PATH="$original" type -P -- "$needed")"; then
+      PATH="${PATH:+$PATH:}${executable%/*}"
+    fi
+  fi
+  printf '%s' "$PATH"
+}
+
 # The owner is READ from the environment, never taken as a command argument. That is what makes
 # "stop your own" hold without a lock: a label typed on the command line addresses nothing
 # outside the session that typed it. HEARTBEAT_OWNER is a deliberate override — it exists for
@@ -562,7 +585,7 @@ DUE_RESULT done|unfinished <why>|waiting-for-you <need>"
       cd -- "$checkout" || exit 1
       if [[ $runtime == codex && $operation == fork ]]; then export CODEX_HOME="$open"; fi
       export SNO_DUE_RUN=1
-      exec "${command[@]}" "$prompt" </dev/null 2>&1
+      PATH="$(user_path "${command[0]}")" exec "${command[@]}" "$prompt" </dev/null 2>&1
     )
     agent_pid=$!
     while IFS= read -r line <&"$output_fd"; do
@@ -964,7 +987,7 @@ cursor_deliver() {
     print)
       # Bounded by one interval: a run that outlives it would meet the next tick on the same chat.
       printf '%s\n' "$line" | timeout --kill-after=10 "$interval" \
-        cursor-agent -p --trust --resume "$CURSOR_CONVERSATION_ID" >/dev/null 2>"$err" || rc=$?
+        env PATH="$(user_path cursor-agent)" cursor-agent -p --trust --resume "$CURSOR_CONVERSATION_ID" >/dev/null 2>"$err" || rc=$?
       ;;
   esac
   if ((rc != 0)); then
@@ -1026,9 +1049,9 @@ gemini_deliver() {
     fi
   elif [[ $gemini_runtime == agy ]]; then
     # Bounded by one interval: a run that outlives it would meet the next tick on the same conversation.
-    timeout --kill-after=10 "$interval" agy --conversation "$gemini_id" -p "$line" </dev/null >/dev/null 2>"$err" || rc=$?
+    timeout --kill-after=10 "$interval" env PATH="$(user_path agy)" agy --conversation "$gemini_id" -p "$line" </dev/null >/dev/null 2>"$err" || rc=$?
   else
-    timeout --kill-after=10 "$interval" gemini -r "$gemini_id" --skip-trust -p "$line" </dev/null >/dev/null 2>"$err" || rc=$?
+    timeout --kill-after=10 "$interval" env PATH="$(user_path gemini)" gemini -r "$gemini_id" --skip-trust -p "$line" </dev/null >/dev/null 2>"$err" || rc=$?
   fi
   if ((rc != 0)); then
     printf '%s [%s] tick=%d gemini %s delivery FAILED exit=%d stderr=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -1091,11 +1114,11 @@ timed_deliver() {
       ;;
     print)
       timeout --kill-after=10 "$interval" env -u TMUX -u TMUX_PANE -u SNO_REACH_ADDR \
-        grok -p "$line" --resume "$timed_session" </dev/null >/dev/null 2>"$err" || rc=$?
+        PATH="$(user_path grok)" grok -p "$line" --resume "$timed_session" </dev/null >/dev/null 2>"$err" || rc=$?
       ;;
     api)
       { body="$(jq -cn --arg text "$line" '{text:$text}')" && timeout --kill-after=10 "$interval" \
-        opencode api POST "/api/session/$timed_session/prompt" -d "$body" </dev/null >/dev/null; } 2>"$err" || rc=$?
+        env PATH="$(user_path opencode)" opencode api POST "/api/session/$timed_session/prompt" -d "$body" </dev/null >/dev/null; } 2>"$err" || rc=$?
       ;;
   esac
   if ((rc != 0)); then
@@ -1285,7 +1308,8 @@ run_hook() {
     say "waiting"
     return 0
   fi
-  local output status reader_rc pipe_rc
+  local output status reader_rc pipe_rc timeout_bin
+  timeout_bin="$(type -P timeout)"
   set +e
   # Truncate at the SOURCE, not after capture. Capturing first and trimming afterwards means a
   # hook like `yes` is buffered whole, which takes the heartbeat down with SIGSEGV on the first
@@ -1301,7 +1325,7 @@ run_hook() {
   # so PIPESTATUS can bill the hook and the reader separately — under pipefail a killed
   # reader would otherwise be recorded as the hook failing, which sends whoever reads the
   # log to fix the wrong thing.
-  timeout --signal=TERM --kill-after=5 "$hook_timeout" "${hook[@]}" 2>&1 \
+  PATH="$(user_path "${hook[0]}")" "$timeout_bin" --signal=TERM --kill-after=5 "$hook_timeout" "${hook[@]}" 2>&1 \
     | timeout --signal=KILL "$((hook_timeout + 10))" head -c "$OUTPUT_LIMIT" >"$hook_capture"
   # PIPESTATUS is reset by the very next command — including the assignment that reads
   # it — so both statuses must be taken in one copy or the second read lands on air.
