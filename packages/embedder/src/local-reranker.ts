@@ -9,6 +9,7 @@
 import { createLogger } from "@snoai/utils/logger";
 import { LOCAL_EMBEDDING_SESSION_OPTIONS_DEFAULT } from "./constants";
 import { downloadModel, forgetDownload, type ModelSpec } from "./downloader";
+import { loadTransformers } from "./transformers";
 
 const log = createLogger("embedder:local-reranker");
 
@@ -131,7 +132,7 @@ export class LocalReranker {
 		const release = releases;
 		const started = performance.now();
 		try {
-			const { AutoModelForSequenceClassification, AutoTokenizer } = await import("@huggingface/transformers");
+			const { AutoModelForSequenceClassification, AutoTokenizer } = await loadTransformers();
 			const dir = await downloadModel(LOCAL_RERANK_MODEL, this.options);
 			// Every file comes through the shared downloader; transformers only reads the revision directory.
 			const open = async () => {

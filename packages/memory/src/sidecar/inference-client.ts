@@ -1,7 +1,7 @@
 import { fork, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
 import type { AutoTokenizer } from "@huggingface/transformers";
-import { EMBEDDING_DIMENSION, LOCAL_EMBEDDING_MODEL, LOCAL_EMBEDDING_MODEL_REVISION, ModelNotLoadedError, type LocalRerankerOptions } from "@snoai/embedder";
+import { EMBEDDING_DIMENSION, LOCAL_EMBEDDING_MODEL, LOCAL_EMBEDDING_MODEL_REVISION, loadTransformers, ModelNotLoadedError, type LocalRerankerOptions } from "@snoai/embedder";
 import type { EmbeddingConfig } from "../engine/extraction/embedding-provider-factory";
 
 type Work = { op: "prepare" } | { op: "embed"; text: string } | { op: "score"; query: string; texts: string[]; reload: boolean };
@@ -36,7 +36,7 @@ export class InferenceClient {
 		// The parent's synchronous chunker still needs the tokenizer after the child exits.
 		if (!this.tokenizer) {
 			const dir = resolve(this.options.cacheDir, LOCAL_EMBEDDING_MODEL, LOCAL_EMBEDDING_MODEL_REVISION);
-			this.loading ??= import("@huggingface/transformers").then(({ AutoTokenizer }) =>
+			this.loading ??= loadTransformers().then(({ AutoTokenizer }) =>
 				AutoTokenizer.from_pretrained(dir, { local_files_only: true }));
 			try { this.tokenizer = await this.loading; }
 			finally { this.loading = undefined; }
