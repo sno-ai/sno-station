@@ -147,8 +147,9 @@ export class MemoryRuntimePool {
 		const delay = [30_000, 60_000, 120_000][this.modelRetryCount++] ?? 300_000;
 		this.modelRetryTimer = setTimeout(() => {
 			this.modelRetryTimer = undefined;
-			if (this.modelReady) this.runCheck(true);
-			else this.modelPreparation = this.prepareModel();
+			// Before the first request there is no preparation yet: startWork() makes it, with the maintenance timers.
+			if (this.modelPreparation && !this.modelReady) this.modelPreparation = this.prepareModel();
+			else this.runCheck(true);
 		}, delay).unref();
 	}
 
