@@ -388,7 +388,7 @@ keyed by principal, project, registered skin and session; new/reset/compaction c
 retains it, and re-registration adopts it together with same-turn manual recall history.
 A failed call marks no ids. Restart loses this ledger and may repeat a still-current row.
 
-Automatic, manual and native recall can populate different optional response fields. Inspect `degraded` and `unavailable`; `unavailable: "model-preparing"` means the embedding model is still preparing, while `unavailable: "model preparation failed: …"` reports preparation failure. Empty context alone is not proof that the service succeeded.
+Automatic, manual and native recall can populate different optional response fields. Inspect `degraded` and `unavailable`; `unavailable: "model-preparing"` means the embedding model is still preparing. After a failed attempt, while downloads are incomplete, the message reports progress as `search models are still downloading (X of Y MB)`. Other preparation failures report `model preparation failed: …`. Empty context alone is not proof that the service succeeded.
 
 Scope requires nonblank `principal`, `project`, `session`. `host.observeSessionUuid`, if supplied, must be a UUID. Host `at` is nonnegative epoch milliseconds. Other host strings may be empty. Optional `host.surface` identifies the entry surface within the registered integration and project; Hermes sends its `platform` value here. Omission uses the empty surface for place-mode judgment.
 
@@ -1861,7 +1861,7 @@ HTTP 200, JSON.
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | status | string | yes | `ok` or `degraded`; Codex and Claude `doctor` intentionally report `degraded` as unhealthy |
-| error | string | no | Model preparation error when status is `degraded` |
+| error | string | no | Model download progress or preparation error when status is `degraded` |
 | log_level | string | yes | Current shared logger level |
 | accessCounters | object | yes | In-process counters; both zero before a memory pool opens |
 | accessCounters.engineAccesses | number | yes | Engine entry count |
