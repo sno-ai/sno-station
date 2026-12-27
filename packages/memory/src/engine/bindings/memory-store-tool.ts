@@ -202,6 +202,7 @@ async function executeMemoryStore(
 
 	const dateResolution = await resolveMemoryDate({
 		text: stripped,
+		preserveOnFailure: true,
 		sessionTimestamp: ctx.sessionTimestamp,
 		sessionTimezone: ctx.sessionTimezone,
 		locale: ctx.language ?? DEFAULT_LOCALE,

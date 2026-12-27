@@ -12,7 +12,9 @@ import { createLlmClient } from "../../../../packages/memory/src/model/llm-clien
 import type { LlmClient } from "../../../../packages/memory/src/model/llm-client-types";
 import type { LlmRoutingConfig } from "../../../../packages/memory/src/model/llm-mode-routing";
 import { readFileSync } from "node:fs";
+import { createMemUpdateFixture } from "../fixtures/mem-update-fixture";
 import { DEFAULT_SETTINGS_PATH } from "../fixtures/settings-file-fixture";
+import { startRecorder } from "./fixtures/model-recorders";
 
 // The routing table is `settings.modelCalls`; the shipped default document carries the one `sno` writes.
 const MODEL_CALLS = (JSON.parse(readFileSync(DEFAULT_SETTINGS_PATH, "utf8")) as { modelCalls: NonNullable<LlmRoutingConfig["modelCalls"]> }).modelCalls;
@@ -267,6 +269,7 @@ it.each([
 	{ name: "transport failure", completion: { kind: "error", category: "transport", message: "HTTP 502" } as const },
 	{ name: "empty provider reply", completion: { kind: "ok", text: "" } as const },
 	{ name: "host deadline", completion: { kind: "cancelled", reason: "deadline" } as const },
+	{ name: "model cancellation", completion: { kind: "cancelled", reason: "aborted" } as const },
 	{ name: "nonempty invalid schema", completion: { kind: "ok", text: '{"reason":"invalid","time":{"kind":"relative","amount":"yesterday"}}' } as const },
 	{ name: "malformed JSON", completion: { kind: "ok", text: '{"reason": invalid-json' } as const },
 ])("preserves the memory through real LlmClient $name", async ({ completion }) => {
@@ -283,10 +286,48 @@ it.each([
 it.each([
 	{ name: "terminal authentication error", completion: { kind: "error", category: "auth", message: "HTTP 401 unauthorized" } as const },
 	{ name: "explicit cancellation", completion: { kind: "cancelled", reason: "aborted" } as const },
-])("refuses to save on $name", async ({ completion }) => {
-	const { result, count } = await storeWithDateClient(client(new RecordingAgentPort(() => completion)));
-	expect(result.isError).toBe(true);
-	expect(count).toBe(0);
+])("propagates $name when resolving a capture date", async ({ completion }) => {
+	const port = new RecordingAgentPort(() => completion);
+	await expect(resolveExpression("yesterday", port)).rejects.toThrow(/agent-llm (auth|cancelled)/);
+});
+
+it.each(["store", "update", "correct"] as const)("preserves text from manual %s when a registered model needs login", async (op) => {
+	const { createTestEmbedder } = await import("../../../apps/mem-claw/helpers/test-db");
+	const fixture = await createMemUpdateFixture(await createTestEmbedder(), { mode: "agent-native" });
+	const closers: Array<() => Promise<void>> = [];
+	try {
+		const beforeRegistration = await fixture.post("/v1/mutate", { scope: fixture.scope, op: {
+			op: "store", content: "The user moved to Kyoto.", category: "episodic",
+		} });
+		expect(beforeRegistration.body.result.isError).toBe(false);
+		const originalId = beforeRegistration.body.result.details.id;
+		const recorder = await startRecorder(closers, () => ({
+			status: 503,
+			body: { error: { kind: "error", category: "auth", message: "Claude login unavailable" } },
+		}));
+		const initialized = await fixture.post("/v1/init", { scope: fixture.scope, registration: {
+			skinId: "mem-update-test",
+			model: { baseUrl: recorder.url, credential: "fixture", model: "loopback-model" },
+		} });
+		expect(initialized.body.degraded).toBe(false);
+		const content = "The user moved to Kyoto yesterday.";
+		const mutation = op === "store" ? { op, content }
+			: op === "update" ? { op, id: originalId, text: content }
+			: { op, id: originalId, content };
+		const { status, body } = await fixture.post("/v1/mutate", { scope: fixture.scope, op: mutation });
+		expect(status).toBe(200);
+		expect(body, JSON.stringify(body)).toMatchObject({ degraded: false });
+		expect(body.result.isError).not.toBe(true);
+		const id = op === "update" ? originalId : body.result.details.id;
+		const found = await fixture.post("/v1/inspect", { scope: fixture.scope, op: { op: "get", id } });
+		expect(found.body.result.entry?.text).toBe("The user moved to Kyoto yesterday.");
+		expect(JSON.parse(found.body.result.entry?.metadata ?? "{}")).toMatchObject({
+			temporal_resolution_status: "unresolved",
+		});
+	} finally {
+		for (const close of closers) await close();
+		await fixture.close();
+	}
 });
 
 

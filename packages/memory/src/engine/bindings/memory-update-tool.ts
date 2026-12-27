@@ -98,6 +98,7 @@ export async function executeMemoryUpdateTool(ctx: ToolContext, _access: ReturnT
 							if (strippedNewText !== undefined) {
 								const dateResolution = await resolveMemoryDate({
 									text: strippedNewText,
+									preserveOnFailure: true,
 									sessionTimestamp: ctx.sessionTimestamp,
 									sessionTimezone: ctx.sessionTimezone,
 									locale: ctx.language ?? DEFAULT_LOCALE,
