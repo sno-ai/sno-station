@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { homedir, tmpdir, userInfo } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { MemoryClient } from "@snoai/memory/client";
@@ -327,7 +327,7 @@ export async function runWorker(runtime: Runtime, dependencies: WorkerDependenci
 		server = callback.server;
 		await readSpoolNames();
 		const client = await dependencies.connect();
-		const principal = client.principal || userInfo().username;
+		const principal = client.principal;
 		await client.init({ principal, project: "global", session: "gemini-worker", host: { sessionId: "gemini-worker" } }, {
 			skinId: SKIN_ID, model: { baseUrl: callback.baseUrl, credential, model: MODEL_ID },
 		});

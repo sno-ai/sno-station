@@ -170,7 +170,8 @@ owner_id() {
   done
   # No agent session: a person at a terminal. All of their heartbeats share one owner, which is
   # the truth — it is one person.
-  printf 'local-%s' "$(id -un)"
+  id="$(id -un 2>/dev/null)" || id="$(id -u)"
+  printf 'local-%s' "$id"
 }
 
 # The Gemini conversation this process runs in, or nothing. The Antigravity CLI gives the commands
@@ -507,10 +508,12 @@ due_open_home() {
       if [[ $target == */thread-writer-locks/"$id".lock ]]; then printf '%s' "${target%/thread-writer-locks/*}"; return; fi
     done < <(readlink -- /proc/[0-9]*/fd/* 2>/dev/null || true)
   elif command -v lsof >/dev/null 2>&1; then
+    local user
+    user="$(id -un 2>/dev/null)" || user="$(id -u)"
     while IFS= read -r target; do
       [[ $target == n*/thread-writer-locks/"$id".lock ]] || continue
       target="${target#n}"; printf '%s' "${target%/thread-writer-locks/*}"; return
-    done < <(lsof -Fn -u "$(id -un)" 2>/dev/null)
+    done < <(lsof -Fn -u "$user" 2>/dev/null)
   fi
   return 0
 }
