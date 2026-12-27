@@ -27,6 +27,9 @@ if [[ "$nearest" == opencode || ( -z "$nearest" && ( -v OPENCODE || -v OPENCODE_
     opencode=yes
 fi
 if [[ "$opencode" == no && -n "${SNO_REACH_ADDR:-}" ]]; then
+    # shellcheck source=reach-host.sh
+    source "$(dirname -- "${BASH_SOURCE[0]}")/reach-host.sh"
+    reach_input_address SNO_REACH_ADDR
     printf '%s\n' "$SNO_REACH_ADDR"
     exit 0
 fi

@@ -41,6 +41,7 @@ root="${SNO_REACH_ROOT:-$HOME/.local/state/sno-reach}"
 cwd="$PWD"
 host="$(reach_host)"
 sender="${SNO_REACH_ADDR:-caller.local@$host}"
+reach_input_address sender
 work="pair-$(date +%s%N)-$$"
 implementer="executor.$work-impl@$host"
 reviewer="executor.$work-review@$host"
@@ -50,7 +51,7 @@ case "${SNO_REACH_HARNESS:-}" in
     claude-code|codex|agy|grok|hermes|opencode) caller=(--from "$SNO_REACH_HARNESS") ;;
     gemini)
         if [[ -n "${SNO_REACH_ADDR:-}" ]] &&
-            jq -e '.runtime == "agy"' "$root/$SNO_REACH_ADDR/transcript.json" >/dev/null 2>&1; then
+            jq -e '.runtime == "agy"' "$root/$sender/transcript.json" >/dev/null 2>&1; then
             caller=(--from agy)
         fi ;;
 esac
