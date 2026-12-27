@@ -223,6 +223,9 @@ case $operation in
     gh release edit "$tag" --draft=false
     printf 'GitHub Release %s published after external installation proof\n' "$tag"
     # A program version lives in exactly one published release ("ambiguous release asset" otherwise): drop the older copies.
+    # GitHub's lists name the older copies for some minutes more, and an install keeps its list for five: on 2026-12-26 one
+    # that ran a minute after the release asked for a copy that was gone.
+    sleep 480
     for name in "${expected[@]}"; do
       gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft == false and .tag_name != \"$tag\") | .tag_name as \$t | .assets[] | select(.name == \"$name\") | \"\(\$t) \(.id)\"" | while read -r older asset_id; do
         gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" && printf 'Removed %s from %s\n' "$name" "$older"
