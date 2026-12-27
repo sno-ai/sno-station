@@ -373,10 +373,12 @@ claude_probe() {
 		return
 	fi
 
-	local credentials="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json" http
-	if [[ ! -e "$credentials" && "$OSTYPE" == darwin* && -z "${CLAUDE_CONFIG_DIR:-}" ]] &&
-		timeout 5 security find-generic-password -s 'Claude Code-credentials' -w >"$SCRATCH/claude-credentials" 2>/dev/null; then
-		credentials="$SCRATCH/claude-credentials"
+	local credentials="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json" service='Claude Code-credentials' http
+	if [[ ! -e "$credentials" && "$OSTYPE" == darwin* ]]; then
+		# Claude Code keeps one keychain entry per moved folder, named after the start of the folder's SHA-256.
+		[[ -z "${CLAUDE_CONFIG_DIR:-}" ]] || service+="-$(printf '%s' "$CLAUDE_CONFIG_DIR" | shasum -a 256 | cut -c1-8)"
+		! timeout 5 security find-generic-password -s "$service" -w >"$SCRATCH/claude-credentials" 2>/dev/null ||
+			credentials="$SCRATCH/claude-credentials"
 	fi
 	if [[ -e "$credentials" ]]; then
 		if ! jq -er '.claudeAiOauth.accessToken | strings | select(length > 0) | "Authorization: Bearer " + .' \
