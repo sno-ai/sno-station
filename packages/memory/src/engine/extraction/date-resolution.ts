@@ -49,6 +49,7 @@ const replySchema = z.object({ reason: z.string(), time: calendarInstructionSche
 export async function resolveMemoryDate(input: DateInput & {
 	llm?: LlmClient;
 	routing?: LlmRoutingConfig;
+	preserveOnFailure?: boolean;
 }): Promise<DateResolutionResult> {
 	const unresolved = unresolvedMemoryDate(input);
 	if (!input.llm) return unresolved;
@@ -71,8 +72,8 @@ export async function resolveMemoryDate(input: DateInput & {
 			callId: "E11", prompt, enableThinking: true,
 		});
 	} catch (error) {
-		if (isTerminalLlmFailure(error)) throw error;
 		// A failed optional time judgment must not discard the independently supplied text.
+		if (!input.preserveOnFailure && isTerminalLlmFailure(error)) throw error;
 	}
 	const reply = raw ? readModelReplyJson(raw, (value) => {
 		const parsed = replySchema.safeParse(value);

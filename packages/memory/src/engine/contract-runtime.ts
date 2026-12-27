@@ -671,7 +671,7 @@ export class MemoryContractRuntime implements MemoryContract {
 			const visible = target && readable.includes(target.projectId);
 			const date = op.op === "correct" && visible && isOpenRecallMetadata(target.metadata) ? await resolveMemoryDate({
 				text: op.content, sessionTimestamp: Date.now(), sessionTimezone: target.timezone,
-				llm: context.profileToolLlm, routing: context.llmRouting,
+				llm: context.profileToolLlm, routing: context.llmRouting, preserveOnFailure: true,
 			}) : undefined;
 			checkMemoryOperation();
 			const outcome = op.op === "undo"
