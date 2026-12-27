@@ -109,6 +109,17 @@ STUB_CLAUDE_MODE=silent CLAUDE_CONFIG_DIR="$WORK/moved" run --agent claude-code
 check 'The login is read from the folder that CLAUDE_CONFIG_DIR names' "[$RC,.vendor.verdict,.vendor.tightest_window.limit_id]" \
   '[1,"wait","weekly_scoped"]'
 mv "$WORK/moved/.credentials.json" "$HOME/.claude/"
+# On a Mac the login is in the keychain, one entry for each moved folder: the name ends in the start of the folder's SHA-256.
+cat >"$WORK/bin/security" <<'SH'
+#!/usr/bin/env bash
+[[ "$*" == "find-generic-password -s Claude Code-credentials-$(printf '%s' "$CLAUDE_CONFIG_DIR" | sha256sum | cut -c1-8) -w" ]] || exit 44
+printf '{"claudeAiOauth":{"accessToken":"fixture-private-value"}}\n'
+SH
+chmod +x "$WORK/bin/security"
+OSTYPE=darwin24 STUB_CLAUDE_MODE=silent CLAUDE_CONFIG_DIR="$WORK/moved" run --agent claude-code
+check 'The keychain entry of a moved folder is read' "[$RC,.vendor.verdict,.vendor.tightest_window.limit_id]" \
+  '[1,"wait","weekly_scoped"]'
+rm "$WORK/bin/security"
 cat >"$STUB_OAUTH_PAYLOAD" <<'JSON'
 {
   "five_hour":null,
