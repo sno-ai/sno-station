@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { userInfo } from "node:os";
 import { readFile, readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { MemoryClient } from "@snoai/memory/client";
@@ -309,7 +308,7 @@ export async function runWorker(dependencies: WorkerDependencies = productionDep
 		server = callback.server;
 		await readSpoolNames();
 		const client = await dependencies.connect();
-		const principal = client.principal || userInfo().username;
+		const principal = client.principal;
 		await client.init({ principal, project: "global", session: "claude-worker", host: { sessionId: "claude-worker" } }, {
 			skinId: SKIN_ID, model: { baseUrl: callback.baseUrl, credential, model: MODEL_ID },
 		});
