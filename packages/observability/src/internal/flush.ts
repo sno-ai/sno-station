@@ -552,7 +552,11 @@ const ACCEPTED_DUPLICATE_CODES = new Set([
 	"idempotent_replay",
 ]);
 
-const RECHAIN_CODES = new Set(["chain_gap", "prev_hash_mismatch", "chain_seed_required"]);
+// payload_conflict: the server has another event under this number, as after a data folder was put back from an
+// older copy. Every row up to the server's last number would meet the same answer in this chain.
+const RECHAIN_CODES = new Set(["chain_gap", "prev_hash_mismatch", "chain_seed_required", "payload_conflict"]);
+/** sno.ai keeps an event it could not pass on and answers 202 with the reason. */
+const HELD_CONFLICT = "upstream_409_payload_conflict";
 
 function handlePostResult(
 	store: BufferStore,
@@ -692,7 +696,9 @@ function routeResponse(response: EventPostResult, row: PendingRow): ResponseRout
 	}
 	switch (response.status) {
 		case 202:
-			return { kind: "shipped" };
+			return parseResponseBody(response.body)?.root["warning"] === HELD_CONFLICT
+				? { kind: "rechain", reason: HELD_CONFLICT }
+				: { kind: "shipped" };
 		case 400:
 		case 403:
 		case 413:
