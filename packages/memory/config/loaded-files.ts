@@ -106,7 +106,7 @@ export function loadedFilesAtStart(
 		}
 		let outputStyle: string | undefined;
 		for (const path of [join(projectRoot, ".claude", "settings.local.json"),
-			join(projectRoot, ".claude", "settings.json"), join(home, ".claude", "settings.json")]) {
+			join(projectRoot, ".claude", "settings.json"), join(claudeHome, "settings.json")]) {
 			const bytes = readFile(path);
 			if (!bytes) continue;
 			try {
@@ -117,9 +117,9 @@ export function loadedFilesAtStart(
 			} catch (error) { logReadFailure(path, error); }
 		}
 		if (outputStyle) {
-			const directories = [...ancestors.slice(0, ancestors.indexOf(resolve(projectRoot)) + 1), home];
-			styles: for (const directory of directories) {
-				for (const path of ruleFiles(join(directory, ".claude", "output-styles"), ".md")) {
+			const projectDirs = ancestors.slice(0, ancestors.indexOf(resolve(projectRoot)) + 1).map(dir => join(dir, ".claude"));
+			styles: for (const directory of [...projectDirs, claudeHome]) {
+				for (const path of ruleFiles(join(directory, "output-styles"), ".md")) {
 					const bytes = readFile(path);
 					if (!bytes) continue;
 					const name = frontmatter(bytes.toString("utf8")).match(/^name:\s*(.*?)\s*$/mu)?.[1]
