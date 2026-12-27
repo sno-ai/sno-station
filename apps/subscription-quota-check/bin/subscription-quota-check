@@ -22,7 +22,7 @@ set -Eeuo pipefail
 readonly PROG="${0##*/}"
 readonly QUOTA_TIMEOUT_SEC=20
 readonly CLAUDE_TIMEOUT_SEC=45
-# ~/.claude.json cachedUsageUtilization is treated by its own writer as valid for one hour.
+# .claude.json cachedUsageUtilization is treated by its own writer as valid for one hour.
 # Past that horizon the numbers must be reported as unknown, never as a reading.
 readonly CACHE_INVALID_SEC=3600
 
@@ -337,7 +337,7 @@ codex_probe() {
 # --------------------------------------------------------------- Claude ------
 
 claude_cache_age_sec() {
-	local f="$HOME/.claude.json" fetched
+	local f="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" fetched
 	[[ -r "$f" ]] || return 1
 	fetched="$(jq -r '.cachedUsageUtilization.fetchedAtMs // empty' <"$f" 2>/dev/null)" || return 1
 	[[ -n "$fetched" ]] || return 1
@@ -373,8 +373,8 @@ claude_probe() {
 		return
 	fi
 
-	local credentials="$HOME/.claude/.credentials.json" http
-	if [[ ! -e "$credentials" && "$OSTYPE" == darwin* ]] &&
+	local credentials="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json" http
+	if [[ ! -e "$credentials" && "$OSTYPE" == darwin* && -z "${CLAUDE_CONFIG_DIR:-}" ]] &&
 		timeout 5 security find-generic-password -s 'Claude Code-credentials' -w >"$SCRATCH/claude-credentials" 2>/dev/null; then
 		credentials="$SCRATCH/claude-credentials"
 	fi
