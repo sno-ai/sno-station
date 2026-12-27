@@ -102,6 +102,13 @@ STUB_CLAUDE_MODE=silent run --agent claude-code
 check 'OAuth blocks on an exhausted model window despite extra usage' \
   "[$RC,.vendor.verdict,.vendor.tightest_window.limit_id,.vendor.tightest_window.used_pct,.vendor.model_scoped]" \
   '[1,"wait","weekly_scoped",100,[{"model":"Fable","used_pct":100,"resets_at":"2026-10-13T00:00:00Z"}]]'
+# A user who moved Claude Code's folder keeps the login there; what lies in the usual place is an older one.
+mkdir -p "$WORK/moved" && mv "$HOME/.claude/.credentials.json" "$WORK/moved/"
+printf '{"claudeAiOauth":{"accessToken":"older-login"}}\n' >"$HOME/.claude/.credentials.json"
+STUB_CLAUDE_MODE=silent CLAUDE_CONFIG_DIR="$WORK/moved" run --agent claude-code
+check 'The login is read from the folder that CLAUDE_CONFIG_DIR names' "[$RC,.vendor.verdict,.vendor.tightest_window.limit_id]" \
+  '[1,"wait","weekly_scoped"]'
+mv "$WORK/moved/.credentials.json" "$HOME/.claude/"
 cat >"$STUB_OAUTH_PAYLOAD" <<'JSON'
 {
   "five_hour":null,

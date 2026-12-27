@@ -11,6 +11,7 @@ import { connect } from "../../../packages/memory/src/contract/client";
 import { startRemSidecar } from "../../../packages/memory/src/sidecar/server";
 import { createTestDb } from "../mem-claw/helpers/test-db";
 import { writeSettingsFixture } from "../../packages/memory/fixtures/settings-file-fixture";
+import { untilModelReady } from "../../packages/memory/integration/fixtures/model-ready";
 
 let root: string;
 let project: string;
@@ -38,6 +39,7 @@ beforeAll(async () => {
 		const client = await connect({ skinId });
 		if (client.degraded) throw new Error(client.reason);
 		await client.init({ principal: "caller", project: root, session: `init-${skinId}` }, { skinId });
+		await untilModelReady(({ scope, query, options }) => client.getRecall(query, { principal: client.principal, ...scope }, options));
 	}
 }, 120_000);
 
@@ -121,20 +123,20 @@ describe("loaded instruction files sent by coding hooks", () => {
 		{ filename: "different-file-name.md", content: "---\nname: Plain English\n---\nUse short sentences.\n" },
 		{ filename: "Plain English.md", content: "Use short sentences.\n" },
 	])("Claude sends the user output style matched by $filename", async ({ filename, content }) => {
-		write(join(home, ".claude", "settings.json"), JSON.stringify({ outputStyle: "Plain English" }));
-		const style = join(home, ".claude", "output-styles", filename);
+		write(join(home, "claude", "settings.json"), JSON.stringify({ outputStyle: "Plain English" }));
+		const style = join(home, "claude", "output-styles", filename);
 		write(style, content);
 		await claudeStart(hookInput());
 		expect(files("claude-code").map(file => [file.path, file.bytes])).toEqual([[style, Buffer.byteLength(content)]]);
 	});
 
 	it("Claude uses the project local output style setting and the closest matching file", async () => {
-		write(join(home, ".claude", "settings.json"), JSON.stringify({ outputStyle: "User style" }));
+		write(join(home, "claude", "settings.json"), JSON.stringify({ outputStyle: "User style" }));
 		write(join(project, ".claude", "settings.json"), JSON.stringify({ outputStyle: "Project style" }));
 		write(join(project, ".claude", "settings.local.json"), JSON.stringify({ outputStyle: "Local style" }));
-		write(join(home, ".claude", "output-styles", "user.md"), "---\nname: User style\n---\nUser wording.\n");
+		write(join(home, "claude", "output-styles", "user.md"), "---\nname: User style\n---\nUser wording.\n");
 		write(join(project, ".claude", "output-styles", "project.md"), "---\nname: Project style\n---\nProject wording.\n");
-		write(join(home, ".claude", "output-styles", "local.md"), "---\nname: Local style\n---\nDistant wording.\n");
+		write(join(home, "claude", "output-styles", "local.md"), "---\nname: Local style\n---\nDistant wording.\n");
 		write(join(project, ".claude", "output-styles", "local.md"), "---\nname: Local style\n---\nRoot wording.\n");
 		const style = join(cwd, ".claude", "output-styles", "local.md");
 		write(style, "---\nname: Local style\n---\nClosest wording.\n");
@@ -147,8 +149,8 @@ describe("loaded instruction files sent by coding hooks", () => {
 		{ setting: "absent", json: JSON.stringify({}) },
 		{ setting: "unreadable JSON", json: "{" },
 	])("Claude adds no output style file when the setting is $setting", async ({ json }) => {
-		write(join(home, ".claude", "settings.json"), json);
-		write(join(home, ".claude", "output-styles", "unused.md"), "---\nname: Unused style\n---\nDo not load this style.\n");
+		write(join(home, "claude", "settings.json"), json);
+		write(join(home, "claude", "output-styles", "unused.md"), "---\nname: Unused style\n---\nDo not load this style.\n");
 		await claudeStart(hookInput());
 		expect(files("claude-code")).toEqual([]);
 	});
