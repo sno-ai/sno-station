@@ -28,7 +28,14 @@ export function readSettings(): Settings {
 	return parsed.data;
 }
 export function getSnoStationMemStateDir(): string { return path.join(getStateDir(), "sno-station-mem"); }
-export function getPrincipal(): string { return userInfo().username; }
+export function getPrincipal(): string {
+	try {
+		return userInfo().username;
+	} catch (error) {
+		if (typeof process.getuid === "function") return String(process.getuid());
+		throw error;
+	}
+}
 export function getDiscoveryPath(): string { return path.join(getStateDir(), "station", "sidecar.json"); }
 export function getSidecarSocketPath(): string { return path.join(getStateDir(), "station", "sidecar.sock"); }
 export function getStartupLogPath(): string { return path.join(getSnoStationMemStateDir(), "sidecar-startup.log"); }
