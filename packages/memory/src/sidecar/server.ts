@@ -396,8 +396,9 @@ async function routeRequest(
 	if (request.method === "GET" && url.pathname === HEALTH_PATH) {
 		try {
 			const runtime = await memory.open();
-			sendJson(response, 200, { status: runtime.modelPreparationError ? "degraded" : "ok",
-				...(runtime.modelPreparationError && { error: runtime.modelPreparationError }),
+			const error = runtime.modelPreparationIssue();
+			sendJson(response, 200, { status: error ? "degraded" : "ok",
+				...(error && { error }),
 				log_level: effectiveLogLevel(), accessCounters: runtime.counters });
 		} catch (error) {
 			if (!(error instanceof SettingsUnavailableError)) throw error;
