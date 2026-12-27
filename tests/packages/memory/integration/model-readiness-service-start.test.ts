@@ -358,7 +358,7 @@ describe("an accepted write survives the model download (REQ-7)", () => {
 			if (process.argv[1]?.endsWith("/sidecar/main.js")) {
 				const schedule = global.setTimeout;
 				global.setTimeout = (callback, ms, ...args) =>
-					schedule(callback, ms === 30_000 ? 1_500 : ms, ...args);
+					schedule(callback, ms === 30_000 && new Error().stack.includes("scheduleModelRetry") ? 1_500 : ms, ...args);
 			}
 		`);
 		vi.stubEnv("NODE_OPTIONS", `--require=${clock}`);
