@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.14
+
+Runs on older Linux: Ubuntu 20.04, Debian 10 and 11, RHEL and Rocky 8. An address that you type with capitals in the
+computer's name finds the right mailbox. Until an agent has used Reach for the first time, its reminder stays quiet.
+
 ## 2.13
 
 Your computer can have any name. Capitals, underscores and accented letters, as in `Johns-MacBook-Pro.local` or
