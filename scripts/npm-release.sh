@@ -209,7 +209,6 @@ case $operation in
     verify_registry "${indices[@]}"
     tag=$(release_tag)
     [[ $(git ls-remote origin refs/heads/main | cut -f1) == "$source_sha" ]] || { printf 'Public main changed before release finalization\n' >&2; exit 2; }
-    [[ $(gh release view "$tag" --json isDraft --jq '.isDraft') == true ]] || { printf 'Expected draft GitHub Release %s\n' "$tag" >&2; exit 2; }
     # `sno setup` downloads these from the Release; v1.0.1 shipped without them and every fresh setup failed five rows.
     # This release's own page must carry them: the older copies are removed below, once this page is public.
     attached=$(gh release view "$tag" --json assets --jq '.assets[].name')
@@ -222,9 +221,10 @@ case $operation in
     done
     gh release edit "$tag" --draft=false
     printf 'GitHub Release %s published after external installation proof\n' "$tag"
-    # A program version lives in exactly one published release ("ambiguous release asset" otherwise): drop the older copies.
-    # GitHub's lists name the older copies for some minutes more, and an install keeps its list for five: on 2026-12-26 one
-    # that ran a minute after the release asked for a copy that was gone.
+    # Sno 1.9.0 and older refuse a program version that two published releases carry, so the older copies go. Not at once:
+    # GitHub's lists name them for some minutes more, and an install keeps its list for five. On 2026-12-26 a new install
+    # that ran a minute after the release asked for a copy that was gone. A new install never runs those old versions.
+    # A finalize that was cut off here is run again as it is.
     sleep 480
     for name in "${expected[@]}"; do
       gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft == false and .tag_name != \"$tag\") | .tag_name as \$t | .assets[] | select(.name == \"$name\") | \"\(\$t) \(.id)\"" | while read -r older asset_id; do
