@@ -65,6 +65,10 @@ export async function createClaudeNative(label) {
 	delete env.CLAUDE_CODE_SAFE_MODE;
 	const initialized = await processRun("git", ["init", "-q", project], { env });
 	assert.equal(initialized.code, 0, initialized.stderr);
+	// Like a real repository it has a commit: an agent may give its child a worktree of its own.
+	const committed = await processRun("git", ["-C", project, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+		"commit", "-q", "--allow-empty", "-m", "start"], { env });
+	assert.equal(committed.code, 0, committed.stderr);
 	const { connect } = await import(installedMemory
 		? pathToFileURL(join(installedMemory, "dist/client.js")).href
 		: "../../../../packages/memory/dist/client.js");
