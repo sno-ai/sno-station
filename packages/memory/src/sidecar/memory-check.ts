@@ -67,7 +67,6 @@ export class MemoryCheck {
 	private readonly version: string;
 	private result?: z.infer<typeof resultSchema>;
 	private lastSent?: string;
-	private warmupFailed = false;
 
 	constructor(private readonly config: PluginConfig) {
 		const { model, revision, dtype } = config.embedding;
@@ -85,7 +84,13 @@ export class MemoryCheck {
 	}
 
 	doctor(): string | undefined {
-		if (this.result) return this.result.failure;
+		const failure = this.result?.failure;
+		if (this.result && !failure?.startsWith("Memory check failed during model download: ") &&
+			!failure?.startsWith("Memory check failed during ranking: ")) return failure;
+		return this.downloadProgress() ?? failure;
+	}
+
+	downloadProgress(): string | undefined {
 		const { embedding, retrieval } = this.config;
 		if (embedding.model && embedding.model !== LOCAL_EMBEDDING_MODEL ||
 			embedding.revision && embedding.revision !== LOCAL_EMBEDDING_MODEL_REVISION ||
@@ -102,11 +107,12 @@ export class MemoryCheck {
 			downloaded += size === file.size ? size : Math.min(file.size, statSync(`${path}.part`, { throwIfNoEntry: false })?.size ?? 0);
 		}
 		if (downloaded < total) return `search models are still downloading (${Math.floor(downloaded / 1e6)} of ${Math.ceil(total / 1e6)} MB)`;
-		return undefined;
 	}
 
-	async run(embedder: Embedder, inference: InferenceClient | undefined, observe: PluginObservability, signal: AbortSignal, retry: boolean): Promise<void> {
-		if (signal.aborted || (this.result && !this.result.failure) || (retry && !this.warmupFailed)) return;
+	async run(embedder: Embedder, inference: InferenceClient | undefined, observe: PluginObservability, signal: AbortSignal, retry: boolean): Promise<boolean | undefined> {
+		const failureStage = this.result?.failure;
+		if (signal.aborted || (this.result && !failureStage) ||
+			(retry && failureStage?.startsWith("Memory check failed during store and recall: "))) return;
 		const stopped = aborted(signal, this);
 		let stage = "runtime";
 		let failure: string | undefined;
@@ -120,7 +126,6 @@ export class MemoryCheck {
 			await checkStore(embedder, signal);
 		} catch (error) {
 			if (signal.aborted) return;
-			this.warmupFailed = stage === "runtime";
 			const { embedding } = this.config;
 			if (stage === "runtime" && inference && !isModelCached(rerankerOptions(embedding).cacheDir, embedding.revision, embedding.dtype))
 				stage = "model download";
@@ -139,6 +144,7 @@ export class MemoryCheck {
 		const file = await open(this.path, constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW);
 		try { await file.writeFile(JSON.stringify(this.result)); }
 		finally { await file.close(); }
+		return stage === "ranking" && failure !== undefined;
 	}
 
 	private report(observe: PluginObservability, id: number, status: string): Promise<boolean> {

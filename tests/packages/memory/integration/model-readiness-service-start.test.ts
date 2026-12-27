@@ -12,7 +12,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -25,6 +25,12 @@ import { REM_SIDECAR_TOKEN_HEADER } from "../../../../packages/memory/src/contra
 import { MemoryStore } from "../../../../packages/memory/src/store/store";
 import { createTestDb, createTestEmbedder } from "../../../apps/mem-claw/helpers/test-db";
 import { LOCAL_EMBEDDING_CACHE_DIR_DEFAULT } from "../../../../packages/embedder/src/constants.ts";
+import { settingsToPluginConfig } from "../../../../packages/memory/config/settings";
+import { readSettings } from "../../../../packages/memory/src/contract/profile";
+import { Embedder, rerankerOptions } from "../../../../packages/memory/src/engine/extraction/embedding-provider-client";
+import { PluginObservability } from "../../../../packages/memory/src/engine/observability/adapter";
+import { InferenceClient } from "../../../../packages/memory/src/sidecar/inference-client";
+import { MemoryCheck } from "../../../../packages/memory/src/sidecar/memory-check";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const CLIENT_URL = pathToFileURL(join(MEMORY_PACKAGE_PATH, "dist", "client.js")).href;
@@ -225,7 +231,7 @@ async function startModelMirror(): Promise<ModelMirror> {
 		const serve = (): void => {
 			if (response.destroyed || request.socket.destroyed) return;
 			response.on("error", () => undefined);
-			if (failing) { response.writeHead(503).end("model mirror unavailable"); return; }
+			if (failing) { response.writeHead(503, { "retry-after": "0" }).end("model mirror unavailable"); return; }
 			const file = path.startsWith(prefix) ? join(STAGED_MODEL, path.slice(prefix.length)) : "";
 			if (!file || !existsSync(file) || !statSync(file).isFile()) { response.writeHead(404).end(); return; }
 			response.writeHead(200, { "content-type": "application/octet-stream", "content-length": statSync(file).size });
@@ -322,13 +328,48 @@ async function expectReadBack(name: string, mirror: ModelMirror): Promise<void> 
 }
 
 describe("an accepted write survives the model download (REQ-7)", () => {
-	it("reports model preparation failure and clears it after a successful retry", { timeout: 180_000 }, async () => {
+	it("shows model download progress after reopening a saved download failure", async () => {
+		vi.stubEnv("SNO_PROFILE_DIR", root);
+		cleanups.push(() => { vi.unstubAllEnvs(); });
+		const cacheDir = join(root, "model-cache");
+		writeSettings(root, { embedding: { cacheDir, offline: true } });
+		const config = settingsToPluginConfig(readSettings());
+		const lock = join(root, "station", "sidecar.sock.lock");
+		mkdirSync(join(root, "station"), { recursive: true });
+		writeFileSync(lock, "");
+		const inference = new InferenceClient(config.embedding, rerankerOptions(config.embedding));
+		cleanups.push(() => inference.close());
+		const embedder = new Embedder(config.embedding, root, inference);
+		const observe = new PluginObservability(config, root, { info: () => {}, warn: () => {}, error: () => {} });
+		await new MemoryCheck(config).run(embedder, inference, observe, new AbortController().signal, false);
+		expect(JSON.parse(readFileSync(lock, "utf8")).failure).toMatch(/^Memory check failed during model download: /);
+
+		const weightsDir = join(cacheDir, MODEL, REVISION, "onnx");
+		mkdirSync(weightsDir, { recursive: true });
+		const partial = join(weightsDir, "model_quantized.onnx.part");
+		writeFileSync(partial, "");
+		truncateSync(partial, 12_000_000);
+		expect(new MemoryCheck(config).doctor()).toBe("search models are still downloading (12 of 614 MB)");
+	});
+
+	it.each(["same service", "restarted service"])("recovers from a failed download in the %s and replaces the saved failure", { timeout: 60_000 }, async service => {
+		const clock = join(root, "retry-clock.cjs");
+		writeFileSync(clock, `
+			if (process.argv[1]?.endsWith("/sidecar/main.js")) {
+				const schedule = global.setTimeout;
+				global.setTimeout = (callback, ms, ...args) =>
+					schedule(callback, ms === 30_000 ? 1_500 : ms, ...args);
+			}
+		`);
+		vi.stubEnv("NODE_OPTIONS", `--require=${clock}`);
+		cleanups.push(() => { vi.unstubAllEnvs(); });
 		const mirror = await startModelMirror();
 		writeDownloadSettings(mirror);
 		const first = await session(root, { session: "before-failure" });
 		expect(first.connect, first.output).toMatchObject({ degraded: false });
 		const { principal } = first.init as { principal: string };
-		const { port, token } = discovery(root);
+		const { pid: failedPid, port, token } = discovery(root);
+		const lock = join(root, "station", "sidecar.sock.lock");
 		const request = async (path: string, body: object): Promise<unknown> => {
 			const response = await fetch(`http://127.0.0.1:${port}${path}`, {
 				method: "POST", headers: { [REM_SIDECAR_TOKEN_HEADER]: token, "Content-Type": "application/json",
@@ -345,29 +386,41 @@ describe("an accepted write survives the model download (REQ-7)", () => {
 			expect(health.status).toBe(200);
 			expect(health.body).toMatchObject({ status: "degraded", log_level: "debug",
 				accessCounters: { engineAccesses: expect.any(Number), storeAccesses: expect.any(Number) } });
-			expect(JSON.stringify(health.body)).toContain("model preparation failed");
-			expect(JSON.stringify(health.body)).toContain(MODEL);
-			expect(JSON.stringify(health.body)).toContain(join(root, "model-cache"));
+			expect(JSON.parse(readFileSync(lock, "utf8")).failure).toMatch(/^Memory check failed during model download: /);
 		}, { timeout: 30_000, interval: 200 });
+		expect.soft((await healthz(root)).body).toMatchObject({
+			status: "degraded", error: "search models are still downloading (0 of 614 MB)",
+		});
 		const capture = await request("/v1/capture", { scope, turn: { turnId: "failed-download-turn", rewindEpoch: 0,
 			messages: [{ role: "user", content: `We named the glacier expedition ${name}; the team leaves from the north hut.`, at: Date.now() }] } });
 		expect(capture).toMatchObject({ accepted: true, committed: false });
 		const recall = await request("/v1/get-recall", { scope, query: RECALL_QUESTION,
 			options: { source: "manual", minScore: 0 } });
-		expect(JSON.stringify(recall)).toContain("model preparation failed");
+		expect.soft(recall).toMatchObject({
+			degraded: true, reason: "engine-failed", error: "search models are still downloading (0 of 614 MB)", contextText: "",
+		});
 
+		if (service === "restarted service") {
+			await stopByRecordedPid(root);
+			expect(JSON.parse(readFileSync(lock, "utf8")).failure).toMatch(/^Memory check failed during model download: /);
+		}
 		mirror.release();
-		const retry = await session(root, { session: "retry-after-failure",
-			model: { baseUrl: "http://127.0.0.1:1", credential: "test", model: "test" } }, 10_000);
-		expect(retry.connect, retry.output).toMatchObject({ degraded: false });
-		expect(retry.connectMs).toBeLessThan(5_000);
-		expect(retry.init, retry.output).toMatchObject({ degraded: false });
+		if (service === "restarted service") {
+			const restarted = await session(root, { session: "after-saved-failure" });
+			expect(restarted.connect, restarted.output).toMatchObject({ degraded: false });
+			expect(discovery(root).pid).not.toBe(failedPid);
+		}
+		const recoveringPid = service === "same service" ? failedPid : discovery(root).pid;
 		await vi.waitFor(async () => {
 			const health = await healthz(root);
 			expect(health.status).toBe(200);
 			expect(health.body).toMatchObject({ status: "ok" });
-		}, { timeout: 120_000, interval: 500 });
+		}, { timeout: 15_000, interval: 200 });
 		await expectReadBack(name, mirror);
+		await vi.waitFor(() => {
+			expect(JSON.parse(readFileSync(lock, "utf8"))).not.toHaveProperty("failure");
+		}, { timeout: 10_000 });
+		expect(discovery(root).pid).toBe(recoveringPid);
 	});
 
 	it("keeps a capture whose sender exits during the download, and recall during the download answers empty at once", { timeout: 300_000 }, async () => {

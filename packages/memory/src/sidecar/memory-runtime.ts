@@ -104,7 +104,9 @@ export class MemoryRuntimePool {
 	private usageTimer: NodeJS.Timeout | undefined;
 	private usageFlush: Promise<unknown> | undefined;
 	private modelReady = false;
-	modelPreparationError: string | undefined;
+	private modelPreparationError: string | undefined;
+	private modelRetryTimer?: NodeJS.Timeout;
+	private modelRetryCount = 0;
 	private modelPreparation: Promise<void> | undefined;
 	private readonly check: MemoryCheck;
 	private readonly shutdown = new AbortController();
@@ -135,9 +137,25 @@ export class MemoryRuntimePool {
 		this.runCheck(false);
 	}
 
+	/** Set only after a failed preparation: hooks and the CLI wait on "model-preparing" during an ordinary first download. */
+	modelPreparationIssue(): string | undefined {
+		return this.modelPreparationError && (this.check.downloadProgress() ?? this.modelPreparationError);
+	}
+
+	private scheduleModelRetry(): void {
+		if (this.shutdown.signal.aborted || this.modelRetryTimer) return;
+		const delay = [30_000, 60_000, 120_000][this.modelRetryCount++] ?? 300_000;
+		this.modelRetryTimer = setTimeout(() => {
+			this.modelRetryTimer = undefined;
+			if (this.modelReady) this.runCheck(true);
+			else this.modelPreparation = this.prepareModel();
+		}, delay).unref();
+	}
+
 	private runCheck(retry: boolean): void {
 		const checking = Promise.resolve(this.checking)
 			.then(() => this.check.run(this.embedder, this.inference, this.observability, this.shutdown.signal, retry))
+			.then(retryRanking => { if (retryRanking) this.scheduleModelRetry(); })
 			.catch(cause => engineLogger.error(`Memory check failed: ${String(cause)}`))
 			.finally(() => { if (this.checking === checking) this.checking = undefined; });
 		this.checking = checking;
@@ -148,11 +166,16 @@ export class MemoryRuntimePool {
 			await this.embedder.warmup();
 			if (this.shutdown.signal.aborted) return;
 			this.modelReady = true;
-			this.runCheck(true);
+			this.modelRetryCount = 0;
 			this.modelPreparationError = undefined;
+			this.runCheck(true);
 			await this.replayPendingCaptures();
 		} catch (error) {
-			if (!this.modelReady) this.modelPreparationError = `model preparation failed: ${this.settings.embedding.model} (cache: ${this.settings.embedding.cacheDir}): ${String(error)}`;
+			if (this.shutdown.signal.aborted) return;
+			if (!this.modelReady) {
+				this.modelPreparationError = `model preparation failed: ${this.settings.embedding.model} (cache: ${this.settings.embedding.cacheDir}): ${String(error)}`;
+				this.scheduleModelRetry();
+			}
 			log.error("Embedding model preparation failed", { cache_path: this.settings.embedding.cacheDir,
 				settings_file: getSettingsPath(), error }, {
 				event_name: "memory.sidecar.model.prepare.failed", file: "packages/memory/src/sidecar/memory-runtime.ts",
@@ -269,8 +292,8 @@ export class MemoryRuntimePool {
 			this.skins.set(registration.skinId, entry);
 			if (registration.model) for (const registered of this.workerRegistrations) registered();
 			if (previous) { previous.retired = true; if (previous.active === 0) await this.dispose(previous); }
-			if (registration.model) this.modelPreparation = this.modelPreparation?.then(() => this.modelReady
-				? this.replayPendingCaptures() : this.prepareModel()).catch(error => engineLogger.error(String(error)));
+			if (registration.model && this.modelReady) this.modelPreparation = this.modelPreparation?.then(() =>
+				this.replayPendingCaptures()).catch(error => engineLogger.error(String(error)));
 			if (registration.model) void Promise.resolve().then(() => evaluateRemAutomaticTriggers({
 				database: this.store.sqlite, stateDir: this.stateDir,
 				mode: this.settings.mode,
@@ -390,7 +413,7 @@ export class MemoryRuntimePool {
 		}
 		if (method === "getRecall" && !this.modelReady) {
 			const parsed = parseInput("getRecall", raw);
-			const cause = this.modelPreparationError ?? "model-preparing";
+			const cause = this.modelPreparationIssue() ?? "model-preparing";
 			if (parsed.options.source === "manual") {
 				return { degraded: true, reason: "engine-failed", error: cause, recallId: "", contextText: "" };
 			}
@@ -584,6 +607,7 @@ export class MemoryRuntimePool {
 		this.stopTimers();
 		const preparing = this.checking || (!this.modelReady && this.modelPreparation);
 		this.shutdown.abort();
+		clearTimeout(this.modelRetryTimer);
 		if (this.modelReady) await this.modelPreparation?.catch(() => undefined);
 		await this.checking;
 		for (const entry of this.owned) await this.dispose(entry);

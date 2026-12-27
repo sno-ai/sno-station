@@ -33,7 +33,7 @@ export const LOCAL_RERANK_MODEL: ModelSpec = {
 const SCORE_BATCH = 5;
 // A failed load (a download that broke, a mirror that was down) is tried again on the first call after this long; an
 // offline machine with nothing cached pays one failed attempt per interval.
-const LOAD_RETRY_MS = 10 * 60_000;
+const LOAD_RETRY_MS = 30_000;
 
 export interface LocalRerankerOptions {
 	cacheDir: string;
