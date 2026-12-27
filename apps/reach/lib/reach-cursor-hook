@@ -50,6 +50,9 @@ id="$(jq -r '.conversation_id // empty' <<<"$input")"
 case "$event" in
     prompt)
         address="${SNO_REACH_ADDR:-}"
+        # shellcheck source=reach-host.sh
+        source "$release/lib/reach-host.sh"
+        reach_normalize_address address 2>/dev/null || true
         if [[ -z "$address" || ! -d "$root/$address" ]]; then
             address="$(ide_seat "$id")" || exit 0
         fi
