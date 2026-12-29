@@ -28,7 +28,7 @@ across conversations.
 2. Install the plugin:
 
    ```bash
-   openclaw plugins install @snoai/mem-claw@2.7.7
+   openclaw plugins install @snoai/mem-claw@2.7.8
    ```
 
    To upgrade later, run `sno update`; OpenClaw refuses a second `openclaw plugins install` while its gateway is running.
