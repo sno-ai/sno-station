@@ -284,6 +284,13 @@ async function fetchFile(spec: ModelSpec, file: ModelFile, target: string, host:
 		if (!check.ok && !restarted) {
 			restarted = true;
 			rmSync(part, { force: true });
+			if (automatic && source === HUB) {
+				try {
+					return await download(MIRROR);
+				} catch (error) {
+					if (!(error instanceof Error) || !canSwitch(error.cause, MIRROR)) throw error;
+				}
+			}
 			// A corrupt prefix can first be detected on the last network attempt.
 			if (automatic) return attempt(source);
 			throw new Error(`content does not match its SHA-256 (${url})`);
@@ -291,7 +298,7 @@ async function fetchFile(spec: ModelSpec, file: ModelFile, target: string, host:
 		renameSync(part, target);
 		return source;
 	};
-	const download = (source: string) => withRetries(`${spec.id} ${file.path}`, () => attempt(source));
+	const download = (source: string): Promise<string> => withRetries(`${spec.id} ${file.path}`, () => attempt(source));
 	try {
 		return await download(host);
 	} catch (first) {
