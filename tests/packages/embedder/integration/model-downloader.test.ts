@@ -614,6 +614,23 @@ it("continues a file on the mirror from the byte huggingface.co stopped at", asy
 	expect(readFileSync(join(dir, "onnx/model.onnx")).equals(WEIGHTS)).toBe(true);
 }, 30_000);
 
+it("waits for an office proxy that scans a whole model file before it passes anything on", async () => {
+	const cacheDir = tempDir();
+	const scanned = (req: IncomingMessage, res: ServerResponse): void => {
+		if (!req.url?.endsWith("model.onnx")) { serve(req, res); return; }
+		const wait = setTimeout(() => serve(req, res), 40_000);
+		cleanups.push(() => clearTimeout(wait));
+	};
+	const net = await internet({ "huggingface.co": scanned, "sno.ai": scanned });
+	const started = performance.now();
+	const dir = await downloadModel(PINNED, { cacheDir });
+	expect(performance.now() - started).toBeLessThan(120_000);
+	expect(net.asked.map((request) => request.url)).toEqual([
+		`${HUB_FILES}config.json`, `${HUB_FILES}onnx/model.onnx`, `${MIRROR_FILES}onnx/model.onnx`, `${MIRROR_FILES}onnx/model.onnx`,
+	]);
+	expect(readFileSync(join(dir, "onnx/model.onnx")).equals(WEIGHTS)).toBe(true);
+}, 200_000);
+
 it("takes a pinned file from the mirror when huggingface.co sends a damaged one every time", async () => {
 	const cacheDir = tempDir();
 	const damaged = Buffer.from(WEIGHTS).fill(0, 1000, 2000);
