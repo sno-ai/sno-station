@@ -45,6 +45,7 @@ export interface DownloadOptions {
 const HUB = "https://huggingface.co/";
 const MIRROR = "https://sno.ai/mirror/huggingface.co/";
 const RESPONSE_MS = 15_000;
+const PATIENT_MS = 300_000;
 const HUB_HOSTS = new Set(["huggingface.co", "hf.co"]);
 const MARKER = ".complete";
 const MAX_REDIRECTS = 5;
@@ -129,8 +130,8 @@ async function fetchModel(spec: ModelSpec, options: DownloadOptions, dir: string
 		// Another process may have finished it while this one waited.
 		if (isDownloaded(options.cacheDir, spec)) return dir;
 		const started = performance.now();
-		let host = hostOf(options.mirror);
 		const automatic = spec.pinned === true && !options.mirror?.trim() && spec.files.every((file) => file.sha256);
+		const route = { host: hostOf(options.mirror), automatic, patient: false };
 		log.info("model download started", { model: spec.id, revision: spec.revision, cache_dir: dir }, {
 			event_name: "embedder.downloader.started", file: "packages/embedder/src/downloader.ts",
 			function: "fetchModel", site_id: "embedder.downloader.started",
@@ -147,7 +148,7 @@ async function fetchModel(spec: ModelSpec, options: DownloadOptions, dir: string
 			if (present && (options.offline || (await hashCheck(target, file)).ok)) continue;
 			if (options.offline) throw new Error(`${spec.id}@${spec.revision.slice(0, 12)}: ${file.path} is not in ${dir} and downloads are off`);
 			// The working file stays until its replacement is complete: the rename replaces it in one step.
-			host = await fetchFile(spec, file, target, host, automatic);
+			route.host = await fetchFile(spec, file, target, route);
 		}
 		writeFileSync(join(dir, MARKER), JSON.stringify({ model: spec.id, revision: spec.revision, files: spec.files,
 			completedAt: new Date().toISOString() }));
@@ -269,14 +270,19 @@ function hostOf(mirror: string | undefined): string {
 	return host.endsWith("/") ? host : `${host}/`;
 }
 
-async function fetchFile(spec: ModelSpec, file: ModelFile, target: string, host: string, automatic: boolean): Promise<string> {
+async function fetchFile(spec: ModelSpec, file: ModelFile, target: string,
+	route: { host: string; automatic: boolean; patient: boolean }): Promise<string> {
+	const { host, automatic } = route;
 	mkdirSync(dirname(target), { recursive: true });
 	// Both hosts resume the same part, even after a process restart.
 	const part = `${target}.part`;
 	let restarted = false;
+	let silent: string | undefined;
 	const attempt = async (source: string): Promise<string> => {
 		const url = `${source}${spec.id}/resolve/${encodeURIComponent(spec.revision)}/${file.path}`;
-		if ((statSync(part, { throwIfNoEntry: false })?.size ?? 0) < file.size) await get(url, part, automatic ? source : undefined);
+		if ((statSync(part, { throwIfNoEntry: false })?.size ?? 0) < file.size) {
+			await get(url, part, automatic ? source : undefined, route.patient);
+		}
 		const size = statSync(part).size;
 		if (size > file.size) rmSync(part, { force: true });
 		if (size !== file.size) throw new TransferError(`got ${size} bytes, expected ${file.size} (${url})`);
@@ -284,7 +290,7 @@ async function fetchFile(spec: ModelSpec, file: ModelFile, target: string, host:
 		if (!check.ok && !restarted) {
 			restarted = true;
 			rmSync(part, { force: true });
-			if (automatic && source === HUB) {
+			if (automatic && source === HUB && silent !== MIRROR) {
 				try {
 					return await download(MIRROR);
 				} catch (error) {
@@ -298,22 +304,43 @@ async function fetchFile(spec: ModelSpec, file: ModelFile, target: string, host:
 		renameSync(part, target);
 		return source;
 	};
-	const download = (source: string): Promise<string> => withRetries(`${spec.id} ${file.path}`, () => attempt(source));
+	const download = (source: string): Promise<string> => withRetries(`${spec.id} ${file.path}`, () => attempt(source))
+		.catch((error: unknown) => {
+			if (error instanceof Error && error.cause instanceof Silent) silent = source;
+			throw error;
+		});
+	let failure: unknown;
 	try {
 		return await download(host);
 	} catch (first) {
-		if (!automatic || !(first instanceof Error) || !canSwitch(first.cause, host)) throw first;
+		failure = first;
 		const other = host === HUB ? MIRROR : HUB;
-		try {
-			return await download(other);
-		} catch (second) {
-			throw new AggregateError([first, second], `${host} ${first.message}; ${other} ${String(second)}`);
+		if (automatic && other !== silent && first instanceof Error && canSwitch(first.cause, host)) {
+			try {
+				return await download(other);
+			} catch (second) {
+				failure = new AggregateError([first, second], `${host} ${first.message}; ${other} ${String(second)}`);
+			}
 		}
+	}
+	if (!silent || route.patient) throw failure;
+	// Reconnecting restarts a proxy's scan. Give the last silent host one uninterrupted try.
+	route.patient = true;
+	try {
+		return await attempt(silent);
+	} catch (error) {
+		throw new AggregateError([failure, error], `${String(failure)}; ${String(error)}`);
 	}
 }
 
 class TransferError extends Error {}
 class NoResponse extends TransferError {}
+class Silent extends NoResponse {
+	constructor(ms: number, url: string) {
+		const hint = ms === PATIENT_MS ? ". A security program or office proxy may be holding the file to scan it." : "";
+		super(`no response for ${ms / 1000} s (${url})${hint}`);
+	}
+}
 
 function canSwitch(error: unknown, host: string): boolean {
 	if (error instanceof HttpError) return host === MIRROR || error.retryable;
@@ -389,8 +416,8 @@ function retryAfterMs(header: string | undefined): number | undefined {
 	return Number.isFinite(ms) ? Math.max(0, ms) : undefined;
 }
 
-/** The response to `url` after redirects. A socket silent for STALL_MS errors the request and its response. */
-function open(url: string, headers: Record<string, string>, automatic = false, redirects = 0): Promise<http.IncomingMessage> {
+/** File downloads wait for the first body byte. A hub listing keeps its ordinary socket timeout. */
+function open(url: string, headers: Record<string, string>, automatic?: boolean, patient = false, redirects = 0): Promise<http.IncomingMessage> {
 	return new Promise((resolvePromise, reject) => {
 		const client = url.startsWith("https:") ? https : http;
 		// HTTP(S)_PROXY and NO_PROXY apply to this request only. `proxyEnv` exists from Node 22.21 and 24.5;
@@ -399,21 +426,35 @@ function open(url: string, headers: Record<string, string>, automatic = false, r
 		// A private or gated model needs the user's token; it goes to the hub itself, never to a mirror or the CDN.
 		const token = HUB_HOSTS.has(new URL(url).hostname) ? (process.env["HF_TOKEN"] ?? process.env["HF_ACCESS_TOKEN"]) : undefined;
 		const auth = token ? { authorization: `Bearer ${token}` } : {};
-		const request = client.get(url, { agent, headers: { "user-agent": "sno-station", ...auth, ...headers } }, (response) => {
+		let body: http.IncomingMessage | undefined;
+		const watchStall = () => {
 			clearTimeout(timer);
+			request.setTimeout(STALL_MS, () => request.destroy(new TransferError(`no data for ${STALL_MS / 1000} s (${url})`)));
+		};
+		const request = client.get(url, { agent, headers: { "user-agent": "sno-station", ...auth, ...headers } }, (response) => {
 			const location = response.headers.location;
 			const status = response.statusCode ?? 0;
+			if (automatic !== undefined && (status === 200 || status === 206)) {
+				body = response;
+				// Keep the first chunk for the pipeline, even when it arrived with the headers.
+				response.pause().once("data", watchStall).once("close", () => clearTimeout(timer));
+				return resolvePromise(response);
+			}
+			if (automatic !== undefined) watchStall();
 			if (status < 300 || status >= 400 || !location) return resolvePromise(response);
 			response.resume();
 			if (redirects >= MAX_REDIRECTS) return reject(new Error(`too many redirects (${url})`));
-			open(new URL(location, url).toString(), headers, automatic, redirects + 1).then(resolvePromise, reject);
+			open(new URL(location, url).toString(), headers, automatic, patient, redirects + 1).then(resolvePromise, reject);
 		});
 		// Socket inactivity alone does not cover DNS or a connection that never opens.
-		const timer = automatic ? setTimeout(() => {
-			reject(new NoResponse(`no response for ${RESPONSE_MS / 1000} s (${url})`));
+		const wait = patient ? PATIENT_MS : automatic ? RESPONSE_MS : STALL_MS;
+		const timer = automatic === undefined ? undefined : setTimeout(() => {
+			const error = new Silent(wait, url);
+			if (body) return body.destroy(error);
+			reject(error);
 			request.destroy();
-		}, RESPONSE_MS) : undefined;
-		request.setTimeout(STALL_MS, () => request.destroy(new TransferError(`no data for ${STALL_MS / 1000} s (${url})`)));
+		}, wait);
+		if (automatic === undefined) watchStall();
 		request.on("error", (error) => {
 			clearTimeout(timer);
 			reject(automatic ? new NoResponse(error.message, { cause: error }) : error);
@@ -422,9 +463,9 @@ function open(url: string, headers: Record<string, string>, automatic = false, r
 }
 
 /** Streams one URL into `part`, resuming after the bytes already there. */
-async function get(url: string, part: string, source?: string): Promise<void> {
+async function get(url: string, part: string, source: string | undefined, patient: boolean): Promise<void> {
 	const start = statSync(part, { throwIfNoEntry: false })?.size ?? 0;
-	const response = await open(url, start > 0 ? { range: `bytes=${start}-` } : {}, source !== undefined);
+	const response = await open(url, start > 0 ? { range: `bytes=${start}-` } : {}, source !== undefined, patient);
 	const status = response.statusCode ?? 0;
 	const resumed = status === 206 && response.headers["content-range"]?.startsWith(`bytes ${start}-`) === true;
 	if (status === 416 || (status === 206 && !resumed)) {
