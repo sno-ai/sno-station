@@ -17,6 +17,7 @@ function createPromptBuilder(): MemoryPromptSectionBuilder {
 	return ({ availableTools }) => {
 		if (!availableTools.has("memory_recall") && !availableTools.has("memory_read")) return [];
 		return ["## Memory",
+			"When the user asks you to remember something, save it with memory_store in the same turn; answering that you will remember it saves nothing.",
 			"Use memory_recall to recall prior facts; use memory_read with an id for the full entry. Retired entries are history, never current recommendations.",
 			"Correct a wrong identified memory with memory_correct. Recall first when the user identifies a remembered fact but its id is not visible. Leave an unidentified new or changed fact to turn capture. Background and plugin code never call correct; no model delete action exists.",
 			"If correction says already-superseded, your new wording was not applied. Read or recall the named successor, then correct that id only if the wording still differs.", ""];
