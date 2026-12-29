@@ -71,6 +71,7 @@ describe("provider registration", () => {
 		expect(get.parameters).toMatchObject({ properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false });
 		expect(Object.keys(get.parameters.properties)).toEqual(["id"]);
 		const prompt = harness.registeredMemoryCapabilities[0]?.promptBuilder?.({ availableTools: new Set(["memory_recall", "memory_read"]) })?.join("\n") ?? "";
+		expect(prompt).toContain("When the user asks you to remember something, save it with memory_store in the same turn");
 		expect(prompt).toContain("memory_read with an id");
 		expect(prompt).toContain("memory_correct");
 		expect(prompt).toContain("no model delete action");
