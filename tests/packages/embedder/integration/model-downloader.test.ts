@@ -614,6 +614,37 @@ it("continues a file on the mirror from the byte huggingface.co stopped at", asy
 	expect(readFileSync(join(dir, "onnx/model.onnx")).equals(WEIGHTS)).toBe(true);
 }, 30_000);
 
+it("takes a pinned file from the mirror when huggingface.co sends a damaged one every time", async () => {
+	const cacheDir = tempDir();
+	const damaged = Buffer.from(WEIGHTS).fill(0, 1000, 2000);
+	const net = await internet({
+		"huggingface.co": (req, res) => serveRange(req, res, req.url?.endsWith("model.onnx") ? damaged : body(req.url), []),
+		"sno.ai": serve,
+	});
+	const dir = await downloadModel(PINNED, { cacheDir });
+	expect(urlAndRange(net.asked)).toEqual([
+		[`${HUB_FILES}config.json`, undefined], [`${HUB_FILES}onnx/model.onnx`, undefined], [`${MIRROR_FILES}onnx/model.onnx`, undefined],
+	]);
+	expect(readFileSync(join(dir, "onnx/model.onnx")).equals(WEIGHTS)).toBe(true);
+}, 30_000);
+
+it.each(["refuses", notFound] as const)("asks huggingface.co again after a damaged file when the mirror has none (%s)", async (mirror) => {
+	const cacheDir = tempDir();
+	const damaged = Buffer.from(WEIGHTS).fill(0, 1000, 2000);
+	let answers = 0;
+	await internet({
+		"huggingface.co": (req, res) => {
+			if (!req.url?.endsWith("model.onnx")) { serve(req, res); return; }
+			answers += 1;
+			serveRange(req, res, answers === 1 ? damaged : WEIGHTS, []);
+		},
+		"sno.ai": mirror,
+	});
+	const dir = await downloadModel(PINNED, { cacheDir });
+	expect(answers).toBe(2);
+	expect(readFileSync(join(dir, "onnx/model.onnx")).equals(WEIGHTS)).toBe(true);
+}, 60_000);
+
 it("throws away a mirror file with a wrong SHA-256 and loads it once more from zero", async () => {
 	const cacheDir = tempDir();
 	const wrong = Buffer.from(WEIGHTS).fill(0, 1000, 2000);
