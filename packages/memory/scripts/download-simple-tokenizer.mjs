@@ -105,7 +105,7 @@ function platformAlreadyInstalled(platform, binaryName) {
 
 async function fetchToBuffer(spec) {
 	const delays = [1_000, 3_000, 8_000];
-	let checksumFailed = false;
+	let checksumFailedAt;
 	let githubError;
 	let attempt = 0;
 	while (true) {
@@ -114,7 +114,7 @@ async function fetchToBuffer(spec) {
 		const firstByte = githubError ? undefined :
 			setTimeout(() => controller.abort(new Error("No data for 15 seconds")), 15_000);
 		const idle = setTimeout(() => controller.abort(new Error("No data for 30 seconds")), 30_000);
-		let action = githubError ? "retry" : "mirror";
+		let action = githubError ? "retry" : checksumFailedAt ? "fail" : "mirror";
 		try {
 			const res = await fetch(url, { signal: controller.signal });
 			if (!res.ok) {
@@ -133,8 +133,8 @@ async function fetchToBuffer(spec) {
 			const bytes = Buffer.concat(chunks);
 			const actualHash = sha256Hex(bytes);
 			if (actualHash === spec.sha256) return bytes;
-			action = checksumFailed ? "fail" : "retry";
-			checksumFailed = true;
+			if (checksumFailedAt) action = "fail";
+			checksumFailedAt = githubError ? "mirror" : "github";
 			throw new Error(`SHA-256 mismatch for ${spec.assetName}: expected ${spec.sha256}, got ${actualHash}`);
 		} catch (error) {
 			const cause = controller.signal.reason ?? error.cause ?? error;
@@ -144,6 +144,11 @@ async function fetchToBuffer(spec) {
 				continue;
 			}
 			if (action === "fail" || attempt === delays.length) {
+				if (githubError && checksumFailedAt === "github") {
+					console.warn(`${spec.assetName}: sno.ai mirror failed (${cause}); retrying GitHub once`);
+					githubError = undefined;
+					continue;
+				}
 				if (githubError) throw new Error(`GitHub: ${githubError}; sno.ai mirror: ${cause}`);
 				throw error;
 			}
