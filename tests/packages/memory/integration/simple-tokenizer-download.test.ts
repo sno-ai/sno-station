@@ -24,7 +24,7 @@ beforeAll(async () => {
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
 
 /** Runs the install step in a folder of its own; `answer` gives the body for an address, or undefined to refuse its host. */
-async function install(answer: (url: string, count: number) => Buffer | undefined): Promise<{ code: number | null; output: string; asked: string[]; installed: boolean }> {
+async function install(answer: (url: string, count: number) => Buffer | undefined, hold: (url: string) => number = () => 0): Promise<{ code: number | null; output: string; asked: string[]; installed: boolean }> {
 	const root = mkdtempSync(join(tmpdir(), "simple-tokenizer-download-"));
 	cleanups.push(() => rmSync(root, { recursive: true, force: true }));
 	mkdirSync(join(root, "scripts"));
@@ -40,7 +40,8 @@ async function install(answer: (url: string, count: number) => Buffer | undefine
 			const url = `https://${host}${path}`;
 			asked.push(url);
 			const body = answer(url, asked.filter((other) => other === url).length) ?? Buffer.alloc(0);
-			socket.end(Buffer.concat([Buffer.from(`HTTP/1.1 200 OK\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n`), body]));
+			const wait = setTimeout(() => socket.end(Buffer.concat([Buffer.from(`HTTP/1.1 200 OK\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n`), body])), hold(url) * 1000);
+			cleanups.push(() => clearTimeout(wait));
 		});
 	});
 	const proxy: Server = createServer();
@@ -78,4 +79,19 @@ it("asks GitHub again when its file was damaged once and the mirror cannot be re
 	const run = await install((url, count) => (url.startsWith("https://sno.ai/") ? undefined : count === 1 ? DAMAGED : zip));
 	expect(run.output).toContain("simple-tokenizer: done.");
 	expect(run).toMatchObject({ code: 0, installed: true, asked: [GITHUB, GITHUB] });
+}, 60_000);
+
+it("waits for an office proxy that scans the whole file before it passes anything on", async () => {
+	const started = performance.now();
+	const run = await install(() => zip, (url) => (url === GITHUB || url === MIRROR ? 40 : 0));
+	expect(run.output).toContain("simple-tokenizer: done.");
+	expect(run).toMatchObject({ code: 0, installed: true, asked: [GITHUB, MIRROR, MIRROR] });
+	expect(performance.now() - started).toBeLessThan(120_000);
+}, 200_000);
+
+it("leaves a silent GitHub after one short try", async () => {
+	const started = performance.now();
+	const run = await install(() => zip, (url) => (url === GITHUB ? 600 : 0));
+	expect(run).toMatchObject({ code: 0, installed: true, asked: [GITHUB, MIRROR] });
+	expect(performance.now() - started).toBeLessThan(30_000);
 }, 60_000);

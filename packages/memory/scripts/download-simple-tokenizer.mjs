@@ -105,52 +105,68 @@ function platformAlreadyInstalled(platform, binaryName) {
 
 async function fetchToBuffer(spec) {
 	const delays = [1_000, 3_000, 8_000];
+	const github = `https://${RELEASE_PATH}/${spec.assetName}`;
+	const mirror = `https://sno.ai/mirror/${RELEASE_PATH}/${spec.assetName}`;
 	let checksumFailedAt;
 	let githubError;
+	let silentUrl;
+	let priorFailure;
 	let attempt = 0;
 	while (true) {
-		const url = `https://${githubError ? "sno.ai/mirror/" : ""}${RELEASE_PATH}/${spec.assetName}`;
+		const url = priorFailure ? silentUrl : githubError ? mirror : github;
 		const controller = new AbortController();
-		const firstByte = githubError ? undefined :
-			setTimeout(() => controller.abort(new Error("No data for 15 seconds")), 15_000);
-		const idle = setTimeout(() => controller.abort(new Error("No data for 30 seconds")), 30_000);
+		const seconds = priorFailure ? 300 : url === mirror ? 30 : 15;
+		const silence = new Error(`No data for ${seconds} seconds`);
+		const firstByte = setTimeout(() => controller.abort(silence), seconds * 1000);
+		let idle;
+		const startIdle = () => {
+			clearTimeout(firstByte);
+			idle = setTimeout(() => controller.abort(new Error("No data for 30 seconds")), 30_000);
+		};
 		let action = githubError ? "retry" : checksumFailedAt ? "fail" : "mirror";
 		try {
 			const res = await fetch(url, { signal: controller.signal });
 			if (!res.ok) {
+				startIdle();
 				const retryable = res.status === 408 || res.status === 429 || (res.status >= 500 && res.status < 600)
-					|| (githubError && res.status === 424 && (await res.json().catch(() => null))?.retryable === true);
+					|| (url === mirror && res.status === 424 && (await res.json().catch(() => null))?.retryable === true);
 				if (!retryable) action = "fail";
 				throw new Error(`fetch ${url} failed: ${res.status} ${res.statusText}`);
 			}
-			idle.refresh();
 			const chunks = [];
 			for await (const chunk of res.body ?? []) {
-				clearTimeout(firstByte);
-				idle.refresh();
+				if (idle) idle.refresh();
+				else startIdle();
 				chunks.push(chunk);
 			}
 			const bytes = Buffer.concat(chunks);
 			const actualHash = sha256Hex(bytes);
 			if (actualHash === spec.sha256) return bytes;
 			if (checksumFailedAt) action = "fail";
-			checksumFailedAt = githubError ? "mirror" : "github";
+			checksumFailedAt = url === mirror ? "mirror" : "github";
 			throw new Error(`SHA-256 mismatch for ${spec.assetName}: expected ${spec.sha256}, got ${actualHash}`);
 		} catch (error) {
 			const cause = controller.signal.reason ?? error.cause ?? error;
+			if (priorFailure) {
+				const hint = cause === silence ? ". A security program or office proxy may be holding the file to scan it." : "";
+				throw new Error(`${priorFailure}; ${url}: ${cause}${hint}`);
+			}
+			if (cause === silence) silentUrl = url;
 			if (action === "mirror") {
 				githubError = cause;
 				console.warn(`${spec.assetName}: GitHub failed (${cause}); using sno.ai mirror`);
 				continue;
 			}
-			if (action === "fail" || attempt === delays.length) {
+			if (cause === silence || action === "fail" || attempt === delays.length) {
 				if (githubError && checksumFailedAt === "github") {
 					console.warn(`${spec.assetName}: sno.ai mirror failed (${cause}); retrying GitHub once`);
 					githubError = undefined;
 					continue;
 				}
-				if (githubError) throw new Error(`GitHub: ${githubError}; sno.ai mirror: ${cause}`);
-				throw error;
+				const failure = githubError ? new Error(`GitHub: ${githubError}; sno.ai mirror: ${cause}`) : error;
+				if (!silentUrl) throw failure;
+				priorFailure = failure;
+				continue;
 			}
 			console.warn(`${spec.assetName}: ${error}; retrying in ${delays[attempt]}ms`);
 		} finally {
