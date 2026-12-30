@@ -7,11 +7,11 @@
 #   - PATCH: Bug fixes (e.g., 1.0.0 → 1.0.1)
 
 # The only field used for version display across all services
-version: "2.7.15"
+version: "2.7.16"
 
 # Metadata for tracking
-last_updated: "2026-12-29T21:06:05Z"
-updated_by: "release 2.7.15"
+last_updated: "2026-12-30T19:02:21Z"
+updated_by: "release 2.7.16"
 
 # Change log (most recent first)
 changelog:
