@@ -334,6 +334,52 @@ describe("sno-mem-codex install", () => {
 		expect(parsed.status, parsed.stderr).toBe(0);
 	});
 
+	it("installs beside every hook kind Codex accepts, and uninstall gives the user's file back unchanged", async () => {
+		// Codex also runs "mcp_tool", "prompt" and "agent" hooks and accepts a group without "hooks"; one of them made
+		// install and uninstall stop with "Invalid hooks configuration", so an update failed on that computer every time.
+		const codexHome = await temporaryHome();
+		const hooksPath = join(codexHome, "hooks.json");
+		const prompt = { type: "prompt", prompt: "Is the work finished?" };
+		const agent = { type: "agent", prompt: "Check the tests" };
+		const tool = { type: "mcp_tool", server: "lint", tool: "check", input: { strict: true } };
+		const notify = { type: "command", command: "/usr/local/bin/notify", timeout: 2 };
+		const user = { hooks: {
+			SessionStart: [{ matcher: "startup" }],
+			PreToolUse: [{ matcher: "Bash", hooks: [tool, notify] }],
+			Stop: [{ hooks: [prompt] }, { hooks: [agent] }],
+			SubagentStop: [{ hooks: [prompt] }],
+		} };
+		await writeFile(hooksPath, JSON.stringify(user));
+
+		await installCodex({ codexHome, programPath: "/opt/sno/bin/sno", writeOutput: () => undefined });
+
+		const installed = JSON.parse(await readFile(hooksPath, "utf8"));
+		const owned = (subcommand: string) => ({ hooks: [expect.objectContaining({ command: `'/opt/sno/bin/sno' memory hook ${subcommand} --harness codex` })] });
+		expect(installed.hooks.SessionStart).toEqual([...user.hooks.SessionStart, owned("session-start")]);
+		expect(installed.hooks.PreToolUse).toEqual([...user.hooks.PreToolUse, owned("pre-tool-use")]);
+		expect(installed.hooks.Stop).toEqual([...user.hooks.Stop, owned("stop")]);
+		expect(installed.hooks.SubagentStop).toEqual(user.hooks.SubagentStop);
+		expect((await doctor(codexHome))[1]).toBe("hook trust: SessionStart=trusted-current UserPromptSubmit=trusted-current Stop=trusted-current SessionEnd=trusted-current PreToolUse=trusted-current PostToolUse=trusted-current");
+
+		await uninstallCodex({ codexHome, writeOutput: () => undefined });
+
+		expect(JSON.parse(await readFile(hooksPath, "utf8"))).toEqual(user);
+	});
+
+	it.each([["{}"], ['{"description":"my hooks"}']])("installs into %s, a file without hooks that Codex accepts", async text => {
+		const codexHome = await temporaryHome();
+		const hooksPath = join(codexHome, "hooks.json");
+		await writeFile(hooksPath, text);
+
+		await installCodex({ codexHome, programPath: "/opt/sno/bin/sno", writeOutput: () => undefined });
+
+		const installed = JSON.parse(await readFile(hooksPath, "utf8"));
+		expect(installed).toMatchObject(JSON.parse(text));
+		expect(installed.hooks.Stop[0].hooks[0].command).toBe("'/opt/sno/bin/sno' memory hook stop --harness codex");
+		await uninstallCodex({ codexHome, writeOutput: () => undefined });
+		expect(await readFile(hooksPath, "utf8")).not.toContain(" memory hook ");
+	});
+
 	it("uninstall with nothing installed exits 0 and creates no file", async () => {
 		const codexHome = await temporaryHome();
 		const cli = spawnSync(process.execPath, ["--import", "tsx", "apps/mem-codex/src/cli.ts", "uninstall", "--codex-home", codexHome],
