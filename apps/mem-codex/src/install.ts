@@ -27,9 +27,10 @@ interface HookCommand {
 	timeout: number;
 }
 
+// Codex also accepts "mcp_tool", "prompt" and "agent" hooks, which have no command, and a group without hooks.
 interface HookGroup {
 	matcher?: string;
-	hooks: HookCommand[];
+	hooks?: Array<HookCommand | { command?: undefined }>;
 }
 
 interface HooksFile {
@@ -58,7 +59,8 @@ export function computeTrustHash(value: unknown): string {
 
 // A hook written by this installer, or by the earlier one that ran `<mem-codex program> <event>`
 // (replaced in place so the event is never hooked twice).
-export function isOwnedHookCommand(command: string, subcommand: string): boolean {
+export function isOwnedHookCommand(command: string | undefined, subcommand: string): boolean {
+	if (command === undefined) return false;
 	if (isCodingSkinHookCommand(command, subcommand, "codex")) return true;
 	const suffix = ` ${subcommand}`;
 	const trimmed = command.trim();
@@ -70,20 +72,22 @@ export function isOwnedHookCommand(command: string, subcommand: string): boolean
 	return program === APP_NAME || program.endsWith(`/${APP_NAME}`) || program.includes("/mem-codex/");
 }
 
-function hasStringCommands(value: unknown): boolean {
-	if (!value || typeof value !== "object" || !("hooks" in value) || !Array.isArray(value.hooks)) return false;
-	return value.hooks.every(hook =>
-		hook && typeof hook === "object" && "command" in hook && typeof hook.command === "string");
+function isHookGroup(value: unknown): boolean {
+	if (!value || typeof value !== "object") return false;
+	if (!("hooks" in value)) return true;
+	return Array.isArray(value.hooks) && value.hooks.every(hook =>
+		hook && typeof hook === "object" && (!("command" in hook) || typeof hook.command === "string"));
 }
 
 function parseHooks(value: unknown): HooksFile | undefined {
-	if (!value || typeof value !== "object" || !("hooks" in value)) return undefined;
+	if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+	if (!("hooks" in value)) return { ...value, hooks: {} };
 	const hooks = value.hooks;
 	if (!hooks || typeof hooks !== "object" || Array.isArray(hooks)) return undefined;
 	for (const event of Object.keys(CODEX_HOOKS) as CodexHookName[]) {
 		const groups = (hooks as Record<string, unknown>)[event];
 		if (groups === undefined) continue;
-		if (!Array.isArray(groups) || !groups.every(hasStringCommands)) return undefined;
+		if (!Array.isArray(groups) || !groups.every(isHookGroup)) return undefined;
 	}
 	return value as HooksFile;
 }
@@ -181,6 +185,7 @@ export async function uninstallCodex(options: { codexHome: string; writeOutput: 
 		const groups = hooks.hooks[event];
 		if (!groups) continue;
 		for (const [groupIndex, group] of groups.entries()) {
+			if (!group.hooks) continue;
 			let removed = 0;
 			group.hooks = group.hooks.filter((current, hookIndex) => {
 				if (!isOwnedHookCommand(current.command, CODEX_HOOKS[event].subcommand)) {
@@ -192,7 +197,7 @@ export async function uninstallCodex(options: { codexHome: string; writeOutput: 
 				return false;
 			});
 		}
-		while (groups.length && groups[groups.length - 1]?.hooks.length === 0) groups.pop();
+		while (groups.length && groups[groups.length - 1]?.hooks?.length === 0) groups.pop();
 		if (groups.length === 0) delete hooks.hooks[event];
 	}
 	if (JSON.stringify(hooks) !== before) await writeFile(hooksPath, `${JSON.stringify(hooks, null, 2)}\n`, { mode: 0o600 });
@@ -234,6 +239,7 @@ export async function installCodex(options: InstallOptions): Promise<void> {
 		};
 		let installed = false;
 		for (const [groupIndex, group] of currentGroups.entries()) {
+			if (!group.hooks) continue;
 			const lastForeign = group.hooks.findLastIndex(current => !isOwnedHookCommand(current.command, details.subcommand));
 			group.hooks = group.hooks.flatMap((current, hookIndex) => {
 				if (!isOwnedHookCommand(current.command, details.subcommand)) return [current];
