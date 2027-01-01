@@ -673,10 +673,27 @@ due_rewake() {
   ' bash "$root" 2>&1
 }
 
+# Keep the progress records of working agents filled from their conversation files, so an agent that is
+# killed leaves its order and its last steps. rem-reflect does the reading; exit 2 is an older one without it.
+due_records() {
+  exec >>"$STATE_ROOT/log/due.log" 2>&1 || exit 0
+  exec 8>"$STATE_ROOT/due/records.lock"
+  flock -n 8 || exit 0
+  local output status=0
+  command -v sno >/dev/null 2>&1 || exit 0
+  output="$(timeout 290 nice -n 10 sno rem-reflect keep-records 2>&1 8>&-)" || status=$?
+  if ((status == 2)); then exit 0; fi
+  [[ -z $output ]] || printf '%s\n' "$output"
+  ((status == 0)) || printf 'heartbeat: progress records failed: exit %s\n' "$status"
+}
+
 due_scan() {
   local mode="$1" problems="${2:-}" record entry at action repeat last epoch lock entry_fd running next now detach launched last_launch
   mkdir -p -- "$STATE_ROOT/due" "$STATE_ROOT/log"
-  if [[ $mode == tick ]]; then due_rewake </dev/null & fi
+  if [[ $mode == tick ]]; then
+    due_rewake </dev/null &
+    due_records </dev/null &
+  fi
   now="$(date +%s)"
   for record in "$DUE_ROOT"/*.md; do
     [[ -f $record ]] || continue
