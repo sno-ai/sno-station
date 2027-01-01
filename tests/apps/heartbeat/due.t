@@ -114,6 +114,13 @@ case "$1 $2" in
     done
     printf 'rewake fixture was not released\n' >&2
     exit 1 ;;
+  'rem-reflect keep-records')
+    printf 'start\n' >>"$DUE_TEST_WORK/records-started"
+    case "$(cat "$DUE_TEST_WORK/records-mode" 2>/dev/null)" in
+      hold) for ((i=0;i<200;i++)); do [[ -f "$DUE_TEST_WORK/records-mode" ]] || exit 0; sleep 0.05; done ;;
+      old) printf 'Usage: sno rem-reflect [command]\n' >&2; exit 2 ;;
+      broken) printf 'records fixture broke\n' >&2; exit 1 ;;
+    esac ;;
   *) exit 64 ;;
 esac
 SNO
@@ -185,7 +192,7 @@ for verb in --due-run --due-tick --due --due-set --due-cancel; do
   PATH="$work/no-jq" "$SCRIPT" "$verb" >"$work/no-jq.out" 2>"$work/no-jq.err" || status=$?
   equal "$verb without jq exits 1" "$status" 1
   equal "$verb without jq prints one clear error" "$(cat "$work/no-jq.err")" \
-    'heartbeat: needs jq — read agent reply events; install it and run again.'
+    'heartbeat: needs jq — read agent reply events. Run the installer again, it brings its own copies: curl -fsSL https://sno.ai/install | sh'
   equal "$verb without jq has no stdout" "$(cat "$work/no-jq.out")" ''
 done
 
@@ -604,6 +611,30 @@ fi
 rm -- "$work/hold-rewake"
 wait_for "$HEARTBEAT_STATE/log/due.log" 'rewake finished'
 equal 'one rewake from the tick' "$(cat "$work/rewake-started")" 'reach rewake'
+
+# Every tick also has the progress records of working agents written, in the background and one pass at a time.
+started() { wc -l <"$work/records-started" 2>/dev/null | tr -d ' ' || true; }
+rm -f -- "$work/records-started"
+printf 'hold\n' >"$work/records-mode"
+"$SCRIPT" --due-tick | cat >"$work/records-tick.out"
+wait_for "$work/records-started" 'start'
+if [[ -f "$work/records-mode" ]]; then ok 'tick returns while the records are still being written'; fi
+"$SCRIPT" --due-tick >/dev/null
+sleep 1
+equal 'a second tick starts no second pass' "$(started)" 1
+rm -- "$work/records-mode"
+sleep 1
+: >"$HEARTBEAT_STATE/log/due.log"
+printf 'old\n' >"$work/records-mode"
+"$SCRIPT" --due-tick >/dev/null
+sleep 1
+equal 'the next pass starts after the first one ended' "$(started)" 2
+absent 'an installed Self Learning without this command stays quiet' "$HEARTBEAT_STATE/log/due.log" 'Usage'
+printf 'broken\n' >"$work/records-mode"
+"$SCRIPT" --due-tick >/dev/null
+wait_for "$HEARTBEAT_STATE/log/due.log" 'records fixture broke'
+expect 'a failed pass is logged with its exit' "$HEARTBEAT_STATE/log/due.log" 'progress records failed: exit 1'
+rm -- "$work/records-mode"
 
 ((failures == 0)) || { printf 'heartbeat due: %d FAILED\n' "$failures"; exit 1; }
 printf 'heartbeat due: ALL PASS\n'
