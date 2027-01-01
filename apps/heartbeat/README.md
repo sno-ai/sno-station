@@ -55,6 +55,11 @@ Login and quota failures never start a fresh agent. Agents are asked to end with
 `--due --problems` shows failed starts, errors, unfinished work, requests for your help, and runs
 that ended without a result. Output is kept in the heartbeat state directory under `log/`.
 
+`--due-tick` also has the progress records beside these tasks filled, through `sno rem-reflect keep-records`:
+Claude Code, Codex, Cursor, Gemini CLI, Antigravity, Grok Build and OpenCode write their conversations to disk
+while they work, and the record keeps the order, the files changed and the last steps from there. An agent that
+is killed leaves a record its successor can work from.
+
 The source is included here as part of Sno Station. Release archives and the supported install
 path will be documented when they are published.
 
