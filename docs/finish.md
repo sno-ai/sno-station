@@ -95,6 +95,12 @@ For work that may outlast one agent's usage limit, tell the working agent to use
 continues from the same commit. The main [README](../README.md) has a night where this
 happened, with the mistakes left in.
 
+If an agent is cut off without warning, its progress record is already filled: your order, what it
+did, the files it changed and its last step. Sno writes it every minute from the conversation the
+agent keeps on your disk, for Claude Code, Codex, Cursor, Gemini CLI, Antigravity, Grok Build and
+OpenCode. The record is a file named after the conversation in `~/.sno/station/handoff/` and stays on
+your computer. Point another agent at it and say: finish this.
+
 ## Where it stops
 
 - Timed tasks start Claude Code and Codex. Cursor, Gemini, Hermes Agent and OpenClaw are not

@@ -85,6 +85,11 @@ sno heartbeat --due-cancel <记录文件路径> "写一份日报"
 快到上限时它会写好交接说明，叫醒另一个 agent，从同一个提交继续。
 主 [README](../README.md) 里有一个真实发生的晚上，出过的错也原样留着。
 
+如果 agent 突然中断，它的进度记录已经写好：你的要求、做了什么、改了哪些文件、最后一步在做什么。
+Sno 每分钟从 agent 存在你硬盘上的对话里写这份记录，支持 Claude Code、Codex、Cursor、Gemini CLI、
+Antigravity、Grok Build 和 OpenCode。记录在 `~/.sno/station/handoff/`，文件名是对话的编号，
+只留在你的电脑上。让另一个 agent 读它，说一句：把这件事做完。
+
 ## 目前的边界
 
 - 定时任务会启动 Claude Code 和 Codex。Cursor、Gemini、Hermes Agent 和 OpenClaw 还不能这样启动。
