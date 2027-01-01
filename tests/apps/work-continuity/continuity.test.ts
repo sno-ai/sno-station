@@ -105,6 +105,19 @@ describe("task and approved-lesson host delivery", () => {
 		expect(result.stderr).toContain("settings unavailable");
 	});
 
+	it.each(["mem-claude", "mem-codex"] as const)("%s leaves the part Sno copied from this very conversation out, so the agent's own notes are not cut", app => {
+		const body = `## Next\nRead invoices.json and write total.txt.\n${"retained task details\n".repeat(200)}`;
+		for (let i = 0; i < 150; i++) writeFileSync(join(workspace, `a-file-with-quite-a-long-name-that-is-not-committed-${i}.txt`), "x");
+		const due = "## Due\nat: 2099-01-01 09:00 UTC\ndo: look again\n";
+		const file = saveBrief("session-one", `${body}\n## Work so far, written by Sno\n<!-- sno-work:start (rewritten) -->\n${"> COPIED-FROM-CONVERSATION\n".repeat(600)}<!-- sno-work:end -->\n\n${due}`);
+		const result = hook(app, "user-prompt-submit");
+		expect(result.context).toContain(body);
+		expect(result.context).toContain(due.trim());
+		expect(result.context).toContain("uncommitted: 150 files");
+		expect(result.context).not.toContain("COPIED-FROM-CONVERSATION");
+		expect(readFileSync(file, "utf8")).toContain("COPIED-FROM-CONVERSATION");
+	});
+
 	it.each(["mem-claude", "mem-codex"] as const)("%s delivers actual local approval after first prompt and again after compaction", app => {
 		const lesson = { lesson_id: "L-continuity", status: "candidate", listed: true, applies_to: "general",
 			situation: { task_type: "invoice processing", trigger: "write totals", tools: [] },

@@ -51,6 +51,17 @@ async function sno(args: string[], input: Record<string, unknown>, timeoutMs: nu
 	});
 }
 
+/**
+ * The agent gets its own notes back. What Sno copied out of this same conversation, and the list of uncommitted
+ * files, are for a successor: here they would push the notes past the hook's length limit.
+ */
+function ownNotes(brief: string): string {
+	return brief
+		.replace(/^<!-- sno-work:start[^\n]*-->\n(?:(?!<!-- sno-work:start)[^\n]*\n)*?<!-- sno-work:end -->$/m, "Left out here: it repeats this conversation. The complete file has it.")
+		.replace(/^uncommitted:\n((?:- .* sha256:.*\n)+)/m, (_list, files: string) =>
+			`uncommitted: ${files.trimEnd().split("\n").length} files, listed in the complete file\n`);
+}
+
 /** Reuse the memory hook's own deadline for the parallel lesson lookup. */
 async function recallDeadline(event: ContinuityEvent): Promise<number> {
 	const hook = event === "UserPromptSubmit" ? CODING_SKIN_HOOKS.UserPromptSubmit : CODING_SKIN_HOOKS.SessionStart;
@@ -81,7 +92,7 @@ export async function composeContinuityContext(harness: ContinuityHarness, event
 		? recallDeadline(event).then(timeoutMs => sno(["heartbeat", "--due", "--problems"], input, timeoutMs))
 		: Promise.resolve("");
 	const recalled = memory();
-	const readBrief = () => readFile(path, "utf8").catch(error => {
+	const readBrief = () => readFile(path, "utf8").then(ownNotes).catch(error => {
 		if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
 			failure("read handoff brief", path, error, "task restoration from this brief failed; other context remains available");
 		}
